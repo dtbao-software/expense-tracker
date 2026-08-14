@@ -6,9 +6,33 @@ import { addMonths, todayKey } from "./lib/format";
 import Calendar from "./components/Calendar";
 import DayDetail from "./components/DayDetail";
 import ExpenseForm from "./components/ExpenseForm";
+import Footer from "./components/Footer";
 import MonthSummary from "./components/MonthSummary";
+import Settings from "./components/Settings";
 
 const EMPTY: MonthData = { expenses: [], dayTotals: {}, monthTotal: 0 };
+
+type View = "calendar" | "settings";
+
+function TopBar({ view, onView }: { view: View; onView: (v: View) => void }) {
+  const tab = (id: View) =>
+    `cursor-pointer rounded-lg px-3 py-1.5 text-sm transition-colors duration-200 ${
+      view === id ? "bg-primary-soft font-medium text-primary" : "text-ink-muted hover:text-ink"
+    }`;
+  return (
+    <div className="flex shrink-0 items-center justify-between">
+      <h1 className="text-sm font-semibold tracking-tight">Quản lý chi tiêu</h1>
+      <nav className="flex gap-1" aria-label="Điều hướng">
+        <button type="button" className={tab("calendar")} onClick={() => onView("calendar")}>
+          Lịch chi tiêu
+        </button>
+        <button type="button" className={tab("settings")} onClick={() => onView("settings")}>
+          Cài đặt
+        </button>
+      </nav>
+    </div>
+  );
+}
 
 export default function App() {
   const now = new Date();
@@ -20,6 +44,11 @@ export default function App() {
   const [previousTotal, setPreviousTotal] = useState(0);
   const [focusTick, setFocusTick] = useState(0);
   const [error, setError] = useState("");
+  const [view, setView] = useState<View>("calendar");
+
+  const reloadCategories = useCallback(async () => {
+    setCategories(await api.listCategories());
+  }, []);
 
   const reload = useCallback(async () => {
     try {
@@ -49,6 +78,7 @@ export default function App() {
   // otherwise have attached too late.
   useEffect(() => {
     const openInput = () => {
+      setView("calendar");
       setSelected(todayKey());
       setFocusTick((t) => t + 1);
     };
@@ -63,6 +93,7 @@ export default function App() {
     const onKey = (e: KeyboardEvent) => {
       if (e.ctrlKey && e.key.toLowerCase() === "n") {
         e.preventDefault();
+        setView("calendar");
         setFocusTick((t) => t + 1);
       }
     };
@@ -117,6 +148,8 @@ export default function App() {
 
   return (
     <div className="flex h-full flex-col gap-4 p-5">
+      <TopBar view={view} onView={setView} />
+
       {error && (
         <p
           role="alert"
@@ -127,38 +160,46 @@ export default function App() {
         </p>
       )}
 
-      <MonthSummary
-        year={year}
-        month={month}
-        monthTotal={data.monthTotal}
-        previousTotal={previousTotal}
-        daysWithSpending={daysWithSpending}
-        onShift={shiftMonth}
-        onToday={goToday}
-      />
-
-      <main className="grid min-h-0 flex-1 gap-4 lg:grid-cols-[1fr_360px]">
-        <div className="min-h-0 rounded-2xl border border-line bg-surface p-4">
-          <Calendar
+      {view === "settings" ? (
+        <Settings categories={categories} onCategoriesChanged={reloadCategories} />
+      ) : (
+        <>
+          <MonthSummary
             year={year}
             month={month}
-            dayTotals={data.dayTotals}
-            selected={selected}
-            onSelect={selectDay}
+            monthTotal={data.monthTotal}
+            previousTotal={previousTotal}
+            daysWithSpending={daysWithSpending}
+            onShift={shiftMonth}
+            onToday={goToday}
           />
-        </div>
 
-        <aside className="grid min-h-0 grid-rows-[auto_minmax(0,1fr)] gap-4">
-          <ExpenseForm
-            categories={categories}
-            spentOn={selected}
-            onSpentOnChange={selectDay}
-            onSubmit={saveExpense}
-            focusTick={focusTick}
-          />
-          <DayDetail dateKey={selected} expenses={dayExpenses} onDelete={removeExpense} />
-        </aside>
-      </main>
+          <main className="grid min-h-0 flex-1 gap-4 lg:grid-cols-[1fr_360px]">
+            <div className="min-h-0 rounded-2xl border border-line bg-surface p-4">
+              <Calendar
+                year={year}
+                month={month}
+                dayTotals={data.dayTotals}
+                selected={selected}
+                onSelect={selectDay}
+              />
+            </div>
+
+            <aside className="grid min-h-0 grid-rows-[auto_minmax(0,1fr)] gap-4">
+              <ExpenseForm
+                categories={categories}
+                spentOn={selected}
+                onSpentOnChange={selectDay}
+                onSubmit={saveExpense}
+                focusTick={focusTick}
+              />
+              <DayDetail dateKey={selected} expenses={dayExpenses} onDelete={removeExpense} />
+            </aside>
+          </main>
+        </>
+      )}
+
+      <Footer />
     </div>
   );
 }
