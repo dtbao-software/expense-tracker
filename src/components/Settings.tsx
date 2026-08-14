@@ -3,6 +3,16 @@ import { revealItemInDir } from "@tauri-apps/plugin-opener";
 import * as api from "../lib/api";
 import type { Category } from "../lib/api";
 import { categoryHue } from "../lib/format";
+import { openPicker, openPickerOnKey } from "../lib/picker";
+
+function ClockIcon() {
+  return (
+    <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden className="shrink-0 text-ink-muted">
+      <circle cx="12" cy="12" r="9" />
+      <path d="M12 7v5l3 2" />
+    </svg>
+  );
+}
 
 type Props = {
   categories: Category[];
@@ -280,10 +290,13 @@ export default function Settings({ categories, onCategoriesChanged }: Props) {
               Giờ nhắc
             </label>
             {/* Same reason as the date field: a native time input renders in the
-                webview locale and would show 8:00 PM instead of 20:00. */}
+                webview locale and would show 8:00 PM instead of 20:00. Chromium
+                only opens a time picker from its clock icon, which is invisible
+                here, so the click has to call showPicker() itself. */}
             <div className="relative mt-1 rounded-xl border border-line bg-surface-2 transition-colors duration-200 focus-within:border-primary">
-              <span aria-hidden className="money block px-3 py-2 text-sm">
-                {reminderTime}
+              <span aria-hidden className="flex items-center justify-between gap-2 px-3 py-2 text-sm">
+                <span className="money">{reminderTime}</span>
+                <ClockIcon />
               </span>
               <input
                 id="reminder-time"
@@ -291,9 +304,14 @@ export default function Settings({ categories, onCategoriesChanged }: Props) {
                 value={reminderTime}
                 aria-label="Giờ nhắc"
                 onChange={(e) => e.target.value && saveTime(e.target.value)}
+                onClick={openPicker}
+                onKeyDown={openPickerOnKey}
                 className="absolute inset-0 h-full w-full cursor-pointer opacity-0"
               />
             </div>
+            <p className="mt-1.5 text-xs text-ink-muted">
+              Bấm vào ô để chọn giờ, hoặc gõ trực tiếp theo dạng 24 giờ.
+            </p>
           </Card>
 
           <Card title="Khởi động" hint="Ứng dụng chạy ẩn trong khay hệ thống để giữ nhắc nhở hoạt động.">
