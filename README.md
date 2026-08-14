@@ -24,6 +24,24 @@ pnpm tauri build        # build release + tạo installer NSIS
 
 Cổng dev là **1430** (không phải 1420 mặc định của Tauri).
 
+### Script (khuyến nghị dùng thay lệnh tay)
+
+```bash
+python docs/scripts/build-release.py              # cargo test -> frontend -> installer NSIS
+python docs/scripts/build-release.py --skip-tests --open
+
+python docs/scripts/build-run-dev.py              # chạy dev
+python docs/scripts/build-run-dev.py --reset-db   # xóa DB dev, chạy lại từ trống
+python docs/scripts/build-run-dev.py --remind-now --autostart   # dựng lại đúng tình huống
+                                                  # đăng nhập Windows mà chưa nhập gì
+python docs/scripts/build-run-dev.py --cdp        # mở DevTools ở http://127.0.0.1:9222
+```
+
+`build-release.py` chặn build khi app còn đang chạy (nếu không sẽ chỉ nhận được lỗi
+`LNK1104` khó hiểu) và in ra đường dẫn + kích thước file setup.
+`build-run-dev.py` chặn sớm khi cổng dev đã bị chiếm, vì `strictPort` bật nên Vite
+không tự nhảy cổng khác.
+
 ## Cài đặt
 
 `pnpm tauri build` sinh file setup tại:
