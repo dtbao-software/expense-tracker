@@ -160,7 +160,9 @@ pub fn insert_expense(
         return Err("Số tiền phải lớn hơn 0.".to_string());
     }
     if !valid_date(spent_on) {
-        return Err(format!("Ngày \"{spent_on}\" không hợp lệ (định dạng YYYY-MM-DD)."));
+        return Err(format!(
+            "Ngày \"{spent_on}\" không hợp lệ (định dạng YYYY-MM-DD)."
+        ));
     }
     let exists: Option<i64> = conn
         .query_row(
