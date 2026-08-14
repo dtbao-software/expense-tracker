@@ -19,8 +19,36 @@ pnpm install            # cài dependency frontend
 pnpm tauri dev          # chạy app ở chế độ dev
 pnpm build              # tsc + vite build (kiểm tra frontend)
 cd src-tauri && cargo test   # test tầng Rust
-pnpm tauri build        # build release + tạo installer
+pnpm tauri build        # build release + tạo installer NSIS
 ```
+
+Cổng dev là **1430** (không phải 1420 mặc định của Tauri).
+
+## Cài đặt
+
+`pnpm tauri build` sinh file setup tại:
+
+```
+src-tauri/target/release/bundle/nsis/Quản lý chi tiêu_<version>_x64-setup.exe
+```
+
+Installer chạy ở chế độ `currentUser`: **không cần quyền admin**, mặc định cài vào
+`%LOCALAPPDATA%\Quản lý chi tiêu` và có trang cho phép chọn thư mục khác.
+
+## Dữ liệu
+
+Toàn bộ dữ liệu nằm trong **một tệp SQLite `data.db` đặt cạnh file .exe**, tức là trong
+thư mục bạn chọn khi cài. Sao lưu = copy tệp đó (hoặc cả thư mục). Đường dẫn thực tế hiện
+trong *Cài đặt → Dữ liệu*, kèm nút mở thư mục.
+
+Lưu ý: nếu chọn cài vào thư mục cần quyền admin (ví dụ `C:\Program Files`), ứng dụng sẽ
+không ghi được dữ liệu và báo lỗi rõ ràng — hãy chọn thư mục khác.
+
+## Nhắc nhở
+
+Ứng dụng chạy ẩn trong khay hệ thống; bấm X chỉ ẩn cửa sổ, thoát hẳn bằng menu khay →
+*Thoát*. Tới giờ đã đặt mà hôm đó chưa nhập khoản nào, ứng dụng gửi thông báo và mở màn
+hình nhập. Nếu máy vừa đăng nhập mà đã quá giờ nhắc, cửa sổ mở ngay.
 
 ## Giấy phép
 
