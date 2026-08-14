@@ -1,0 +1,62 @@
+name: CI
+
+# Every branch, so a check runs before anything reaches a pull request.
+on:
+  push:
+  pull_request:
+
+# A new push to the same ref makes the in-flight run pointless.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    # windows-latest because the product only ships an NSIS installer, and on
+    # Windows Tauri needs no system packages installed first.
+    runs-on: windows-latest
+    # A same-repo pull request is already covered by its push run; only a fork PR
+    # needs the pull_request event.
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository
+
+    steps:
+      - uses: actions/checkout@v4
+
+      # pnpm must exist before setup-node, otherwise its pnpm cache cannot resolve.
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - run: pnpm install --frozen-lockfile
+
+      - name: Build frontend (tsc + vite)
+        run: pnpm build
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+
+      - name: Check formatting
+        run: cargo fmt --check
+        working-directory: src-tauri
+
+      - name: Clippy
+        run: cargo clippy --all-targets -- -D warnings
+        working-directory: src-tauri
+
+      - name: Test
+        run: cargo test
+        working-directory: src-tauri
+
+# Deliberately not here: `tauri build` / NSIS bundling. It costs minutes of
+# Windows runner time on every push and docs/scripts/build-release.py already
+# produces the installer on demand.
