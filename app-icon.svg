@@ -1,0 +1,24 @@
+<!-- Source of truth for the app icon. Regenerate src-tauri/icons/ with:
+     pnpm tauri icon app-icon.svg
+     Colours match the app theme in src/index.css (primary blue, accent green).
+     The dong sign is drawn from primitives, not <text>: the SVG renderer inside
+     `tauri icon` resolves no webfont, so a glyph could silently come out empty. -->
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1024" y2="1024" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#3b82f6"/>
+      <stop offset="1" stop-color="#1e40af"/>
+    </linearGradient>
+  </defs>
+
+  <rect width="1024" height="1024" rx="224" fill="url(#bg)"/>
+
+  <!-- dong sign: bowl + stem + crossbar, spanning x 224..795, y 179..845 (centred) -->
+  <g fill="#ffffff">
+    <circle cx="470" cy="599" r="190" fill="none" stroke="#ffffff" stroke-width="112"/>
+    <rect x="604" y="179" width="112" height="666" rx="56"/>
+    <rect x="495" y="250" width="300" height="86" rx="18"/>
+  </g>
+
+  <circle cx="830" cy="830" r="78" fill="#059669"/>
+</svg>

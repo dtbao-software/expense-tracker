@@ -24,6 +24,17 @@ pnpm tauri build        # build release + tạo installer NSIS
 
 Cổng dev là **1430** (không phải 1420 mặc định của Tauri).
 
+### Icon
+
+`app-icon.svg` ở gốc repo là bản gốc duy nhất của icon. Sửa nó rồi sinh lại bộ icon:
+
+```bash
+pnpm tauri icon app-icon.svg
+```
+
+Lệnh này ghi đè `src-tauri/icons/`, đồng thời sinh thêm `android/`, `ios/` và `64x64.png`
+mà app không dùng — xoá chúng đi trước khi commit.
+
 ### Script (khuyến nghị dùng thay lệnh tay)
 
 ```bash
