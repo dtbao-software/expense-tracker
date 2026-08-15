@@ -1,0 +1,70 @@
+name: Release
+
+# Pushing a version tag is what ships. Nothing else publishes anything.
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: windows-latest
+
+    steps:
+      - uses: actions/checkout@v4
+
+      # The whole point of a single source of truth: a tag that disagrees with
+      # Cargo.toml fails here, before anything is built or published.
+      - name: Verify the tag matches Cargo.toml
+        shell: bash
+        run: |
+          tag="${GITHUB_REF_NAME#v}"
+          cargo_version=$(sed -n '/^\[package\]/,/^\[/s/^version *= *"\(.*\)"/\1/p' src-tauri/Cargo.toml | head -1)
+          echo "tag=$tag  Cargo.toml=$cargo_version"
+          if [ "$tag" != "$cargo_version" ]; then
+            echo "::error::tag v$tag does not match the version in src-tauri/Cargo.toml ($cargo_version)"
+            exit 1
+          fi
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+
+      - run: pnpm install --frozen-lockfile
+
+      # Never ship something the tests have not seen.
+      - name: Test
+        run: cargo test
+        working-directory: src-tauri
+
+      - name: Build the installer
+        run: pnpm tauri build
+
+      - name: Extract this version's changelog section
+        shell: bash
+        run: python docs/scripts/release-notes.py "${GITHUB_REF_NAME#v}" > release-notes.md
+
+      - name: Publish the release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          setup=$(ls src-tauri/target/release/bundle/nsis/*-setup.exe | head -1)
+          echo "publishing $setup"
+          gh release create "$GITHUB_REF_NAME" "$setup" \
+            --title "$GITHUB_REF_NAME" \
+            --notes-file release-notes.md

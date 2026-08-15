@@ -25,6 +25,10 @@ updated: 2026-08-15
 - Per-user NSIS installer (no admin), custom app icon.
 - CI on every branch: tsc + vite build, rustfmt, clippy `-D warnings`, `cargo test`.
 - 12 Rust tests covering the DB layer and the whole `should_remind` truth table.
+- Release pipeline: `bump-version.py` sets the version everywhere from one
+  argument, and pushing a tag `v*` builds and publishes the installer as a GitHub
+  Release. `src-tauri/Cargo.toml` is the single source of truth.
+- `CHANGELOG.md` (Keep a Changelog) and an English `README.md` with badges.
 
 ## What's left
 
@@ -35,8 +39,7 @@ updated: 2026-08-15
   See [data/sqlite-schema.md](data/sqlite-schema.md).
 - No editing of an existing expense — only add and delete.
 - No reporting beyond the month view (no category breakdown, no export).
-- Version is duplicated across `package.json`, `tauri.conf.json` and `Cargo.toml`
-  with nothing keeping them in sync.
+- No signing of the installer, so Windows SmartScreen warns on first run.
 
 ## Known issues
 

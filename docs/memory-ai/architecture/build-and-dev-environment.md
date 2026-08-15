@@ -75,6 +75,11 @@ titles the page "Quản lý chi tiêu", and contains exactly one mount node
 favicon link, no description meta, and no `<noscript>` fallback — the page only ever
 runs inside the app's own webview.
 
+## Version
+
+Not here — `src-tauri/Cargo.toml` owns it, and `tauri.conf.json` carries no
+`version` key at all. See [release-process](../rule/release-process.md).
+
 ## What is not tracked
 
 The root `.gitignore` covers logs, `node_modules`, `dist`/`dist-ssr`, `*.local`,

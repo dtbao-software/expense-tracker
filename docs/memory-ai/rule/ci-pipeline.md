@@ -14,10 +14,14 @@ keywords: check job, windows-latest, cancel-in-progress, cargo fmt --check, clip
 
 > One `check` job on `windows-latest` gating everything that can break, minus the NSIS bundle — which is the whole reason it stays short.
 
+This doc covers the **check** workflow. The separate release workflow is in
+[release-process](release-process.md).
+
 ## Triggers
 
-Runs on **every** `push` (no branch filter — deliberate, so a branch is checked
-before it ever becomes a PR) and on `pull_request`.
+Runs on `push` to **every branch** (`branches: ['**']` — deliberate, so a branch is
+checked before it ever becomes a PR) and on `pull_request`. Tags are excluded: a
+version tag belongs to the release workflow, which runs the same gates itself.
 
 A `concurrency` group keyed `${{ github.workflow }}-${{ github.ref }}` with
 `cancel-in-progress: true` kills a stale run when a newer push lands on the same
@@ -51,14 +55,14 @@ friends installed first. Note this repo is private, so Windows minutes bill at 2
 
 Any failing step fails the job.
 
-## Deliberately not in CI
+## Deliberately not in the check job
 
 `tauri build` / NSIS bundling. It costs minutes of Windows runner time on every
-push, and `docs/scripts/build-release.py` already produces the installer on demand.
-There is also no Linux or macOS leg — the product does not ship there.
+push, and it is the release workflow's job. There is also no Linux or macOS leg —
+the product does not ship there.
 
-The consequence: **CI never proves the installer builds.** Only a local
-`build-release.py` run does. Keep that in mind before tagging a release.
+The consequence: **a normal push never proves the installer builds.** That only
+happens on a version tag, or from a local `build-release.py` run.
 
 ## Keeping it green
 

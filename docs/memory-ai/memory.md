@@ -7,7 +7,7 @@
 > architecture -> data -> interface -> behavior -> rule (then adr/).
 > Confidence per doc: 🟢 confirmed | 🟡 inferred (verify) | 🔴 gap (needs a human).
 
-_Generated 2026-08-15 - 28 durable doc(s)._
+_Generated 2026-08-15 - 29 durable doc(s)._
 
 ## State (transient)
 
@@ -35,6 +35,10 @@ _Generated 2026-08-15 - 28 durable doc(s)._
 - Per-user NSIS installer (no admin), custom app icon.
 - CI on every branch: tsc + vite build, rustfmt, clippy `-D warnings`, `cargo test`.
 - 12 Rust tests covering the DB layer and the whole `should_remind` truth table.
+- Release pipeline: `bump-version.py` sets the version everywhere from one
+  argument, and pushing a tag `v*` builds and publishes the installer as a GitHub
+  Release. `src-tauri/Cargo.toml` is the single source of truth.
+- `CHANGELOG.md` (Keep a Changelog) and an English `README.md` with badges.
 
 ## What's left
 
@@ -45,8 +49,7 @@ _Generated 2026-08-15 - 28 durable doc(s)._
   See [data/sqlite-schema.md](data/sqlite-schema.md).
 - No editing of an existing expense — only add and delete.
 - No reporting beyond the month view (no category breakdown, no export).
-- Version is duplicated across `package.json`, `tauri.conf.json` and `Cargo.toml`
-  with nothing keeping them in sync.
+- No signing of the installer, so Windows SmartScreen warns on first run.
 
 ## Known issues
 
@@ -77,34 +80,39 @@ _Generated 2026-08-15 - 28 durable doc(s)._
 
 ## Current focus
 
-Standing up this memory bank. The app itself is feature-complete for its 0.1.0
+Cutting the first release, v0.1.0. The app itself is feature-complete for that
 scope; no feature work is in flight.
 
 ## Recent changes
 
-Branch `chore/app-icon-and-ci`, merged into `developing` with `--no-ff` and pushed:
+Branch `chore/app-icon-and-ci`, merged into `developing` and pushed: the ₫ app icon
+generated from `app-icon.svg`, a rustfmt pass, and the check workflow. Its first
+real CI run passed.
 
-- `feat(icon)` — replaced the stock Tauri logo with a ₫ mark generated from a new
-  repo-tracked `app-icon.svg`.
-- `style(src-tauri)` — made `db.rs` and `reminder.rs` rustfmt-clean, so the new
-  format gate would be green on its first run.
-- `ci` — added `.github/workflows/ci.yml`: one `windows-latest` job running
-  tsc + vite build, `cargo fmt --check`, clippy `-D warnings`, `cargo test`.
+Branch `chore/release-process` (current):
 
-The first real CI run on GitHub passed (11m56s cold; later runs hit the cargo
-cache).
+- `docs(memory)` — the memory bank under `docs/memory-ai/`, wired into `CLAUDE.md`.
+- `chore(release): v0.1.0` — one commit bundling the release machinery: version
+  consolidated into `src-tauri/Cargo.toml` alone, `bump-version.py` and
+  `release-notes.py`, `CHANGELOG.md`, the README rewritten in English with badges,
+  and `release.yml` that builds and publishes the installer on a tag.
 
 ## Next steps
 
-1. Add the first frontend tests around `src/lib/format.ts` — pure functions, no
-   framework needed beyond adding a runner.
-2. Fix `valid_date` to reject impossible dates, with a test.
-3. Decide on a schema-migration approach before any column is added.
+1. Merge into `developing`, tag `v0.1.0`, push the tag, confirm the release
+   workflow publishes the installer.
+2. Add the first frontend tests around `src/lib/format.ts` — pure functions.
+3. Fix `valid_date` to reject impossible dates, with a test.
+4. Decide on a schema-migration approach before any column is added.
 
 ## Active decisions
 
-- CI deliberately excludes `tauri build` / NSIS bundling to stay fast; the
-  installer is produced on demand by `docs/scripts/build-release.py`.
+- The version lives only in `src-tauri/Cargo.toml`. This runs against Tauri's own
+  recommendation to keep it in `tauri.conf.json`; verified working — the built exe
+  reports the Cargo version.
+- A release commit is the one documented exception to one-concern-per-commit.
+- The check workflow excludes tags so a release tag builds once.
+- CI still does not bundle the installer on a normal push; only a tag does.
 - The Store tile icons (`Square*Logo.png`) are generated but unused by the NSIS
   target — kept, not deleted.
 - `src-tauri/Cargo.toml` appearing modified with an empty diff is line-ending
@@ -278,6 +286,11 @@ titles the page "Quản lý chi tiêu", and contains exactly one mount node
 (`<div id="root">`) plus one module script pointing at `/src/main.tsx`. There is no
 favicon link, no description meta, and no `<noscript>` fallback — the page only ever
 runs inside the app's own webview.
+
+## Version
+
+Not here — `src-tauri/Cargo.toml` owns it, and `tauri.conf.json` carries no
+`version` key at all. See [release-process](../rule/release-process.md).
 
 ## What is not tracked
 
@@ -1567,7 +1580,7 @@ amount also carries the `.money` class for tabular figures.
 - [expense-entry-form](../behavior/expense-entry-form.md)
 
 ### [rule] Dev and Release Commands
-*`rule/dev-and-release-commands.md` - Which command to run for which job, and when to prefer the Python helper. - status: active - source: README.md:15-54, package.json, docs/scripts/build-release.py, docs/scripts/build-run-dev.py - keywords: pnpm tauri dev, pnpm tauri build, cargo test, build-release.py, build-run-dev.py*
+*`rule/dev-and-release-commands.md` - Which command to run for which job, and when to prefer the Python helper. - status: active - source: README.md, package.json, docs/scripts/build-release.py, docs/scripts/build-run-dev.py, docs/scripts/bump-version.py - keywords: pnpm tauri dev, pnpm tauri build, cargo test, build-release.py, build-run-dev.py*
 
 # Dev and Release Commands
 
@@ -1612,15 +1625,16 @@ Dev database: `src-tauri/target/debug/data.db`.
 
 ## Version numbers
 
-The version lives in **three** places that are kept in sync by hand:
-`package.json`, `src-tauri/tauri.conf.json`, and `src-tauri/Cargo.toml` — all
-`0.1.0` today. There is no script that bumps them together and nothing checks they
-agree; a release that changes one must change all three.
+The version lives in `src-tauri/Cargo.toml` and nowhere else. Set it with
+`python docs/scripts/bump-version.py <version>`, which also writes `Cargo.lock`,
+the README badge and the changelog section. Full flow in
+[release-process](release-process.md).
 
 ## See also
 
 - [build-and-dev-environment](../architecture/build-and-dev-environment.md)
 - [ci-pipeline](ci-pipeline.md)
+- [release-process](release-process.md)
 
 ### [rule] CI Pipeline
 *`rule/ci-pipeline.md` - When CI runs, which gates it applies in what order, and what it deliberately skips. - status: active - source: .github/workflows/ci.yml - keywords: check job, windows-latest, cancel-in-progress, cargo fmt --check, clippy -D warnings, Swatinem/rust-cache*
@@ -1629,10 +1643,14 @@ agree; a release that changes one must change all three.
 
 > One `check` job on `windows-latest` gating everything that can break, minus the NSIS bundle — which is the whole reason it stays short.
 
+This doc covers the **check** workflow. The separate release workflow is in
+[release-process](release-process.md).
+
 ## Triggers
 
-Runs on **every** `push` (no branch filter — deliberate, so a branch is checked
-before it ever becomes a PR) and on `pull_request`.
+Runs on `push` to **every branch** (`branches: ['**']` — deliberate, so a branch is
+checked before it ever becomes a PR) and on `pull_request`. Tags are excluded: a
+version tag belongs to the release workflow, which runs the same gates itself.
 
 A `concurrency` group keyed `${{ github.workflow }}-${{ github.ref }}` with
 `cancel-in-progress: true` kills a stale run when a newer push lands on the same
@@ -1666,14 +1684,14 @@ friends installed first. Note this repo is private, so Windows minutes bill at 2
 
 Any failing step fails the job.
 
-## Deliberately not in CI
+## Deliberately not in the check job
 
 `tauri build` / NSIS bundling. It costs minutes of Windows runner time on every
-push, and `docs/scripts/build-release.py` already produces the installer on demand.
-There is also no Linux or macOS leg — the product does not ship there.
+push, and it is the release workflow's job. There is also no Linux or macOS leg —
+the product does not ship there.
 
-The consequence: **CI never proves the installer builds.** Only a local
-`build-release.py` run does. Keep that in mind before tagging a release.
+The consequence: **a normal push never proves the installer builds.** That only
+happens on a version tag, or from a local `build-release.py` run.
 
 ## Keeping it green
 
@@ -1710,6 +1728,11 @@ records the branch. Topic branches are kept after merging, not deleted.
 
 Never mix a functional change with a formatting-only change in one commit — that is
 what the `style(...)` type is for.
+
+**One documented exception:** a release commit, `chore(release): vX.Y.Z`, bundles
+everything the release needs — the version, the changelog section, the README badge
+— even though those touch several concerns. It is the marker for a tag, so it must
+be a single commit.
 
 ## Automation policy
 
@@ -1838,3 +1861,79 @@ trusting the build output.
 
 - [packaging-and-install](../architecture/packaging-and-install.md)
 - [tray-and-window-lifecycle](../behavior/tray-and-window-lifecycle.md)
+
+### [rule] Release Process
+*`rule/release-process.md` - Where the version lives, how to cut a release, and what the tag push triggers. - status: active - source: src-tauri/Cargo.toml, docs/scripts/bump-version.py, docs/scripts/release-notes.py, .github/workflows/release.yml, CHANGELOG.md - keywords: bump-version.py, release-notes.py, release.yml, CHANGELOG.md, git tag, gh release create*
+
+# Release Process
+
+> `src-tauri/Cargo.toml` owns the version; everything else either derives it or is checked against it. Pushing a tag `v*` is the only thing that publishes.
+
+## The single source of truth
+
+| Place | Holds the version? |
+|---|---|
+| `src-tauri/Cargo.toml` | **yes — the only one** |
+| `src-tauri/Cargo.lock` | yes, but written by the bump script |
+| `src-tauri/tauri.conf.json` | **no key at all** — Tauri falls back to the Cargo package version |
+| `package.json` | **no key at all** — the package is `private`, npm never needs it |
+| README badge, `CHANGELOG.md` | display only, written by the bump script |
+| the git tag | checked against Cargo.toml by CI, never a source |
+
+Verified end to end: with no `version` in `tauri.conf.json`, the built executable
+still reports `ProductVersion 0.1.0`, taken from Cargo.
+
+Note this runs against Tauri's own advice — its config schema says *"It's
+recommended to manage the app versioning in the Tauri config"*. Both are supported;
+this project deliberately chose Cargo as the home. Do not add the key back without
+also removing this rule.
+
+## Cutting a release
+
+```bash
+python docs/scripts/bump-version.py 0.2.0     # add --allow-same to release the current version
+git commit -am "chore(release): v0.2.0"
+git tag v0.2.0 && git push origin v0.2.0
+```
+
+`bump-version.py` writes `Cargo.toml`, patches the `quan-ly-chi-tieu` entry in
+`Cargo.lock` (in place, not via cargo — cargo would need the network to
+re-resolve), rewrites the README badge, and turns `## [Unreleased]` into
+`## [X.Y.Z] - <today>` with a fresh empty `Unreleased` above it. It refuses to go
+backwards, refuses a version that already has a changelog section, and refuses to
+reuse the current version unless `--allow-same` is given.
+
+It deliberately does **not** commit and does **not** tag: an edited file can be
+reviewed with `git diff`, a pushed tag cannot be taken back.
+
+## What the tag triggers
+
+`.github/workflows/release.yml`, on `windows-latest`:
+
+1. **Guard** — the tag with `v` stripped must equal the `[package]` version in
+   `Cargo.toml`, otherwise the job fails before anything is built. This is what
+   makes the single source of truth real rather than aspirational.
+2. pnpm 10 + node 22 + rust stable + `Swatinem/rust-cache`.
+3. `pnpm install --frozen-lockfile`, then `cargo test` — nothing ships untested.
+4. `pnpm tauri build` → the NSIS installer.
+5. `release-notes.py <version>` extracts that version's changelog section, failing
+   if the section is missing or empty.
+6. `gh release create` publishes the release with the installer attached and those
+   notes. `gh` ships on the runner, so no third-party action is involved.
+
+The job needs `permissions: contents: write`.
+
+`ci.yml` is scoped to `branches: ['**']` so a tag push does not also run the check
+workflow — the release job runs the same gates itself.
+
+## Changelog
+
+`CHANGELOG.md` follows Keep a Changelog. Write entries under `## [Unreleased]` as
+work lands; the bump script is what closes that section. An empty or missing
+section for the version being released fails the release, by design.
+
+## See also
+
+- [ci-pipeline](ci-pipeline.md)
+- [dev-and-release-commands](dev-and-release-commands.md)
+- [git-commit-policy](git-commit-policy.md)

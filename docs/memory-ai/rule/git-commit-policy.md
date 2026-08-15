@@ -31,6 +31,11 @@ records the branch. Topic branches are kept after merging, not deleted.
 Never mix a functional change with a formatting-only change in one commit — that is
 what the `style(...)` type is for.
 
+**One documented exception:** a release commit, `chore(release): vX.Y.Z`, bundles
+everything the release needs — the version, the changelog section, the README badge
+— even though those touch several concerns. It is the marker for a tag, so it must
+be a single commit.
+
 ## Automation policy
 
 `.claude/gitconfig.yml` drives the commit tooling (the file is git-ignored, so it is

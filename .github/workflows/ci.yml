@@ -1,8 +1,12 @@
 name: CI
 
 # Every branch, so a check runs before anything reaches a pull request.
+# Tags are excluded: a version tag is the release workflow's job, and it runs the
+# same gates itself.
 on:
   push:
+    branches:
+      - "**"
   pull_request:
 
 # A new push to the same ref makes the in-flight run pointless.

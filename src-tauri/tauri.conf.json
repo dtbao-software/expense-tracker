@@ -2,7 +2,6 @@
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "Quản lý chi tiêu",
   "mainBinaryName": "quan-ly-chi-tieu",
-  "version": "0.1.0",
   "identifier": "com.dtbao.quanlychitieu",
   "build": {
     "beforeDevCommand": "pnpm dev",

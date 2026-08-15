@@ -5,7 +5,7 @@ order: 4
 purpose: Which command to run for which job, and when to prefer the Python helper.
 status: active
 updated: 2026-08-15
-source: README.md:15-54, package.json, docs/scripts/build-release.py, docs/scripts/build-run-dev.py
+source: README.md, package.json, docs/scripts/build-release.py, docs/scripts/build-run-dev.py, docs/scripts/bump-version.py
 confidence: confirmed
 keywords: pnpm tauri dev, pnpm tauri build, cargo test, build-release.py, build-run-dev.py
 ---
@@ -53,12 +53,13 @@ Dev database: `src-tauri/target/debug/data.db`.
 
 ## Version numbers
 
-The version lives in **three** places that are kept in sync by hand:
-`package.json`, `src-tauri/tauri.conf.json`, and `src-tauri/Cargo.toml` — all
-`0.1.0` today. There is no script that bumps them together and nothing checks they
-agree; a release that changes one must change all three.
+The version lives in `src-tauri/Cargo.toml` and nowhere else. Set it with
+`python docs/scripts/bump-version.py <version>`, which also writes `Cargo.lock`,
+the README badge and the changelog section. Full flow in
+[release-process](release-process.md).
 
 ## See also
 
 - [build-and-dev-environment](../architecture/build-and-dev-environment.md)
 - [ci-pipeline](ci-pipeline.md)
+- [release-process](release-process.md)

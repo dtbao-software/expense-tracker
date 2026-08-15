@@ -53,6 +53,7 @@ needs a human before you rely on it).
 | rule | [rule/git-commit-policy.md](rule/git-commit-policy.md) | Branch flow, commit message style, and what automation may and may not push. | active | auto_push, protected_branches, push_set_upstream, Conventional Commits, developing |
 | rule | [rule/testing-conventions.md](rule/testing-conventions.md) | Where tests live, what they run against, and what they deliberately assert on. | active | cfg(test), open_in_memory, init_schema, should_remind, cargo test |
 | rule | [rule/app-icon-regeneration.md](rule/app-icon-regeneration.md) | How to change the app icon without breaking the tray, and what the regen command leaves behind. | active | app-icon.svg, pnpm tauri icon, default_window_icon, icon.ico |
+| rule | [rule/release-process.md](rule/release-process.md) | Where the version lives, how to cut a release, and what the tag push triggers. | active | bump-version.py, release-notes.py, release.yml, CHANGELOG.md, git tag, gh release create |
 <!-- END:MAP -->
 
 ## Conventions
