@@ -102,10 +102,9 @@ fn tick(app: &AppHandle) -> Result<(), String> {
     // Scope the connection guard: notifications and window calls must not run while
     // the database mutex is held.
     let fire = {
-        let guard = db
-            .0
-            .lock()
-            .map_err(|_| "cơ sở dữ liệu đang bị khóa".to_string())?;
+        let guard =
+            db.0.lock()
+                .map_err(|_| "cơ sở dữ liệu đang bị khóa".to_string())?;
         let conn = &*guard;
         if db::setting(conn, KEY_ENABLED)?.as_deref() != Some("1") {
             return Ok(());
