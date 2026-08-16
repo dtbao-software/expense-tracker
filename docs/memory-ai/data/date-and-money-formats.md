@@ -4,10 +4,10 @@ category: data
 order: 4
 purpose: The date-string invariant, its known hole, and how amounts are stored and displayed.
 status: active
-updated: 2026-08-15
-source: src-tauri/src/db.rs:128-144, src/lib/format.ts
+updated: 2026-08-16
+source: electron/db.js:100-112, electron/reminder.js:38-46, src/lib/format.ts
 confidence: confirmed
-keywords: valid_date, dateKey, todayKey, formatVnd, compactVnd, groupDigits, parseDigits, WEEKDAYS
+keywords: validDate, dateKey, todayKey, formatVnd, compactVnd, groupDigits, parseDigits, WEEKDAYS
 ---
 
 # Date and Money Formats
@@ -19,22 +19,26 @@ keywords: valid_date, dateKey, todayKey, formatVnd, compactVnd, groupDigits, par
 Every date crossing a boundary is a `YYYY-MM-DD` string — the SQL column, the
 `dayTotals` key, the `spentOn` field, and `reminder_last_fired` all use it.
 
-**Rust side.** `valid_date(s)` checks length 10, dashes at index 4 and 7, all other
-characters ASCII digits, month in 1..=12 and day in 1..=31. It is deliberately
-hand-rolled rather than using `chrono` for parsing.
+**Main-process side.** `validDate(s)` in `electron/db.js` is two steps: a
+`/^\d{4}-\d{2}-\d{2}$/` shape test, then a round-trip —
+`new Date(s + "T00:00:00Z").toISOString().startsWith(s)`. The round-trip is what
+rejects an impossible day: JavaScript rolls `2026-02-31` forward to `2026-03-03`,
+so the prefix no longer matches.
 
-🟡 **Known hole, unverified by any test:** the day check is a bare 1..=31 range, so
-`"2026-02-31"` and `"2026-04-31"` pass validation and would be stored. Nothing
-downstream rejects them; they would simply render as a day that does not exist.
-A rebuild should either parse with `chrono::NaiveDate::parse_from_str` or add the
-per-month day-count check.
+This closes the hole the Rust version had (a bare 1..=31 day range accepted
+`2026-02-31`). Covered by `electron/db.test.js` — leap year, non-leap February,
+a 30-day month, and an unpadded month.
 
-`valid_date` is applied on insert only. Reads never re-validate.
+`validDate` is applied on insert only. Reads never re-validate.
 
-**Frontend side.** `dateKey` / `todayKey` build the string from **local** date
-fields explicitly. `toISOString()` is avoided on purpose: it converts to UTC first,
-which shifts the day for timezones east of London — the exact bug this app would
-hit in Vietnam (UTC+7) every evening.
+**Two date helpers, deliberately separate.** `dateKey` exists twice: in
+`electron/reminder.js` for the scheduler, and in `src/lib/format.ts` for the UI.
+Both build the string from **local** date fields explicitly, and both avoid
+`toISOString()` for that purpose on purpose — it converts to UTC first, which
+shifts the day for timezones east of London, the exact bug this app would hit in
+Vietnam (UTC+7) every evening. (`validDate` uses `toISOString` safely because it
+pins the input to `T00:00:00Z` first, so no conversion happens.) Duplicating the
+helper is the price of `electron/` and `src/` sharing no module.
 
 Display helpers: `longDate` → `"Thứ Năm, 14/08/2026"`, `shortDate` →
 `"14/08/2026"`, `monthLabel` → `"Tháng 8 năm 2026"`. `WEEKDAYS` is Monday-first

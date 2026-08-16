@@ -4,66 +4,76 @@ category: architecture
 order: 1
 purpose: What the product is, which stack it runs on, and how the tree is layered.
 status: active
-updated: 2026-08-15
-source: package.json, README.md, src-tauri/Cargo.toml, src-tauri/src/lib.rs, src-tauri/src/main.rs, src/main.tsx, src/App.tsx
+updated: 2026-08-16
+source: package.json, README.md, electron/main.js, electron/db.js, electron/reminder.js, electron/preload.cjs, src/main.tsx, src/App.tsx
 confidence: confirmed
-keywords: quan-ly-chi-tieu, quan_ly_chi_tieu_lib, Tauri v2, React 19, rusqlite, pnpm
+keywords: expense-tracker, Electron, React 19, node:sqlite, preload, contextBridge, window.api, pnpm
 ---
 
 # Tech Stack and Module Layout
 
-> A Windows-only desktop expense tracker: a React 19 webview talking to a Rust/Tauri v2 host over ~13 commands, with SQLite as the only store.
+> A Windows-only desktop expense tracker: a React 19 renderer talking to an Electron main process over ~15 IPC channels, with SQLite as the only store.
 
 ## The product
 
-"Quản lý chi tiêu" (`quan-ly-chi-tieu`, version 0.1.0) tracks personal spending on
+`expense-tracker` (version 0.1.0), shown to the user as "Quản lý chi tiêu", tracks
+personal spending on
 Windows. A month calendar shows the total spent each day, a form logs an expense in
 a few keystrokes, categories are user-defined, the app starts with Windows, and it
 notifies the user at a chosen time if nothing was logged that day.
+
+Originally built on Tauri v2 + Rust; converted to Electron with no change to the
+UI or to the database file format. See
+[platform-conversion](../rule/platform-conversion.md) for what moved where.
 
 ## Stack
 
 | Layer | Choice |
 |---|---|
-| Shell | Tauri v2 (Rust, edition 2021) |
+| Shell | Electron 43 (Chromium + Node 24) |
 | UI | React 19 + TypeScript 5.8 + Vite 7 + Tailwind CSS v4 |
-| Store | SQLite through `rusqlite` (`bundled` feature — no system SQLite) |
+| Store | SQLite through Node's built-in `node:sqlite` (`DatabaseSync`) |
 | Package manager | pnpm (`pnpm-lock.yaml` is the only lockfile) |
-| Target OS | Windows only; the sole bundle target is an NSIS installer |
+| Packager | electron-builder 26, single NSIS target |
+| Target OS | Windows only |
 
-Rust dependencies: `tauri` 2 (feature `tray-icon`), `tauri-plugin-opener` 2,
-`tauri-plugin-notification` 2.3.3, `tauri-plugin-single-instance` 2.4.3,
-`tauri-plugin-autostart` 2.5.1, `rusqlite` 0.40.2 (`bundled`), `chrono` 0.4.45
-(default features off, `clock` only), `serde` 1 (`derive`), `serde_json` 1;
-build-dependency `tauri-build` 2. There is no async runtime and no HTTP client —
-the app never talks to a network.
+Runtime dependencies: `react` / `react-dom` ^19.1 — and nothing else. The main
+process imports only `electron` and Node built-ins, which is why
+`electron-builder.yml` ships no `node_modules` at all. Dev: `@vitejs/plugin-react`,
+`tailwindcss` + `@tailwindcss/vite` ^4.1.11, `typescript` ~5.8.3, `vite` ^7.0.4,
+`electron` ^43, `electron-builder` ^26. No router, no state-management library, no
+component library, no ORM — plain hooks, hand-written components, hand-written SQL.
 
-JS dependencies: `react` / `react-dom` ^19.1, `@tauri-apps/api` ^2,
-`@tauri-apps/plugin-opener` ^2. Dev: `@vitejs/plugin-react`, `tailwindcss` +
-`@tailwindcss/vite` ^4.1.11, `typescript` ~5.8.3, `vite` ^7.0.4,
-`@tauri-apps/cli` ^2. No router, no state-management library, no component
-library — plain hooks and hand-written components.
+**`node:sqlite` is the load-bearing choice.** It removes the one thing that makes
+Electron + SQLite painful: a native module (`better-sqlite3`, `node-sqlite3`) that
+must be rebuilt against Electron's ABI and unpacked from the asar. Verified working
+under Electron 43 / Node 24.18. It is still flagged experimental by Node, which is
+the risk that choice carries.
 
 ## Tree
 
 ```
 app-icon.svg              source of truth for the icon set
 index.html                document shell, mounts #root
+electron-builder.yml      packaging: NSIS, per-user, what ships
 src/
   main.tsx                React root, imports index.css
   App.tsx                 the only stateful shell; owns view/month/selection state
   components/             presentational, fully controlled by props
-  lib/api.ts              the ONLY Tauri IPC boundary
+  lib/api.ts              the ONLY IPC boundary; wraps window.api
   lib/format.ts           money + date pure helpers
   lib/picker.ts           native date/time picker workaround
+  vite-env.d.ts           declares window.api for TypeScript
   index.css               theme tokens + Tailwind v4 entry
-src-tauri/
-  src/main.rs             thin binary: hides the console on Windows release, calls run()
-  src/lib.rs              composition root: plugins, managed state, setup, command registry
-  src/db.rs               SQLite: schema, queries, and the command wrappers over them
-  src/reminder.rs         scheduler thread, tray, window show/hide, autostart commands
-  capabilities/           webview permission grants
-  icons/                  generated icon set
+electron/
+  main.js                 composition root: window, tray, autostart, scheduler, IPC
+  preload.cjs             contextBridge; the whole renderer-visible surface
+  db.js                   SQLite: schema, queries, validation, Vietnamese errors
+  reminder.js             pure reminder decision + the settings keys
+  db.test.js              node:test suite over an in-memory database
+  reminder.test.js        node:test suite over the pure decision
+  icons/                  icon.png (window/notification), tray.png
+build/icon.ico            installer + exe resource icon (electron-builder resource dir)
 docs/scripts/             Python helpers for dev and release
 ```
 
@@ -73,34 +83,45 @@ docs/scripts/             Python helpers for dev and release
 flowchart TD
   UI[src/components/*] --> Shell[src/App.tsx]
   Shell --> Api[src/lib/api.ts]
-  Api -->|invoke| Cmd[#tauri::command wrappers]
-  Cmd --> DbFns[db.rs plain functions]
+  Api --> Bridge[window.api - preload.cjs]
+  Bridge -->|ipcRenderer.invoke| Handlers[ipcMain.handle in main.js]
+  Handlers --> DbFns[db.js plain functions]
   DbFns --> SQLite[(data.db)]
-  Rem[reminder.rs scheduler thread] --> DbFns
-  Rem -->|emit open-input| Shell
+  Sched[scheduler setInterval in main.js] --> DbFns
+  Sched -->|webContents.send open-input| Bridge
 ```
 
 Rules the layering enforces:
 
-- **One IPC boundary.** No component calls `invoke` directly; everything routes
-  through `src/lib/api.ts`. See [tauri-commands](../interface/tauri-commands.md).
-- **SQL functions take `&Connection`, commands take state.** Every query in
-  `db.rs` is a plain function over a borrowed connection, which is what makes the
-  in-memory tests possible; the `#[tauri::command]` wrappers only lock the mutex
-  and forward. See [rust-db-module-api](../interface/rust-db-module-api.md).
-- **`lib.rs` holds no business logic** — it is wiring only. See
+- **One IPC boundary, twice over.** No component touches `window.api` directly;
+  everything routes through `src/lib/api.ts`. And the renderer reaches the main
+  process only through `preload.cjs` — `contextIsolation` and `sandbox` are both
+  on, `nodeIntegration` is off. See [ipc-contract](../interface/ipc-contract.md).
+- **`db.js` and `reminder.js` never import `electron`.** That is what lets
+  `node --test` run them with no Electron binary and no display. `main.js` is the
+  only module allowed to import `electron`. See
+  [db-module-api](../interface/db-module-api.md).
+- **`main.js` holds the wiring and the scheduler, not the SQL.** See
   [app-startup](../behavior/app-startup.md).
 
-## Crate naming
+## Naming
 
-The Cargo package and the binary are both `quan-ly-chi-tieu`; the library target is
-renamed `quan_ly_chi_tieu_lib`. The `_lib` suffix is a Windows workaround for a
-name collision between the lib and bin targets (a comment in `Cargo.toml` cites
-rust-lang/cargo#8519). `crate-type` is `["staticlib", "cdylib", "rlib"]`.
-`main.rs` calls `quan_ly_chi_tieu_lib::run()` and does nothing else beyond
-suppressing the console window in Windows release builds.
+Two names, on purpose — one for Windows, one for the user:
+
+| Where | Value | Set by |
+|---|---|---|
+| installer filename, npm package | `expense-tracker` | `package.json` `name` |
+| Add/Remove Programs, Start menu, install folder | `expense-tracker` | `productName`, `shortcutName` |
+| executable | `expense-tracker.exe` | `win.executableName` |
+| window title, tray tooltip, notification title | `Quản lý chi tiêu` | hard-coded in `main.js` and `index.html` |
+| Windows app identity (autostart, toasts) | `com.dtbao.quanlychitieu` | `appId` |
+
+`appId` deliberately keeps the original identifier: Windows keys the autostart
+registry entry and the toast identity off it, so changing it would orphan both. It
+is never shown to anyone. See [platform-conversion](../rule/platform-conversion.md).
 
 ## See also
 
 - [build-and-dev-environment](build-and-dev-environment.md)
 - [packaging-and-install](packaging-and-install.md)
+- [platform-conversion](../rule/platform-conversion.md)

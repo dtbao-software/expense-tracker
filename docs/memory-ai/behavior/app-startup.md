@@ -2,64 +2,71 @@
 title: Application Startup
 category: behavior
 order: 1
-purpose: The exact order run() wires the app together, and which step depends on which.
+purpose: The exact order main.js wires the app together, and which step depends on which.
 status: active
-updated: 2026-08-15
-source: src-tauri/src/lib.rs:9-72, src-tauri/src/main.rs
+updated: 2026-08-16
+source: electron/main.js:226-275
 confidence: confirmed
-keywords: run, setup, manage, invoke_handler, single_instance, ensure_defaults, started_by_autostart
+keywords: requestSingleInstanceLock, second-instance, setAppUserModelId, whenReady, ensureDefaults, startedByAutostart, window-all-closed, before-quit
 ---
 
 # Application Startup
 
-> Open the database and seed settings *before* Tauri exists, then register plugins, managed state, and only in `setup` build the tray and start the scheduler.
+> Take the single-instance lock *before* anything else, then inside `whenReady` open the database and seed settings before the window, the tray or the scheduler exist.
 
 ## What it does
 
-1. `main.rs` calls `quan_ly_chi_tieu_lib::run()`. On Windows release builds it also
-   suppresses the console window; that is all it does.
-2. Resolve `db::db_path()` and `db::open()` it. Both are `.expect(...)` — a
-   database that cannot be opened aborts startup with a Vietnamese panic message
-   rather than starting a broken app.
-3. `reminder::ensure_defaults(&conn)` seeds `reminder_time` and `reminder_enabled`
-   if absent. This runs before anything else can read them.
-4. Compute `started_by_autostart` by scanning argv for `--autostart`.
-5. Build `tauri::Builder::default()` and register plugins in order:
-   - `tauri_plugin_single_instance` (desktop only) — its callback calls
-     `reminder::show_window`, so a second launch raises the existing window
-     instead of opening a second process against the same database file.
-   - `tauri_plugin_opener`
-   - `tauri_plugin_notification`
-   - `tauri_plugin_autostart` with `MacosLauncher::LaunchAgent` and args
-     `["--autostart"]`.
-6. `.manage()` three pieces of state: `Db(Mutex<Connection>)`,
-   `PendingInput(AtomicBool)`, `FireLock(Mutex<()>)`.
-7. `.setup(...)`:
-   - build the tray;
-   - show the window **unless** `started_by_autostart`;
-   - spawn the reminder thread.
-8. `.on_window_event` intercepts `CloseRequested` to hide instead of close.
-9. `.invoke_handler` registers all thirteen commands.
-10. `.run(tauri::generate_context!())`.
+At module load, before `whenReady`:
+
+1. `app.requestSingleInstanceLock()`. If it fails, `app.quit()` and nothing else
+   runs — the second process never opens the database file. If it succeeds,
+   register `second-instance` → `showWindow`, so a second launch raises the
+   existing window.
+2. `app.setAppUserModelId("com.dtbao.quanlychitieu")`. Without it Windows
+   attributes the toast to `electron.app.Electron` and can suppress it outright.
+3. Compute `startedByAutostart` from `process.argv.includes("--autostart")`.
+
+Then inside `app.whenReady()`:
+
+4. `db.open(dbPath())` and `ensureDefaults()`, in a `try`. A database that cannot
+   be opened shows `dialog.showErrorBox` with the Vietnamese message and calls
+   `app.exit(1)` — no window, no tray, no degraded mode.
+5. `Menu.setApplicationMenu(null)`.
+6. `registerHandlers()` — all fifteen `ipcMain.handle` channels.
+7. `createWindow()` — hidden (`show: false`), with the `close` → hide interceptor
+   attached, then `loadFile` or `loadURL` depending on `app.isPackaged`.
+8. `buildTray()`.
+9. `showWindow()` **unless** `startedByAutostart`.
+10. `startScheduler()` — one immediate tick, then `setInterval` every 30 s.
+
+Two lifecycle handlers close it out: `window-all-closed` is bound to a **no-op** so
+a tray app is not killed when its window goes away, and `before-quit` sets the
+`quitting` flag so the close interceptor lets the real exit through.
 
 ## Why the order matters
 
-- Settings are seeded at step 3, before the scheduler spawned at step 7 can read
+- The single-instance lock is taken first, before the database is opened at all. It
+  is the guard that keeps two processes from sharing one SQLite file.
+- Settings are seeded at step 4, before the scheduler started at step 10 can read
   them, so the first tick never sees a half-configured reminder.
-- Managed state is registered before `setup`, because `setup` spawns a thread that
-  immediately reaches for `Db` and `FireLock`.
-- Single-instance is registered first among the plugins; it is the guard that keeps
-  two processes from sharing one SQLite file.
+- `registerHandlers()` runs before `createWindow()`: the renderer calls
+  `takePendingInput` and `listCategories` as soon as React mounts, and a channel
+  registered late would reject with "No handler registered".
+- `createWindow()` runs before `startScheduler()`: the first tick can call
+  `openInput()`, which needs `win` to exist.
 
 ## Edge cases
 
 - **Started at login (`--autostart`).** The window stays hidden. The user sees only
   the tray icon until the reminder fires or they click the tray.
-- **Second launch.** The single-instance callback raises the first window. The
-  second process exits; it never opens the database.
-- **Unopenable database.** Startup panics with a Vietnamese message. There is no
-  degraded read-only mode. See [sqlite-schema](../data/sqlite-schema.md) for the
-  install-location cause.
+- **Second launch.** The `second-instance` handler raises the first window. The
+  second process quits; it never opens the database.
+- **Unopenable database.** An error dialog, then exit code 1. See
+  [sqlite-schema](../data/sqlite-schema.md) for the install-location cause.
+- 🟡 **`window-all-closed` as a no-op** rather than omitted. Electron's default
+  would quit the app on Windows, which is exactly wrong for a tray-resident app.
+  Since the close interceptor hides instead of closing, this handler should never
+  actually fire — it is a guard, not a path.
 
 ## See also
 

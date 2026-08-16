@@ -1,80 +1,120 @@
 ---
-title: Packaging, Install, and Webview Permissions
+title: Packaging, Install, and Renderer Sandbox
 category: architecture
 order: 3
-purpose: How the app is bundled, where it installs, and what the webview is allowed to call.
+purpose: How the app is bundled, where it installs, and what the renderer is allowed to reach.
 status: active
-updated: 2026-08-15
-source: src-tauri/tauri.conf.json, src-tauri/capabilities/default.json, src-tauri/icons/, README.md
+updated: 2026-08-16
+source: electron-builder.yml, electron/main.js, electron/preload.cjs, electron/icons/, build/icon.ico, README.md
 confidence: confirmed
-keywords: nsis, com.dtbao.quanlychitieu, installMode currentUser, capabilities, core:default, opener:default
+keywords: electron-builder, nsis, expense-tracker, com.dtbao.quanlychitieu, productName, perMachine false, asar, contextIsolation, sandbox, executableName
 ---
 
-# Packaging, Install, and Webview Permissions
+# Packaging, Install, and Renderer Sandbox
 
 > One NSIS installer that needs no admin rights, installing into a folder the user picks — which is also where the database ends up.
 
 ## Bundle
 
+Everything is in `electron-builder.yml`; `package.json` carries only `name`,
+`version`, `description`, `author` and `main`, which electron-builder reads from
+there.
+
 | Key | Value |
 |---|---|
-| `identifier` | `com.dtbao.quanlychitieu` |
-| `mainBinaryName` | `quan-ly-chi-tieu` (kept equal to the Cargo package name) |
-| `bundle.targets` | `["nsis"]` — Windows only, no msi/deb/dmg |
-| publisher / copyright | dtbao / "Copyright @ 2025 dtbao. All rights reserved." |
-| `bundle.icon` | `icons/32x32.png`, `128x128.png`, `128x128@2x.png`, `icon.icns`, `icon.ico` |
+| `appId` | `com.dtbao.quanlychitieu` (unchanged from the Tauri identifier) |
+| `productName` | `expense-tracker` — Add/Remove Programs, Start menu, install folder |
+| `win.executableName` | `expense-tracker` |
+| `nsis.shortcutName` | `expense-tracker` |
+| `win.target` | `nsis` — Windows only |
+| `win.icon` | `build/icon.ico` |
+| `directories.output` | `release/` |
+| `directories.buildResources` | `build/` |
+| copyright | "Copyright @ 2025 dtbao. All rights reserved." |
 
-NSIS options: `installMode: currentUser` (no UAC prompt), `languages:
-["Vietnamese", "English"]` with `displayLanguageSelector: true`, `compression:
-lzma`.
+`files` is `dist/**`, `electron/**`, `package.json` — **no `node_modules`**. The
+main process imports nothing but `electron` and Node built-ins, so there is
+genuinely nothing else to ship. Everything listed goes into `app.asar`; nothing is
+unpacked, because there is no native addon to unpack.
 
-The installer lands at
-`src-tauri/target/release/bundle/nsis/Quản lý chi tiêu_<version>_x64-setup.exe`
-and defaults to installing under `%LOCALAPPDATA%\Quản lý chi tiêu`, with a page
-letting the user choose elsewhere.
+NSIS options: `oneClick: false`, `perMachine: false` (no UAC prompt),
+`allowToChangeInstallationDirectory: true`, `deleteAppDataOnUninstall: false`,
+`installerLanguages: [vi_VN, en_US]` with `displayLanguageSelector: true`,
+`artifactName: ${name}-${version}-setup.${ext}`.
+
+The installer lands at `release/expense-tracker-<version>-setup.exe` and defaults
+to installing under `%LOCALAPPDATA%\Programs\expense-tracker`, with a page letting
+the user choose elsewhere.
+
+**The Windows-facing name and the in-app name differ on purpose.** Windows sees
+`expense-tracker` everywhere — shortcut, uninstall entry, folder, `.exe`. The
+interface stays Vietnamese: the window title, the tray tooltip and the notification
+title all read "Quản lý chi tiêu", hard-coded in `main.js` and `index.html`, and
+none of them is derived from `productName`. Renaming one does not rename the other.
+
+**The artifact name is a contract.** Both `docs/scripts/build-release.py` and the
+`release.yml` workflow glob for `*-setup.exe`; renaming the pattern breaks both.
 
 **Consequence worth knowing:** the SQLite file is written next to the installed
 `.exe`, so an install into an admin-only folder such as `C:\Program Files` leaves
-the app unable to write its data. See [sqlite-schema](../data/sqlite-schema.md).
+the app unable to write its data — reported as a Vietnamese dialog at startup, not
+a silent crash. See [sqlite-schema](../data/sqlite-schema.md).
+
+**Size.** The installer is ≈100 MB and the unpacked app ≈356 MB, against a few MB
+for the Tauri build. That is Chromium, and it is the price the conversion paid.
 
 ## Window
 
-A single window labelled `main`, titled "Quản lý chi tiêu", 1180×800 with a minimum
-of 960×640, centered, and **`visible: false` at creation** — the app decides when to
-show it. Decorations, resizability and always-on-top are left at their defaults.
-See [tray-and-window-lifecycle](../behavior/tray-and-window-lifecycle.md).
+A single `BrowserWindow` titled "Quản lý chi tiêu" (the in-app name, not
+`productName`), 1180×800 with a minimum of
+960×640, centered, and **`show: false` at creation** — the app decides when to show
+it. The application menu is removed entirely (`Menu.setApplicationMenu(null)`),
+which matches the Tauri build having no menu; the side effect is that the default
+accelerators (Ctrl+R, F12) are gone too. See
+[tray-and-window-lifecycle](../behavior/tray-and-window-lifecycle.md).
 
 ## Icon set
 
-`src-tauri/icons/` holds the desktop set (`32x32.png`, `128x128.png`,
-`128x128@2x.png`, `icon.png`, `icon.ico`, `icon.icns`) plus eleven Windows Store
-tile assets (`Square*Logo.png`, `StoreLogo.png`). Only the five listed in
-`bundle.icon` are used by the NSIS target; the Store tiles are generated but
-currently unreferenced by any bundle target. `icon.ico` carries six sizes
-(16, 24, 32, 48, 64, 256). See
+| File | Size | Used by |
+|---|---|---|
+| `build/icon.ico` | 6 sizes, 16–256 | the installer and the `.exe` resource |
+| `electron/icons/icon.png` | 512×512 | `BrowserWindow.icon` and the notification |
+| `electron/icons/tray.png` | 32×32 | the `Tray` |
+
+The window/tray icons live under `electron/` and not `build/` on purpose:
+`build/` is electron-builder's own resource directory and is **not** copied into
+the app, so an icon the running app needs must ship inside `files`. See
 [app-icon-regeneration](../rule/app-icon-regeneration.md).
 
-## Webview permissions
+## Renderer sandbox
 
-`src-tauri/capabilities/` contains exactly one file, `default.json`. It applies to
-`windows: ["main"]` and grants exactly two permissions:
+There is no capability file to grant permissions in; the boundary is enforced by
+`webPreferences` instead:
 
-| Permission | Allows |
-|---|---|
-| `core:default` | the default-safe bundle of core Tauri APIs |
-| `opener:default` | opening a path or URL with the OS default handler |
+| Setting | Value | Effect |
+|---|---|---|
+| `contextIsolation` | `true` | page JS and preload JS get separate contexts |
+| `nodeIntegration` | `false` | no `require` in the page |
+| `sandbox` | `true` | the renderer runs in the OS sandbox |
+| `preload` | `electron/preload.cjs` | the only bridge |
 
-There is deliberately **no** `notification:default` and no `autostart:default`.
-That is not an oversight: both plugins are driven from Rust, never from the
-webview, so no frontend grant is needed. A plugin only earns a capability entry
-when JS has to call it — which here is true only of `opener` (the Settings screen
-calls `revealItemInDir`).
+`sandbox: true` is why the preload is **CommonJS with a `.cjs` extension** even
+though the package is `"type": "module"` — a sandboxed preload cannot be an ES
+module.
 
-`app.security.csp` is explicitly `null`, i.e. Content-Security-Policy is disabled
-for the webview. This is a deliberate relaxation; a rebuild should either keep it
-consciously or tighten it on purpose.
+The renderer's whole reachable surface is what `contextBridge.exposeInMainWorld`
+puts on `window.api`: fifteen functions and nothing else. Notifications, autostart
+and Explorer are all driven from the main process, exactly as they were driven from
+Rust before; `revealDataFile` is the single channel that reaches the shell, and it
+takes no argument — the main process supplies the path itself, so the renderer
+cannot ask Explorer to open an arbitrary location. See
+[ipc-contract](../interface/ipc-contract.md).
+
+No Content-Security-Policy is set. This is the same deliberate relaxation the Tauri
+config expressed as `csp: null`; a rebuild should either keep it consciously or
+tighten it on purpose.
 
 ## See also
 
 - [tech-stack-and-layout](tech-stack-and-layout.md)
-- [settings-screen](../behavior/settings-screen.md) — the one JS caller of `opener`
+- [settings-screen](../behavior/settings-screen.md) — the one caller of `revealDataFile`

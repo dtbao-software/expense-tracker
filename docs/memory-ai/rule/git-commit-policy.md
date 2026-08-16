@@ -26,7 +26,8 @@ records the branch. Topic branches are kept after merging, not deleted.
 `type(scope): summary`, imperative, lowercase after the colon, no trailing period,
 **in English** even though the product UI is Vietnamese. Types in use: `feat`,
 `fix`, `chore`, `build`, `ci`, `style`, `refactor`, `docs`, `test`. Scopes seen:
-`ui`, `settings`, `reminder`, `icon`, `installer`, `scripts`, `dev`, `src-tauri`.
+`ui`, `settings`, `reminder`, `icon`, `installer`, `scripts`, `dev`, `electron`
+(formerly `src-tauri`).
 
 Never mix a functional change with a formatting-only change in one commit — that is
 what the `style(...)` type is for.

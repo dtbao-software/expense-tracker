@@ -4,15 +4,15 @@ category: rule
 order: 5
 purpose: When CI runs, which gates it applies in what order, and what it deliberately skips.
 status: active
-updated: 2026-08-15
+updated: 2026-08-16
 source: .github/workflows/ci.yml
 confidence: confirmed
-keywords: check job, windows-latest, cancel-in-progress, cargo fmt --check, clippy -D warnings, Swatinem/rust-cache
+keywords: check job, windows-latest, cancel-in-progress, pnpm build, pnpm test, frozen-lockfile
 ---
 
 # CI Pipeline
 
-> One `check` job on `windows-latest` gating everything that can break, minus the NSIS bundle — which is the whole reason it stays short.
+> One `check` job on `windows-latest` with five steps: install, type-check + bundle, test. It skips the installer, which is the whole reason it stays short.
 
 This doc covers the **check** workflow. The separate release workflow is in
 [release-process](release-process.md).
@@ -34,9 +34,14 @@ reports on the same head commit.
 
 ## Runner
 
-`windows-latest`, because the product ships only an NSIS installer and Windows needs
-no extra system packages for Tauri — unlike Linux, which would need webkit2gtk and
-friends installed first. Note this repo is private, so Windows minutes bill at 2×.
+`windows-latest`, because the product ships only a Windows NSIS installer. Note
+this repo is private, so Windows minutes bill at 2×.
+
+🟡 Nothing in the check job is actually Windows-specific any more — the Rust
+toolchain that made the choice load-bearing is gone, and `pnpm test` runs on plain
+Node. Moving to `ubuntu-latest` would cut the bill; the cost is that CI would then
+run on an OS the product never ships to. Left on Windows deliberately, not by
+inertia.
 
 ## Gates, in order
 
@@ -47,28 +52,31 @@ friends installed first. Note this repo is private, so Windows minutes bill at 2
 | 3 | `actions/setup-node@v4` | node 22, `cache: pnpm` |
 | 4 | `pnpm install --frozen-lockfile` | |
 | 5 | `pnpm build` | tsc + vite — catches type errors and unused locals |
-| 6 | `dtolnay/rust-toolchain@stable` | components `rustfmt, clippy` |
-| 7 | `Swatinem/rust-cache@v2` | `workspaces: src-tauri` |
-| 8 | `cargo fmt --check` | in `src-tauri` |
-| 9 | `cargo clippy --all-targets -- -D warnings` | warnings are errors |
-| 10 | `cargo test` | in `src-tauri` |
+| 6 | `pnpm test` | `node --test` over `electron/*.test.js` |
 
 Any failing step fails the job.
 
+**Step 6 needs no Electron binary and no display.** `db.js` and `reminder.js`
+import only `node:sqlite` and nothing from `electron`, which is exactly what makes
+this one line instead of a headless-display setup. Breaking that rule breaks CI.
+See [tech-stack-and-layout](../architecture/tech-stack-and-layout.md).
+
+🟡 Step 4 downloads Electron (~100 MB) on a cache miss, because it is a
+`devDependency` with a postinstall. The pnpm cache normally absorbs it.
+
 ## Deliberately not in the check job
 
-`tauri build` / NSIS bundling. It costs minutes of Windows runner time on every
+electron-builder / NSIS bundling. It costs minutes of Windows runner time on every
 push, and it is the release workflow's job. There is also no Linux or macOS leg —
 the product does not ship there.
 
 The consequence: **a normal push never proves the installer builds.** That only
 happens on a version tag, or from a local `build-release.py` run.
 
-## Keeping it green
-
-Steps 8 and 9 mean formatting and lint are not optional. Run `cargo fmt` before
-committing Rust; the repo was rustfmt-clean as of the commit that added this
-workflow.
+🟡 Also absent: any linter or formatter. The Rust side had `cargo fmt --check` and
+`clippy -D warnings`; there is no ESLint or Prettier equivalent configured, so
+`electron/` is checked by nothing but the tests, and `src/` by nothing but `tsc`.
+That is a real gate the conversion dropped.
 
 ## See also
 

@@ -4,10 +4,10 @@ category: behavior
 order: 8
 purpose: The single admin surface — categories, reminder, autostart, and the data folder.
 status: active
-updated: 2026-08-15
+updated: 2026-08-16
 source: src/components/Settings.tsx
 confidence: confirmed
-keywords: Settings, Switch, revealItemInDir, reminder_time, reminder_enabled, is_autostart, data_file_path
+keywords: Settings, Switch, revealDataFile, reminder_time, reminder_enabled, isAutostart, dataFilePath
 ---
 
 # Settings Screen
@@ -18,14 +18,14 @@ keywords: Settings, Switch, revealItemInDir, reminder_time, reminder_enabled, is
 
 Add (name required, icon optional and capped at `maxLength=4` for an emoji), inline
 edit of name + icon, and delete. A hint states that a category with existing
-expenses cannot be deleted; that guard is enforced in Rust, and the failure arrives
-as a Vietnamese message through `api.errorText`. See
+expenses cannot be deleted; that guard is enforced in `electron/db.js`, and the
+failure arrives as a Vietnamese message through `api.errorText`. See
 [expense-and-category-rules](expense-and-category-rules.md).
 
 ## Reminder
 
 A `Switch` for "Bật nhắc nhở" and a time field using the native picker overlay.
-Both persist through the generic `set_setting` command with the literal keys
+Both persist through the generic `setSetting` call with the literal keys
 `reminder_enabled` and `reminder_time`.
 
 When the time changes, the screen also clears `reminder_last_fired` — otherwise a
@@ -34,18 +34,23 @@ See [settings-store](../data/settings-store.md).
 
 ## Autostart
 
-The "Khởi động cùng Windows" `Switch` calls `set_autostart`, then **re-reads**
-`is_autostart` and renders that result rather than the optimistic local value. This
-is defensive: the underlying registry / launch-agent write can fail silently, and
-showing the toggle as on when the OS disagrees would be worse than showing it off.
+The "Khởi động cùng Windows" `Switch` calls `setAutostart`, then **re-reads**
+`isAutostart` and renders that result rather than the optimistic local value. This
+is defensive: the underlying registry write can fail silently, and showing the
+toggle as on when the OS disagrees would be worse than showing it off. It matters
+more now than it did under Tauri, because `app.setLoginItemSettings` reports no
+error at all — the re-read is the *only* feedback.
+
+🟡 In an unpackaged run this registers `electron.exe` from `node_modules`, not the
+app. Harmless in dev, but the toggle's state there says nothing about a real
+install.
 
 ## Data location
 
-Shows the path from `data_file_path` and a button calling `revealItemInDir` (from
-`@tauri-apps/plugin-opener`) to open the containing folder. This is the only place
-the frontend uses a Tauri plugin directly, and therefore the only reason
-`opener:default` appears in the capabilities file — see
-[packaging-and-install](../architecture/packaging-and-install.md).
+Shows the path from `dataFilePath` and a button calling `revealDataFile()` to open
+the containing folder. That call takes no argument — the main process supplies the
+path itself, so the renderer cannot point Explorer anywhere else. See
+[ipc-contract](../interface/ipc-contract.md).
 
 ## Layout note
 
@@ -60,5 +65,5 @@ manual override — see [theme-tokens](../rule/theme-tokens.md).
 
 ## See also
 
-- [tauri-commands](../interface/tauri-commands.md)
+- [ipc-contract](../interface/ipc-contract.md)
 - [frontend-app-shell](frontend-app-shell.md)

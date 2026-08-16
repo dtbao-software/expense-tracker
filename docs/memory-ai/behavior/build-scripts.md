@@ -4,10 +4,10 @@ category: behavior
 order: 9
 purpose: What the two Python helpers do, and which confusing failure each guard prevents.
 status: active
-updated: 2026-08-15
+updated: 2026-08-16
 source: docs/scripts/build-release.py, docs/scripts/build-run-dev.py
 confidence: confirmed
-keywords: build-release.py, build-run-dev.py, app_is_running, port_in_use, make_reminder_due, LNK1104, dev_port
+keywords: build-release.py, build-run-dev.py, app_is_running, port_in_use, wait_for_vite, make_reminder_due, dev_port, dev-data.db
 ---
 
 # Build and Dev Helper Scripts
@@ -15,22 +15,23 @@ keywords: build-release.py, build-run-dev.py, app_is_running, port_in_use, make_
 > Two scripts that exist almost entirely for their guards: each one turns a cryptic downstream failure into a sentence you can act on.
 
 Both derive the repo root from their own path (`parents[2]`), so they work from any
-working directory, and both resolve `pnpm` / `cargo` with `shutil.which` rather than
-running through a shell.
+working directory, and both resolve `pnpm` with `shutil.which` rather than running
+through a shell.
 
 ## build-release.py
 
 Stages, aborting immediately on any non-zero exit:
 
-1. **Guard:** check `quan-ly-chi-tieu.exe` is not already running (`tasklist /FI
-   IMAGENAME eq …`). *Prevents:* a bare `LNK1104` linker error — the running exe
-   holds a lock on its own file, and the linker's message never says so.
-2. Snapshot the mtimes of existing `*-setup.exe` files under the NSIS output dir.
+1. **Guard:** check `expense-tracker.exe` is not already running (`tasklist /FI
+   IMAGENAME eq …`). *Prevents:* electron-builder failing mid-package on a locked
+   file, because the previous build's `release/win-unpacked/expense-tracker.exe`
+   is still executing.
+2. Snapshot the mtimes of existing `release/*-setup.exe` files.
 3. Resolve `pnpm`; run `pnpm install` if `node_modules` is missing.
-4. `cargo test --manifest-path src-tauri/Cargo.toml` — skipped with `--skip-tests`.
+4. `pnpm test` (`node --test`) — skipped with `--skip-tests`.
 5. `pnpm build` (frontend bundle).
-6. `pnpm tauri build` (NSIS installer).
-7. Find the newest `*-setup.exe`; fail if none exists.
+6. `pnpm exec electron-builder --win` (NSIS installer).
+7. Find the newest `release/*-setup.exe`; fail if none exists.
 8. Print its path, size in MB, and — by comparing against the step-2 snapshot —
    whether it is actually fresh or a stale artifact from an earlier run.
 9. `--open` reveals it with `explorer.exe /select,<setup>`.
@@ -42,21 +43,32 @@ Stages, aborting immediately on any non-zero exit:
 
 ## build-run-dev.py
 
+This script now runs **both halves of the dev loop**, which the Tauri CLI used to do
+via `beforeDevCommand`. It starts `pnpm dev` as a child, waits for the port, runs
+Electron against it in the foreground, and terminates Vite in a `finally` block
+(escalating to `kill()` after a 5 s grace).
+
 The dev port is **read live** from `vite.config.ts` by regex (`port:\s*(\d+)`,
 fallback 1430), so the script cannot drift from the real config. The dev database is
-`src-tauri/target/debug/data.db`.
+`dev-data.db` at the repo root — the same path `electron/main.js` uses whenever
+`app.isPackaged` is false.
 
-**Guard:** before starting, probe the port across *every* address
+**Guard 1:** before starting, probe the port across *every* address
 `socket.getaddrinfo("localhost", port)` returns. An IPv4-only probe would report the
 port free because Vite binds `[::1]`. *Prevents:* starting a second dev server that
 dies on `strictPort`, with the real cause buried.
 
+**Guard 2:** `wait_for_vite` polls the same probe for up to 60 s and, on each pass,
+checks whether the Vite child has already exited. *Prevents:* Electron opening a
+window on a dead URL and showing a blank page — the symptom that looks like a
+frontend bug and is not.
+
 | Flag | Effect |
 |---|---|
-| `--reset-db` | delete the dev database first |
-| `--autostart` | pass `--autostart` through as `tauri dev -- -- --autostart` (the first `--` is eaten by `tauri dev`) |
+| `--reset-db` | delete `dev-data.db` first |
+| `--autostart` | append `--autostart` to the Electron command line |
 | `--remind-now` | force the reminder due (below); requires an existing dev database |
-| `--cdp[=PORT]` | set `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS=--remote-debugging-port=<PORT>`, default 9222 |
+| `--cdp[=PORT]` | append `--remote-debugging-port=<PORT>`, default 9222 |
 
 `--reset-db` and `--remind-now` together is a hard error, checked before anything
 runs: the reminder settings live in the database that `--reset-db` deletes.
@@ -72,7 +84,7 @@ seconds — see [reminder-scheduler](reminder-scheduler.md).
 🟡 `make_reminder_due` writes **raw SQL against the real schema** — the `settings`
 key/value convention, the three reminder key names, and `expenses.spent_on`. There
 is no shared constant and no schema-version check between this script and
-`src-tauri/src/db.rs`. Rename any of them and the script keeps exiting zero while
+`electron/db.js`. Rename any of them and the script keeps exiting zero while
 silently failing to make the reminder fire. A schema rename should grep
 `docs/scripts/build-run-dev.py` as a caller.
 

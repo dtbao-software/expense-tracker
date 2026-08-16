@@ -2,17 +2,17 @@
 title: CLI Flags and Environment Variables
 category: interface
 order: 4
-purpose: Every flag the binary accepts and every env var that changes how it runs or builds.
+purpose: Every flag the app accepts and every env var that changes how it runs or builds.
 status: active
-updated: 2026-08-15
-source: src-tauri/src/lib.rs:14-35, src-tauri/src/reminder.rs:25-27, vite.config.ts, docs/scripts/build-run-dev.py
+updated: 2026-08-16
+source: electron/main.js:28, electron/main.js:232, electron/reminder.js:22, vite.config.ts, docs/scripts/build-run-dev.py
 confidence: confirmed
-keywords: --autostart, AUTOSTART_FLAG, TAURI_DEV_HOST, WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS
+keywords: --autostart, AUTOSTART_FLAG, ELECTRON_RENDERER_URL, --remote-debugging-port
 ---
 
 # CLI Flags and Environment Variables
 
-> The app understands exactly one flag, `--autostart`; everything else here belongs to the dev loop.
+> The app understands exactly one flag of its own, `--autostart`; everything else here is either Chromium's or the dev loop's.
 
 ## Application flags
 
@@ -20,23 +20,35 @@ keywords: --autostart, AUTOSTART_FLAG, TAURI_DEV_HOST, WEBVIEW2_ADDITIONAL_BROWS
 |---|---|
 | `--autostart` | The window is **not** shown at startup — the app comes up hidden in the tray. |
 
-`run()` decides with `std::env::args().any(|a| a == AUTOSTART_FLAG)`. The autostart
-plugin is configured to pass this flag when Windows launches the app at login, so
-"started by the OS" and "started by the user" are distinguished by argv alone.
-No other flag is parsed anywhere in the binary.
+`main.js` decides with `process.argv.includes(AUTOSTART_FLAG)`. The same flag is
+registered with Windows via `app.setLoginItemSettings({ args: ["--autostart"] })`,
+so "started by the OS at login" and "started by the user" are distinguished by
+argv alone. No other flag is parsed by the app.
 
-Passing it by hand through the dev loop needs a double separator —
-`tauri dev -- -- --autostart` — because `tauri dev` consumes the first `--` for
-cargo. `docs/scripts/build-run-dev.py --autostart` does this for you.
+Passing it by hand is now plain — `electron . --autostart`, or
+`docs/scripts/build-run-dev.py --autostart`. The Tauri build needed a double
+separator (`tauri dev -- -- --autostart`); that quirk is gone.
+
+## Chromium flags that pass through
+
+Anything Electron/Chromium recognises works on the command line, because the app
+parses argv only for its own flag. The one in routine use:
+
+| Flag | Effect |
+|---|---|
+| `--remote-debugging-port=<PORT>` | Exposes CDP so DevTools (or a script) can attach to the renderer. `build-run-dev.py --cdp[=PORT]` appends it, default 9222. |
+
+This replaces `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS`, which the WebView2-based
+Tauri build needed as an environment variable.
 
 ## Environment variables
 
 | Variable | Read by | Effect |
 |---|---|---|
-| `TAURI_DEV_HOST` | `vite.config.ts` | Binds the dev server to that host and switches HMR to an explicit `ws` channel on port 1431. Unset → loopback with default HMR. |
-| `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS` | WebView2 runtime | `docs/scripts/build-run-dev.py --cdp[=PORT]` sets it to `--remote-debugging-port=<PORT>` (default 9222) so DevTools can attach to the running webview. |
+| `ELECTRON_RENDERER_URL` | `electron/main.js` | The dev-server URL to load when the app is not packaged. Unset → `http://localhost:1430`. Ignored entirely when `app.isPackaged` is true. |
 
-Neither is read by Rust code — both act on layers underneath it.
+`TAURI_DEV_HOST` is gone; `vite.config.ts` no longer reads any environment
+variable.
 
 ## See also
 

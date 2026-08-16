@@ -4,7 +4,7 @@ category: behavior
 order: 5
 purpose: The state App.tsx owns, when it refetches, and the two shortcuts into the input form.
 status: active
-updated: 2026-08-15
+updated: 2026-08-16
 source: src/App.tsx, src/components/Footer.tsx
 confidence: confirmed
 keywords: View, reload, focusTick, selectDay, addMonths, previousTotal, Ctrl+N, EMPTY
@@ -46,9 +46,11 @@ funnelled through `api.errorText` into the `error` state.
 Both end the same way — switch to the calendar view, reset `selected` to today,
 bump `focusTick`:
 
-- the `open-input` event from the backend (see
-  [tauri-events](../interface/tauri-events.md)), plus the one-shot
-  `take_pending_input` poll on mount;
+- the `open-input` message from the main process, subscribed with
+  `api.onOpenInput(openInput)` — the effect returns that call directly, because it
+  hands back its own unsubscribe (see
+  [renderer-events](../interface/renderer-events.md)) — plus the one-shot
+  `api.takePendingInput()` poll on mount;
 - **Ctrl+N**, a `window` keydown listener (case-insensitive, preventDefault). The
   shortcut is advertised in the `ExpenseForm` footer.
 
