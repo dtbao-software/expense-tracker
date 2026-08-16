@@ -2,33 +2,25 @@ import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react";
 import tailwindcss from "@tailwindcss/vite";
 
-// @ts-expect-error process is a nodejs global
-const host = process.env.TAURI_DEV_HOST;
-
 // https://vite.dev/config/
-export default defineConfig(async () => ({
+export default defineConfig({
   plugins: [react(), tailwindcss()],
 
-  // Vite options tailored for Tauri development and only applied in `tauri dev` or `tauri build`
-  //
-  // 1. prevent Vite from obscuring rust errors
+  // Electron loads the built bundle over file://, where an absolute /assets/ path
+  // resolves to the drive root and every asset 404s.
+  base: "./",
+
+  // Don't obscure main-process errors printed into the same terminal.
   clearScreen: false,
-  // 2. tauri expects a fixed port, fail if that port is not available
+
   server: {
-    // 1420 is Tauri's default but is taken on this machine by another app.
+    // 1420 is Tauri's old default but is taken on this machine by another app;
+    // electron/main.js falls back to this exact port in an unpackaged run.
     port: 1430,
     strictPort: true,
-    host: host || false,
-    hmr: host
-      ? {
-          protocol: "ws",
-          host,
-          port: 1431,
-        }
-      : undefined,
     watch: {
-      // 3. tell Vite to ignore watching `src-tauri`
-      ignored: ["**/src-tauri/**"],
+      // Reloading the renderer does nothing for a main-process edit.
+      ignored: ["**/electron/**", "**/release/**"],
     },
   },
-}));
+});

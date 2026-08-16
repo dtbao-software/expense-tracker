@@ -1,5 +1,4 @@
 import { useCallback, useEffect, useState } from "react";
-import { listen } from "@tauri-apps/api/event";
 import * as api from "./lib/api";
 import type { Category, MonthData } from "./lib/api";
 import { addMonths, todayKey } from "./lib/format";
@@ -73,7 +72,7 @@ export default function App() {
     api.listCategories().then(setCategories).catch((e) => setError(api.errorText(e)));
   }, []);
 
-  // The reminder asks for the input form two ways: an event for a window that is
+  // The reminder asks for the input form two ways: a message for a window that is
   // already up, and a latched flag for a cold autostart where the listener would
   // otherwise have attached too late.
   useEffect(() => {
@@ -83,10 +82,7 @@ export default function App() {
       setFocusTick((t) => t + 1);
     };
     api.takePendingInput().then((pending) => pending && openInput()).catch(() => {});
-    const stop = listen("open-input", openInput);
-    return () => {
-      void stop.then((unlisten) => unlisten());
-    };
+    return api.onOpenInput(openInput);
   }, []);
 
   useEffect(() => {

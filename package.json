@@ -1,18 +1,23 @@
 {
-  "name": "quan-ly-chi-tieu",
+  "name": "expense-tracker",
   "private": true,
+  "version": "0.1.0",
+  "description": "Quản lý chi tiêu - personal expense tracker",
+  "author": "dtbao",
   "type": "module",
+  "main": "electron/main.js",
   "scripts": {
     "dev": "vite",
+    "dev:app": "electron .",
     "build": "tsc && vite build",
     "preview": "vite preview",
-    "tauri": "tauri"
+    "test": "node --test \"electron/*.test.js\"",
+    "start": "electron .",
+    "dist": "pnpm build && electron-builder --win --publish never"
   },
   "dependencies": {
     "react": "^19.1.0",
-    "react-dom": "^19.1.0",
-    "@tauri-apps/api": "^2",
-    "@tauri-apps/plugin-opener": "^2"
+    "react-dom": "^19.1.0"
   },
   "devDependencies": {
     "@types/react": "^19.1.8",
@@ -22,6 +27,14 @@
     "tailwindcss": "^4.1.11",
     "typescript": "~5.8.3",
     "vite": "^7.0.4",
-    "@tauri-apps/cli": "^2"
+    "electron": "^43.0.0",
+    "electron-builder": "^26.0.12"
+  },
+  "pnpm": {
+    "onlyBuiltDependencies": [
+      "electron",
+      "electron-winstaller",
+      "esbuild"
+    ]
   }
 }

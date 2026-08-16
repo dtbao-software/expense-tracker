@@ -1,5 +1,4 @@
 import { useEffect, useState } from "react";
-import { revealItemInDir } from "@tauri-apps/plugin-opener";
 import * as api from "../lib/api";
 import type { Category } from "../lib/api";
 import { categoryHue } from "../lib/format";
@@ -325,7 +324,7 @@ export default function Settings({ categories, onCategoriesChanged }: Props) {
             <p className="break-all rounded-lg bg-surface-2 px-3 py-2 text-xs">{dataPath || "…"}</p>
             <button
               type="button"
-              onClick={() => revealItemInDir(dataPath).catch(report)}
+              onClick={() => api.revealDataFile().catch(report)}
               disabled={!dataPath}
               className="mt-2 w-full cursor-pointer rounded-lg border border-line py-2 text-sm transition-colors duration-200 hover:border-primary disabled:opacity-50"
             >

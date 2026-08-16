@@ -1,5 +1,3 @@
-import { invoke } from "@tauri-apps/api/core";
-
 export type Category = {
   id: number;
   name: string;
@@ -24,43 +22,78 @@ export type MonthData = {
   monthTotal: number;
 };
 
-export const listMonth = (year: number, month: number) =>
-  invoke<MonthData>("list_month", { year, month });
+/** What `electron/preload.cjs` puts on `window`. */
+export type ExpenseApi = {
+  listMonth(year: number, month: number): Promise<MonthData>;
+  addExpense(args: {
+    amount: number;
+    categoryId: number;
+    spentOn: string;
+    note?: string;
+  }): Promise<number>;
+  deleteExpense(id: number): Promise<void>;
 
-export const addExpense = (args: {
-  amount: number;
-  categoryId: number;
-  spentOn: string;
-  note?: string;
-}) => invoke<number>("add_expense", args);
+  listCategories(): Promise<Category[]>;
+  addCategory(name: string, icon?: string): Promise<number>;
+  updateCategory(id: number, name: string, icon?: string): Promise<void>;
+  deleteCategory(id: number): Promise<void>;
 
-export const deleteExpense = (id: number) => invoke<void>("delete_expense", { id });
+  getSettings(): Promise<Record<string, string>>;
+  setSetting(key: string, value: string): Promise<void>;
 
-export const listCategories = () => invoke<Category[]>("list_categories");
+  dataFilePath(): Promise<string>;
+  revealDataFile(): Promise<void>;
 
-export const addCategory = (name: string, icon?: string) =>
-  invoke<number>("add_category", { name, icon });
+  takePendingInput(): Promise<boolean>;
+  isAutostart(): Promise<boolean>;
+  setAutostart(enabled: boolean): Promise<void>;
 
-export const updateCategory = (id: number, name: string, icon?: string) =>
-  invoke<void>("update_category", { id, name, icon });
+  /** Returns the unsubscribe function. */
+  onOpenInput(handler: () => void): () => void;
+};
 
-export const deleteCategory = (id: number) => invoke<void>("delete_category", { id });
+const bridge = window.api;
 
-export const getSettings = () => invoke<Record<string, string>>("get_settings");
+export const listMonth: ExpenseApi["listMonth"] = (year, month) =>
+  bridge.listMonth(year, month);
 
-export const setSetting = (key: string, value: string) =>
-  invoke<void>("set_setting", { key, value });
+export const addExpense: ExpenseApi["addExpense"] = (args) => bridge.addExpense(args);
 
-export const dataFilePath = () => invoke<string>("data_file_path");
+export const deleteExpense: ExpenseApi["deleteExpense"] = (id) => bridge.deleteExpense(id);
+
+export const listCategories: ExpenseApi["listCategories"] = () => bridge.listCategories();
+
+export const addCategory: ExpenseApi["addCategory"] = (name, icon) =>
+  bridge.addCategory(name, icon);
+
+export const updateCategory: ExpenseApi["updateCategory"] = (id, name, icon) =>
+  bridge.updateCategory(id, name, icon);
+
+export const deleteCategory: ExpenseApi["deleteCategory"] = (id) => bridge.deleteCategory(id);
+
+export const getSettings: ExpenseApi["getSettings"] = () => bridge.getSettings();
+
+export const setSetting: ExpenseApi["setSetting"] = (key, value) =>
+  bridge.setSetting(key, value);
+
+export const dataFilePath: ExpenseApi["dataFilePath"] = () => bridge.dataFilePath();
+
+/** Open Explorer on the data file. */
+export const revealDataFile: ExpenseApi["revealDataFile"] = () => bridge.revealDataFile();
 
 /** True once, right after the reminder asked for the input form. */
-export const takePendingInput = () => invoke<boolean>("take_pending_input");
+export const takePendingInput: ExpenseApi["takePendingInput"] = () =>
+  bridge.takePendingInput();
 
-export const isAutostart = () => invoke<boolean>("is_autostart");
+export const isAutostart: ExpenseApi["isAutostart"] = () => bridge.isAutostart();
 
-export const setAutostart = (enabled: boolean) => invoke<void>("set_autostart", { enabled });
+export const setAutostart: ExpenseApi["setAutostart"] = (enabled) =>
+  bridge.setAutostart(enabled);
 
-/** Rust commands reject with a plain Vietnamese string; anything else is a bug. */
+export const onOpenInput: ExpenseApi["onOpenInput"] = (handler) =>
+  bridge.onOpenInput(handler);
+
+/** The main process rejects with a plain Vietnamese message; anything else is a bug. */
 export function errorText(e: unknown): string {
   if (typeof e === "string") return e;
   if (e instanceof Error) return e.message;
