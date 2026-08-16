@@ -17,15 +17,15 @@ jobs:
       - uses: actions/checkout@v4
 
       # The whole point of a single source of truth: a tag that disagrees with
-      # Cargo.toml fails here, before anything is built or published.
-      - name: Verify the tag matches Cargo.toml
+      # package.json fails here, before anything is built or published.
+      - name: Verify the tag matches package.json
         shell: bash
         run: |
           tag="${GITHUB_REF_NAME#v}"
-          cargo_version=$(sed -n '/^\[package\]/,/^\[/s/^version *= *"\(.*\)"/\1/p' src-tauri/Cargo.toml | head -1)
-          echo "tag=$tag  Cargo.toml=$cargo_version"
-          if [ "$tag" != "$cargo_version" ]; then
-            echo "::error::tag v$tag does not match the version in src-tauri/Cargo.toml ($cargo_version)"
+          pkg_version=$(node -p "require('./package.json').version")
+          echo "tag=$tag  package.json=$pkg_version"
+          if [ "$tag" != "$pkg_version" ]; then
+            echo "::error::tag v$tag does not match the version in package.json ($pkg_version)"
             exit 1
           fi
 
@@ -38,21 +38,14 @@ jobs:
           node-version: 22
           cache: pnpm
 
-      - uses: dtolnay/rust-toolchain@stable
-
-      - uses: Swatinem/rust-cache@v2
-        with:
-          workspaces: src-tauri
-
       - run: pnpm install --frozen-lockfile
 
       # Never ship something the tests have not seen.
       - name: Test
-        run: cargo test
-        working-directory: src-tauri
+        run: pnpm test
 
       - name: Build the installer
-        run: pnpm tauri build
+        run: pnpm dist
 
       - name: Extract this version's changelog section
         shell: bash
@@ -63,7 +56,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          setup=$(ls src-tauri/target/release/bundle/nsis/*-setup.exe | head -1)
+          setup=$(ls release/*-setup.exe | head -1)
           echo "publishing $setup"
           gh release create "$GITHUB_REF_NAME" "$setup" \
             --title "$GITHUB_REF_NAME" \

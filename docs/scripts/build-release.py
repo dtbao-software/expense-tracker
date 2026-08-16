@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Build the Windows release: Rust tests, frontend bundle, then the NSIS installer.
+"""Build the Windows release: unit tests, frontend bundle, then the NSIS installer.
 
 Run from anywhere; the repository root is derived from this file's location.
 
@@ -20,8 +20,8 @@ import time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-NSIS_DIR = ROOT / "src-tauri" / "target" / "release" / "bundle" / "nsis"
-APP_PROCESS = "quan-ly-chi-tieu.exe"
+OUT_DIR = ROOT / "release"
+APP_PROCESS = "expense-tracker.exe"
 
 # The Windows console defaults to a legacy code page, which mangles the Vietnamese
 # labels quoted in the messages below.
@@ -52,8 +52,8 @@ def run(label: str, args: list[str]) -> None:
 
 
 def app_is_running() -> bool:
-    """A running copy of the app holds its own .exe and makes the link step fail
-    with a bare LNK1104, which is a confusing way to learn the app is open."""
+    """A running copy of the app holds its own .exe inside release\\win-unpacked,
+    which makes electron-builder fail on a locked file mid-package."""
     try:
         out = subprocess.run(
             ["tasklist", "/FI", f"IMAGENAME eq {APP_PROCESS}"],
@@ -68,28 +68,28 @@ def app_is_running() -> bool:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("--skip-tests", action="store_true", help="skip cargo test")
+    parser.add_argument("--skip-tests", action="store_true", help="skip the node test run")
     parser.add_argument("--open", action="store_true", help="reveal the setup file in Explorer")
     args = parser.parse_args()
 
     if app_is_running():
         fail(f"{APP_PROCESS} is still running - close it (tray menu > Thoát) before building")
 
-    before = {p.name: p.stat().st_mtime for p in NSIS_DIR.glob("*-setup.exe")} if NSIS_DIR.is_dir() else {}
+    before = {p.name: p.stat().st_mtime for p in OUT_DIR.glob("*-setup.exe")} if OUT_DIR.is_dir() else {}
 
     pnpm = tool("pnpm")
     if not (ROOT / "node_modules").is_dir():
         run("install dependencies", [pnpm, "install"])
 
     if not args.skip_tests:
-        run("cargo test", [tool("cargo"), "test", "--manifest-path", str(ROOT / "src-tauri" / "Cargo.toml")])
+        run("unit tests", [pnpm, "test"])
 
     run("frontend build", [pnpm, "build"])
-    run("tauri build (NSIS installer)", [pnpm, "tauri", "build"])
+    run("electron-builder (NSIS installer)", [pnpm, "exec", "electron-builder", "--win"])
 
-    setups = sorted(NSIS_DIR.glob("*-setup.exe"), key=lambda p: p.stat().st_mtime, reverse=True)
+    setups = sorted(OUT_DIR.glob("*-setup.exe"), key=lambda p: p.stat().st_mtime, reverse=True)
     if not setups:
-        fail(f"no *-setup.exe produced in {NSIS_DIR}")
+        fail(f"no *-setup.exe produced in {OUT_DIR}")
 
     setup = setups[0]
     fresh = before.get(setup.name) != setup.stat().st_mtime

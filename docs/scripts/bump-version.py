@@ -2,10 +2,10 @@
 
     python docs/scripts/bump-version.py 0.2.0
 
-`src-tauri/Cargo.toml` owns the version. Neither tauri.conf.json nor package.json
-carries one: Tauri falls back to the Cargo package version, and the npm package is
-private so npm never needs it. This script writes Cargo.toml and every place that
-merely *displays* the version, so those can never drift.
+`package.json` owns the version: electron-builder reads it for the installer name,
+the product metadata and the exe resource, so nothing else needs to carry one. This
+script writes package.json and every place that merely *displays* the version, so
+those can never drift.
 
 It deliberately does not commit and does not tag. It prints the two commands to run
 next. A script that edits files can be reviewed with `git diff`; a script that
@@ -21,14 +21,14 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-CARGO = ROOT / "src-tauri" / "Cargo.toml"
-LOCK = ROOT / "src-tauri" / "Cargo.lock"
+PACKAGE = ROOT / "package.json"
 README = ROOT / "README.md"
 CHANGELOG = ROOT / "CHANGELOG.md"
 
 SEMVER = re.compile(r"^(\d+)\.(\d+)\.(\d+)$")
-# Only the version line inside [package]; a dependency's version must not match.
-CARGO_VERSION = re.compile(r'(?m)^(version\s*=\s*")([^"]+)(")')
+# The manifest's own "version" key. Dependency entries are "<name>": "^x.y.z", so
+# they never match this.
+PACKAGE_VERSION = re.compile(r'(?m)^(\s*"version"\s*:\s*")([^"]+)(")')
 BADGE = re.compile(r"(badge/version-)([0-9]+\.[0-9]+\.[0-9]+)(-)")
 UNRELEASED = re.compile(r"(?m)^## \[Unreleased\]\s*$")
 
@@ -46,43 +46,21 @@ def parse(version: str) -> tuple[int, int, int]:
 
 
 def current_version() -> str:
-    text = CARGO.read_text(encoding="utf-8")
-    package = text.split("[package]", 1)[-1].split("\n[", 1)[0]
-    m = CARGO_VERSION.search(package)
+    m = PACKAGE_VERSION.search(PACKAGE.read_text(encoding="utf-8"))
     if not m:
-        fail(f"no version found in the [package] section of {CARGO}")
+        fail(f'no "version" key found in {PACKAGE}')
     return m.group(2)
 
 
-def write_cargo(new: str) -> None:
-    text = CARGO.read_text(encoding="utf-8")
-    head, sep, rest = text.partition("[package]")
-    if not sep:
-        fail(f"no [package] section in {CARGO}")
-    body, sep2, tail = rest.partition("\n[")
-    body, count = CARGO_VERSION.subn(rf'\g<1>{new}\g<3>', body, count=1)
+def write_package(new: str) -> None:
+    """Patched with a regex rather than json.dump, which would reformat and reorder
+    the whole manifest for a three-character change."""
+    text = PACKAGE.read_text(encoding="utf-8")
+    text, count = PACKAGE_VERSION.subn(rf"\g<1>{new}\g<3>", text, count=1)
     if count != 1:
-        fail(f"could not rewrite the version line in {CARGO}")
-    CARGO.write_text(head + sep + body + sep2 + tail, encoding="utf-8")
-    print(f"[+] {CARGO.relative_to(ROOT)} -> {new}")
-
-
-def refresh_lock(new: str) -> None:
-    """Cargo.lock records the package's own version; a stale lock fails
-    `cargo build --locked`. Patched in place rather than by shelling out to cargo,
-    which needs the network to re-resolve and would fail offline."""
-    if not LOCK.exists():
-        return
-    text = LOCK.read_text(encoding="utf-8")
-    pattern = re.compile(
-        r'(?ms)^(\[\[package\]\]\nname = "quan-ly-chi-tieu"\nversion = ")([^"]+)(")'
-    )
-    text, count = pattern.subn(rf"\g<1>{new}\g<3>", text, count=1)
-    if count != 1:
-        print("[!] no quan-ly-chi-tieu entry in Cargo.lock - refresh it yourself")
-        return
-    LOCK.write_text(text, encoding="utf-8")
-    print(f"[+] {LOCK.name} -> {new}")
+        fail(f"could not rewrite the version line in {PACKAGE}")
+    PACKAGE.write_text(text, encoding="utf-8")
+    print(f"[+] {PACKAGE.name} -> {new}")
 
 
 def write_badge(new: str) -> None:
@@ -120,7 +98,7 @@ def main() -> None:
     parser.add_argument(
         "--allow-same",
         action="store_true",
-        help="accept the version already in Cargo.toml (marking a release without a bump)",
+        help="accept the version already in package.json (marking a release without a bump)",
     )
     args = parser.parse_args()
 
@@ -133,8 +111,7 @@ def main() -> None:
     if new == old and not args.allow_same:
         fail(f"already at {old}; pass --allow-same to release it as is")
 
-    write_cargo(new)
-    refresh_lock(new)
+    write_package(new)
     write_badge(new)
     write_changelog(new)
 

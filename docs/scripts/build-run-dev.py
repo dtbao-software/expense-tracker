@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Run the app in dev mode (Vite + Tauri), with the switches this app needs to test.
+"""Run the app in dev mode (Vite + Electron), with the switches this app needs to test.
 
     python docs/scripts/build-run-dev.py                  # normal dev run
     python docs/scripts/build-run-dev.py --reset-db        # start from an empty database
@@ -12,7 +12,8 @@
 "nothing logged today and the time has passed" path fires within 30 seconds.
 Combine it with --autostart to reproduce the real login case.
 
-Ctrl+C stops the run; the Vite child process goes with it.
+The script starts Vite itself, waits for the port, then launches Electron against
+it. Ctrl+C stops the run; the Vite child process goes with it.
 """
 
 from __future__ import annotations
@@ -25,13 +26,16 @@ import socket
 import sqlite3
 import subprocess
 import sys
+import time
 from datetime import date
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-DEV_DB = ROOT / "src-tauri" / "target" / "debug" / "data.db"
+# electron/main.js writes here whenever the app is not packaged.
+DEV_DB = ROOT / "dev-data.db"
 VITE_CONFIG = ROOT / "vite.config.ts"
 DEFAULT_CDP_PORT = 9222
+VITE_STARTUP_TIMEOUT = 60.0
 
 # The Windows console defaults to a legacy code page, which mangles Vietnamese output.
 for stream in (sys.stdout, sys.stderr):
@@ -95,6 +99,18 @@ def make_reminder_due() -> None:
     print(f"[ok] reminder set to 00:01, cleared {removed} entr{'y' if removed == 1 else 'ies'} for {today}")
 
 
+def wait_for_vite(vite: subprocess.Popen, port: int) -> None:
+    deadline = time.monotonic() + VITE_STARTUP_TIMEOUT
+    while time.monotonic() < deadline:
+        if vite.poll() is not None:
+            fail(f"Vite exited with code {vite.returncode} before serving port {port}")
+        if port_in_use(port):
+            return
+        time.sleep(0.25)
+    vite.terminate()
+    fail(f"Vite did not open port {port} within {VITE_STARTUP_TIMEOUT:.0f}s")
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--reset-db", action="store_true", help="delete the dev database first")
@@ -102,7 +118,7 @@ def main() -> None:
     parser.add_argument("--remind-now", action="store_true",
                         help="make the reminder due immediately (needs an existing dev database)")
     parser.add_argument("--cdp", nargs="?", const=DEFAULT_CDP_PORT, type=int, metavar="PORT",
-                        help=f"expose WebView2 DevTools (default {DEFAULT_CDP_PORT})")
+                        help=f"expose Chromium DevTools (default {DEFAULT_CDP_PORT})")
     args = parser.parse_args()
 
     if args.reset_db and args.remind_now:
@@ -124,23 +140,34 @@ def main() -> None:
     if args.remind_now:
         make_reminder_due()
 
-    env = os.environ.copy()
-    if args.cdp:
-        env["WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS"] = f"--remote-debugging-port={args.cdp}"
-        print(f"[ok] DevTools will listen on http://127.0.0.1:{args.cdp}/json")
+    electron = ROOT / "node_modules" / ".bin" / "electron.cmd"
+    if not electron.exists():
+        fail(f"{electron} is missing - run 'pnpm install' first")
 
-    # `tauri dev` eats the first `--` for cargo, so app arguments need a second one.
-    cmd = [pnpm, "tauri", "dev"]
+    cmd = [str(electron), "."]
+    if args.cdp:
+        cmd.append(f"--remote-debugging-port={args.cdp}")
+        print(f"[ok] DevTools will listen on http://127.0.0.1:{args.cdp}/json")
     if args.autostart:
-        cmd += ["--", "--", "--autostart"]
+        cmd.append("--autostart")
         print("[ok] starting hidden in the tray (--autostart)")
 
-    print(f"\n=== dev run on port {port} ===\n$ {' '.join(cmd)}\n", flush=True)
+    print(f"\n=== dev run on port {port} ===", flush=True)
+    vite = subprocess.Popen([pnpm, "dev"], cwd=ROOT)
     try:
-        sys.exit(subprocess.run(cmd, cwd=ROOT, env=env).returncode)
+        wait_for_vite(vite, port)
+        print(f"[ok] Vite is serving on {port}\n$ {' '.join(cmd)}\n", flush=True)
+        code = subprocess.run(cmd, cwd=ROOT, env=os.environ.copy()).returncode
     except KeyboardInterrupt:
         print("\n[ok] stopped")
-        sys.exit(130)
+        code = 130
+    finally:
+        vite.terminate()
+        try:
+            vite.wait(timeout=5)
+        except subprocess.TimeoutExpired:
+            vite.kill()
+    sys.exit(code)
 
 
 if __name__ == "__main__":

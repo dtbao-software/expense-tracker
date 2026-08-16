@@ -16,8 +16,7 @@ concurrency:
 
 jobs:
   check:
-    # windows-latest because the product only ships an NSIS installer, and on
-    # Windows Tauri needs no system packages installed first.
+    # windows-latest because the product only ships a Windows NSIS installer.
     runs-on: windows-latest
     # A same-repo pull request is already covered by its push run; only a fork PR
     # needs the pull_request event.
@@ -41,26 +40,11 @@ jobs:
       - name: Build frontend (tsc + vite)
         run: pnpm build
 
-      - uses: dtolnay/rust-toolchain@stable
-        with:
-          components: rustfmt, clippy
-
-      - uses: Swatinem/rust-cache@v2
-        with:
-          workspaces: src-tauri
-
-      - name: Check formatting
-        run: cargo fmt --check
-        working-directory: src-tauri
-
-      - name: Clippy
-        run: cargo clippy --all-targets -- -D warnings
-        working-directory: src-tauri
-
+      # The main process is plain Node: node:sqlite and the reminder logic run
+      # here without an Electron binary or a display.
       - name: Test
-        run: cargo test
-        working-directory: src-tauri
+        run: pnpm test
 
-# Deliberately not here: `tauri build` / NSIS bundling. It costs minutes of
-# Windows runner time on every push and docs/scripts/build-release.py already
-# produces the installer on demand.
+# Deliberately not here: electron-builder / NSIS bundling. It downloads ~100 MB of
+# Electron and costs minutes of Windows runner time on every push, and
+# docs/scripts/build-release.py already produces the installer on demand.
