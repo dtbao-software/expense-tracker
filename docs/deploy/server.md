@@ -119,6 +119,19 @@ To try a tunnel without a domain, `cloudflared tunnel --url http://127.0.0.1:878
 prints a temporary `https://….trycloudflare.com` address. Anyone with that address
 reaches the sign-in page, so stop it when you are done.
 
+> On a machine that already has `~/.cloudflared/config.yml` (a named tunnel),
+> `cloudflared` reads that file even for a quick tunnel. It then joins **the named
+> tunnel** with its credentials and sends that tunnel's traffic to `--url`, while the
+> trycloudflare address answers 404. Point it at an empty config instead:
+>
+> ```bash
+> # Linux / Git Bash; on PowerShell create the empty file with New-Item
+> : > /tmp/empty.yml
+> cloudflared tunnel --config /tmp/empty.yml --url http://127.0.0.1:8787
+> ```
+>
+> The log's `Settings:` line must show no `credentials-file`.
+
 ## 5. Install the desktop app
 
 Open the server's address in a browser and use *Ứng dụng cho máy tính* on the
