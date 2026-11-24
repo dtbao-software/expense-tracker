@@ -49,21 +49,17 @@ jobs:
         with:
           components: rustfmt, clippy
 
+      # One Cargo workspace at the repo root (desktop app, core, server).
       - uses: Swatinem/rust-cache@v2
-        with:
-          workspaces: src-tauri
 
       - name: Check formatting
-        run: cargo fmt --check
-        working-directory: src-tauri
+        run: cargo fmt --all --check
 
       - name: Clippy
-        run: cargo clippy --all-targets -- -D warnings
-        working-directory: src-tauri
+        run: cargo clippy --workspace --all-targets -- -D warnings
 
       - name: Test
-        run: cargo test
-        working-directory: src-tauri
+        run: cargo test --workspace
 
 # Deliberately not here: `tauri build` / NSIS bundling. It costs minutes of
 # Windows runner time on every push and docs/scripts/build-release.py already

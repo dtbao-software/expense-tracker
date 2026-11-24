@@ -75,7 +75,7 @@ pnpm install                  # frontend dependencies
 pnpm tauri dev                # run the app in dev mode
 pnpm build                    # tsc + vite build (frontend check only)
 pnpm test                     # src/lib unit tests, plain Node
-cd src-tauri && cargo test    # the Rust test suite
+cargo test --workspace        # the Rust test suite (whole Cargo workspace)
 pnpm tauri build              # release build + NSIS installer
 ```
 
@@ -83,7 +83,7 @@ The dev server port is **1430**, not Tauri's usual 1420, and `strictPort` is on 
 fails rather than silently moving to another port.
 
 The `@tauri-apps/*` npm packages are pinned to the same minor as the Rust crates in
-`src-tauri/Cargo.lock` (`tauri build` refuses to bundle a mismatch), and
+the root `Cargo.lock` (`tauri build` refuses to bundle a mismatch), and
 `tauri-plugin-global-shortcut` is held at 2.3.x because newer releases require a
 newer `tauri`. Upgrade the crates and the npm packages together.
 
@@ -93,7 +93,7 @@ newer `tauri`. Upgrade the crates and the npm packages together.
 python docs/scripts/build-release.py              # cargo test + pnpm test -> NSIS installer
 python docs/scripts/build-release.py --skip-tests --open
 
-python docs/scripts/build-run-dev.py              # run dev (dev database: src-tauri/target/debug/data.db)
+python docs/scripts/build-run-dev.py              # run dev (dev database: target/debug/data.db)
 python docs/scripts/build-run-dev.py --reset-db   # wipe the dev database first
 python docs/scripts/build-run-dev.py --remind-now --autostart   # reproduce "logged in,
                                                   # reminder time passed, nothing entered"
@@ -118,7 +118,8 @@ This overwrites `src-tauri/icons/`. It also emits `android/`, `ios/` and
 
 ## Releasing
 
-The version lives in **`src-tauri/Cargo.toml` and nowhere else**. Neither
+The version lives in **`[workspace.package]` of the root `Cargo.toml` and nowhere
+else**; every Rust package inherits it. Neither
 `tauri.conf.json` nor `package.json` carries a `version` key: Tauri falls back to
 the Cargo package version, and the npm package is private.
 

@@ -22,10 +22,10 @@ jobs:
         shell: bash
         run: |
           tag="${GITHUB_REF_NAME#v}"
-          cargo_version=$(sed -n '/^\[package\]/,/^\[/s/^version *= *"\(.*\)"/\1/p' src-tauri/Cargo.toml | head -1)
+          cargo_version=$(sed -n '/^\[workspace\.package\]/,/^\[/s/^version *= *"\(.*\)"/\1/p' Cargo.toml | head -1)
           echo "tag=$tag  Cargo.toml=$cargo_version"
           if [ "$tag" != "$cargo_version" ]; then
-            echo "::error::tag v$tag does not match the version in src-tauri/Cargo.toml ($cargo_version)"
+            echo "::error::tag v$tag does not match [workspace.package] version in Cargo.toml ($cargo_version)"
             exit 1
           fi
 
@@ -41,8 +41,6 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
 
       - uses: Swatinem/rust-cache@v2
-        with:
-          workspaces: src-tauri
 
       - run: pnpm install --frozen-lockfile
 
@@ -51,8 +49,7 @@ jobs:
         run: pnpm test
 
       - name: Test
-        run: cargo test
-        working-directory: src-tauri
+        run: cargo test --workspace
 
       - name: Build the installer
         run: pnpm tauri build
@@ -66,7 +63,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          setup=$(ls src-tauri/target/release/bundle/nsis/*-setup.exe | head -1)
+          setup=$(ls target/release/bundle/nsis/*-setup.exe | head -1)
           echo "publishing $setup"
           gh release create "$GITHUB_REF_NAME" "$setup" \
             --title "$GITHUB_REF_NAME" \

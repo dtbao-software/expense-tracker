@@ -29,7 +29,8 @@ from datetime import date
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-DEV_DB = ROOT / "src-tauri" / "target" / "debug" / "data.db"
+# The Cargo workspace builds into the root target/.
+DEV_DB = ROOT / "target" / "debug" / "data.db"
 VITE_CONFIG = ROOT / "vite.config.ts"
 DEFAULT_CDP_PORT = 9222
 

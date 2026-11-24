@@ -20,7 +20,8 @@ import time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-NSIS_DIR = ROOT / "src-tauri" / "target" / "release" / "bundle" / "nsis"
+# The Cargo workspace builds into the root target/, so Tauri bundles land there too.
+NSIS_DIR = ROOT / "target" / "release" / "bundle" / "nsis"
 APP_PROCESS = "quan-ly-chi-tieu.exe"
 
 # The Windows console defaults to a legacy code page, which mangles the Vietnamese
@@ -82,7 +83,7 @@ def main() -> None:
         run("install dependencies", [pnpm, "install"])
 
     if not args.skip_tests:
-        run("cargo test", [tool("cargo"), "test", "--manifest-path", str(ROOT / "src-tauri" / "Cargo.toml")])
+        run("cargo test", [tool("cargo"), "test", "--workspace"])
         run("frontend unit tests", [pnpm, "test"])
 
     run("frontend build", [pnpm, "build"])

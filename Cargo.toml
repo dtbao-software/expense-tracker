@@ -1,0 +1,12 @@
+# One Cargo workspace for every Rust part of the product: the desktop app
+# (src-tauri) and, alongside it, the shared core and the standalone server.
+# `[workspace.package] version` is the single source of truth for the release
+# version; every member inherits it.
+[workspace]
+resolver = "2"
+members = ["src-tauri"]
+
+[workspace.package]
+version = "0.1.0"
+authors = ["dtbao"]
+edition = "2021"

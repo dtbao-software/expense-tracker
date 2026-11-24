@@ -2,10 +2,12 @@
 
     python docs/scripts/bump-version.py 0.2.0
 
-`src-tauri/Cargo.toml` owns the version. Neither tauri.conf.json nor package.json
-carries one: Tauri falls back to the Cargo package version, and the npm package is
-private so npm never needs it. This script writes Cargo.toml and every place that
-merely *displays* the version, so those can never drift.
+The root `Cargo.toml` owns the version, in `[workspace.package]`; every workspace
+member (the desktop app, the core, the server) inherits it with
+`version.workspace = true`. Neither tauri.conf.json nor package.json carries one:
+Tauri falls back to the Cargo package version, and the npm package is private so npm
+never needs it. This script writes Cargo.toml and every place that merely
+*displays* the version, so those can never drift.
 
 It deliberately does not commit and does not tag. It prints the two commands to run
 next. A script that edits files can be reviewed with `git diff`; a script that
@@ -21,13 +23,17 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-CARGO = ROOT / "src-tauri" / "Cargo.toml"
-LOCK = ROOT / "src-tauri" / "Cargo.lock"
+CARGO = ROOT / "Cargo.toml"
+LOCK = ROOT / "Cargo.lock"
+SECTION = "[workspace.package]"
+SECTION_HEADER = re.compile(r"(?m)^\[workspace\.package\][ \t]*$")
+# Workspace members whose own version the lock records; absent ones are skipped.
+MEMBERS = ("quan-ly-chi-tieu", "expense-core", "expense-server")
 README = ROOT / "README.md"
 CHANGELOG = ROOT / "CHANGELOG.md"
 
 SEMVER = re.compile(r"^(\d+)\.(\d+)\.(\d+)$")
-# Only the version line inside [package]; a dependency's version must not match.
+# Only the version line inside [workspace.package]; a dependency's must not match.
 CARGO_VERSION = re.compile(r'(?m)^(version\s*=\s*")([^"]+)(")')
 BADGE = re.compile(r"(badge/version-)([0-9]+\.[0-9]+\.[0-9]+)(-)")
 UNRELEASED = re.compile(r"(?m)^## \[Unreleased\]\s*$")
@@ -45,44 +51,55 @@ def parse(version: str) -> tuple[int, int, int]:
     return tuple(int(g) for g in m.groups())  # type: ignore[return-value]
 
 
-def current_version() -> str:
-    text = CARGO.read_text(encoding="utf-8")
-    package = text.split("[package]", 1)[-1].split("\n[", 1)[0]
-    m = CARGO_VERSION.search(package)
+def split_section(text: str) -> tuple[str, str, str]:
+    """(before, section body, after) around the [workspace.package] table.
+
+    Matched as a header line, so a comment that merely mentions the table name
+    cannot be mistaken for it."""
+    m = SECTION_HEADER.search(text)
     if not m:
-        fail(f"no version found in the [package] section of {CARGO}")
+        fail(f"no {SECTION} section in {CARGO}")
+    body, sep, tail = text[m.end():].partition("\n[")
+    return text[: m.end()], body, sep + tail
+
+
+def current_version() -> str:
+    _, body, _ = split_section(CARGO.read_text(encoding="utf-8"))
+    m = CARGO_VERSION.search(body)
+    if not m:
+        fail(f"no version found in the {SECTION} section of {CARGO}")
     return m.group(2)
 
 
 def write_cargo(new: str) -> None:
-    text = CARGO.read_text(encoding="utf-8")
-    head, sep, rest = text.partition("[package]")
-    if not sep:
-        fail(f"no [package] section in {CARGO}")
-    body, sep2, tail = rest.partition("\n[")
+    head, body, tail = split_section(CARGO.read_text(encoding="utf-8"))
     body, count = CARGO_VERSION.subn(rf'\g<1>{new}\g<3>', body, count=1)
     if count != 1:
         fail(f"could not rewrite the version line in {CARGO}")
-    CARGO.write_text(head + sep + body + sep2 + tail, encoding="utf-8")
+    CARGO.write_text(head + body + tail, encoding="utf-8")
     print(f"[+] {CARGO.relative_to(ROOT)} -> {new}")
 
 
 def refresh_lock(new: str) -> None:
-    """Cargo.lock records the package's own version; a stale lock fails
+    """Cargo.lock records each member's own version; a stale lock fails
     `cargo build --locked`. Patched in place rather than by shelling out to cargo,
     which needs the network to re-resolve and would fail offline."""
     if not LOCK.exists():
         return
     text = LOCK.read_text(encoding="utf-8")
-    pattern = re.compile(
-        r'(?ms)^(\[\[package\]\]\nname = "quan-ly-chi-tieu"\nversion = ")([^"]+)(")'
-    )
-    text, count = pattern.subn(rf"\g<1>{new}\g<3>", text, count=1)
-    if count != 1:
-        print("[!] no quan-ly-chi-tieu entry in Cargo.lock - refresh it yourself")
+    patched = []
+    for name in MEMBERS:
+        pattern = re.compile(
+            rf'(?ms)^(\[\[package\]\]\nname = "{re.escape(name)}"\nversion = ")([^"]+)(")'
+        )
+        text, count = pattern.subn(rf"\g<1>{new}\g<3>", text, count=1)
+        if count:
+            patched.append(name)
+    if not patched:
+        print("[!] no workspace member found in Cargo.lock - refresh it yourself")
         return
     LOCK.write_text(text, encoding="utf-8")
-    print(f"[+] {LOCK.name} -> {new}")
+    print(f"[+] {LOCK.name} -> {new} ({', '.join(patched)})")
 
 
 def write_badge(new: str) -> None:
@@ -120,7 +137,7 @@ def main() -> None:
     parser.add_argument(
         "--allow-same",
         action="store_true",
-        help="accept the version already in Cargo.toml (marking a release without a bump)",
+        help="accept the version already in the root Cargo.toml (a release without a bump)",
     )
     args = parser.parse_args()
 
