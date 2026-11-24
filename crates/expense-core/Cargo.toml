@@ -6,8 +6,8 @@ edition.workspace = true
 description = "Shared data model and multi-user SQLite store for Quản lý chi tiêu"
 
 [features]
-# On by default so `cargo test --workspace` exercises the store. The desktop app
-# only needs the model types and depends on this crate with default-features = false.
+# On by default so `cargo test --workspace` exercises the store. The server is its
+# user; a client that only wants the model types can depend with default-features = false.
 default = ["sqlite"]
 # The SQLite store (schema, user-scoped queries, v0.1.0 import), used by the server.
 sqlite = ["dep:rusqlite"]

@@ -46,7 +46,7 @@ pub fn run() {
     #[cfg(desktop)]
     {
         // Clicking the shortcut while the app sits in the tray must raise that
-        // instance, not start a second one holding the same database file.
+        // instance, not start a second one writing the same client.json.
         builder = builder.plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
             reminder::show_window(app);
         }));
