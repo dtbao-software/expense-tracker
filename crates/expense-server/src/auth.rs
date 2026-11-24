@@ -161,8 +161,12 @@ fn request_token(parts: &Parts) -> Option<String> {
             }
         }
     }
-    parts
-        .headers
+    cookie_token(&parts.headers)
+}
+
+/// The session secret carried in the web app's cookie, if any.
+pub fn cookie_token(headers: &axum::http::HeaderMap) -> Option<String> {
+    headers
         .get_all(COOKIE)
         .iter()
         .filter_map(|v| v.to_str().ok())
@@ -226,30 +230,39 @@ struct Attempts {
     locked_until: Option<Instant>,
 }
 
-/// Per-username failure counter. In memory: a restart forgets it, which only
+/// Per-username attempt counter. In memory: a restart forgets it, which only
 /// gives an attacker one more minute's worth of guesses per restart.
+///
+/// An attempt is counted *before* its password is checked, in the same locked
+/// step that checks the lock. Counting afterwards let any number of concurrent
+/// guesses through while the first ones were still being verified.
 #[derive(Debug, Default)]
 pub struct LoginLimiter {
     attempts: Mutex<HashMap<String, Attempts>>,
 }
 
-/// Entries kept before stale ones are swept, so random usernames cannot grow the
-/// map without bound.
-const LIMITER_SWEEP_AT: usize = 10_000;
+/// Usernames remembered at most. Callers only pass names that passed
+/// `normalize_username` (64 characters), so the map stays small; past this size
+/// the oldest information (unlocked counters) is dropped first.
+const LIMITER_CAPACITY: usize = 10_000;
 
 impl LoginLimiter {
     fn key(username: &str) -> String {
         username.trim().to_lowercase()
     }
 
-    /// `Err` with a ready-to-show message while the username is locked.
-    pub fn check(&self, username: &str) -> ApiResult<()> {
-        let map = self
+    /// Admit one password check for `username`, or refuse it with a ready-to-show
+    /// 429 while the name is locked. Admitting counts the attempt; the attempt that
+    /// reaches `MAX_FAILURES` locks the name for the ones after it. A success
+    /// (`succeed`) clears the count.
+    pub fn begin(&self, username: &str) -> ApiResult<()> {
+        let mut map = self
             .attempts
             .lock()
             .map_err(|_| ApiError::internal("Lỗi máy chủ."))?;
-        if let Some(until) = map.get(&Self::key(username)).and_then(|a| a.locked_until) {
-            let now = Instant::now();
+        let now = Instant::now();
+        let key = Self::key(username);
+        if let Some(until) = map.get(&key).and_then(|a| a.locked_until) {
             if until > now {
                 let secs = (until - now).as_secs().max(1);
                 return Err(ApiError::new(
@@ -258,26 +271,31 @@ impl LoginLimiter {
                 ));
             }
         }
-        Ok(())
-    }
-
-    pub fn fail(&self, username: &str) {
-        let Ok(mut map) = self.attempts.lock() else {
-            return;
-        };
-        if map.len() >= LIMITER_SWEEP_AT {
-            let now = Instant::now();
+        if map.len() >= LIMITER_CAPACITY && !map.contains_key(&key) {
             map.retain(|_, a| a.locked_until.is_some_and(|u| u > now));
+            if map.len() >= LIMITER_CAPACITY {
+                // Every remembered name is locked: refuse rather than forget one.
+                return Err(ApiError::new(
+                    StatusCode::TOO_MANY_REQUESTS,
+                    "Máy chủ đang bận. Hãy thử lại sau.",
+                ));
+            }
         }
-        let entry = map.entry(Self::key(username)).or_default();
-        if entry.locked_until.is_some_and(|u| u <= Instant::now()) {
+        let entry = map.entry(key).or_default();
+        if entry.locked_until.is_some_and(|u| u <= now) {
             *entry = Attempts::default();
         }
         entry.failures += 1;
         if entry.failures >= MAX_FAILURES {
             entry.failures = 0;
-            entry.locked_until = Some(Instant::now() + LOCKOUT);
+            entry.locked_until = Some(now + LOCKOUT);
         }
+        Ok(())
+    }
+
+    /// How many usernames the limiter currently remembers.
+    pub fn tracked(&self) -> usize {
+        self.attempts.lock().map(|m| m.len()).unwrap_or(0)
     }
 
     pub fn succeed(&self, username: &str) {
@@ -314,21 +332,19 @@ mod tests {
     }
 
     #[test]
-    fn locks_after_five_failures_and_a_success_resets() {
+    fn five_attempts_are_admitted_then_the_name_locks_and_a_success_resets() {
         let l = LoginLimiter::default();
         for _ in 0..MAX_FAILURES - 1 {
-            l.fail("Bao");
+            l.begin("Bao").unwrap();
         }
-        assert!(l.check("bao").is_ok(), "four failures do not lock");
         l.succeed("BAO");
-        for _ in 0..MAX_FAILURES - 1 {
-            l.fail("bao");
+        for _ in 0..MAX_FAILURES {
+            assert!(l.begin("bao").is_ok(), "the success reset the count");
         }
-        assert!(l.check("bao").is_ok(), "the success reset the count");
-        l.fail("bao");
-        let err = l.check(" Bao ").unwrap_err();
+        let err = l.begin(" Bao ").unwrap_err();
         assert_eq!(err.status, StatusCode::TOO_MANY_REQUESTS);
-        assert!(l.check("someone-else").is_ok());
+        assert!(l.begin("someone-else").is_ok());
+        assert_eq!(l.tracked(), 2);
     }
 
     #[test]

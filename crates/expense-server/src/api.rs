@@ -39,6 +39,37 @@ pub fn router() -> Router<AppState> {
         .route("/admin/users", get(list_users).post(create_user))
         .route("/admin/users/{id}/password", post(reset_password))
         .fallback(|| async { ApiError::new(StatusCode::NOT_FOUND, "Không có API này.") })
+        .layer(axum::middleware::map_response(json_errors))
+}
+
+/// Errors axum raises before a handler runs (a path segment that is not a
+/// number, a body missing a field, a method the route does not take) come as
+/// English text or an empty body. The clients show `{ "error" }`, so every non-JSON
+/// error under /api is rewritten into that shape, in Vietnamese.
+async fn json_errors(res: axum::response::Response) -> axum::response::Response {
+    let status = res.status();
+    if !(status.is_client_error() || status.is_server_error()) {
+        return res;
+    }
+    let is_json = res
+        .headers()
+        .get(axum::http::header::CONTENT_TYPE)
+        .and_then(|v| v.to_str().ok())
+        .is_some_and(|v| v.contains("json"));
+    if is_json {
+        return res;
+    }
+    let message = match status {
+        StatusCode::BAD_REQUEST => "Yêu cầu không hợp lệ.",
+        StatusCode::NOT_FOUND => "Không có API này.",
+        StatusCode::METHOD_NOT_ALLOWED => "Phương thức này không được hỗ trợ.",
+        StatusCode::PAYLOAD_TOO_LARGE => "Dữ liệu gửi lên quá lớn.",
+        StatusCode::UNSUPPORTED_MEDIA_TYPE => "Dữ liệu gửi lên phải ở dạng JSON.",
+        StatusCode::UNPROCESSABLE_ENTITY => "Dữ liệu gửi lên thiếu hoặc sai trường.",
+        s if s.is_server_error() => "Lỗi máy chủ. Hãy thử lại sau.",
+        _ => "Yêu cầu không được chấp nhận.",
+    };
+    ApiError::new(status, message).into_response()
 }
 
 #[derive(Serialize)]
@@ -75,27 +106,28 @@ async fn login(
     State(state): State<AppState>,
     Json(body): Json<LoginBody>,
 ) -> ApiResult<impl IntoResponse> {
-    state.limiter.check(&body.username)?;
+    let wrong = || ApiError::new(StatusCode::UNAUTHORIZED, "Sai tên tài khoản hoặc mật khẩu.");
+    // A name no account can have is refused before it costs a hash or a limiter
+    // entry; that reveals nothing, since such an account cannot exist.
+    let Ok(username) = normalize_username(&body.username) else {
+        return Err(wrong());
+    };
+    state.limiter.begin(&username)?;
 
-    let name = body.username.clone();
+    let name = username.clone();
     let record = state
         .db(move |conn| store::user_by_name(conn, &name))
         .await?;
     let ok = state
-        .hashing
-        .verify_blocking(
+        .verify_password(
             body.password,
             record.as_ref().map(|r| r.password_hash.clone()),
         )
         .await;
     let Some(record) = record.filter(|_| ok) else {
-        state.limiter.fail(&body.username);
-        return Err(ApiError::new(
-            StatusCode::UNAUTHORIZED,
-            "Sai tên tài khoản hoặc mật khẩu.",
-        ));
+        return Err(wrong());
     };
-    state.limiter.succeed(&body.username);
+    state.limiter.succeed(&username);
 
     let token = auth::new_token();
     let hash = auth::token_hash(&token);
@@ -155,18 +187,22 @@ async fn change_password(
     Json(body): Json<PasswordChange>,
 ) -> ApiResult<StatusCode> {
     check_password_strength(&body.new).map_err(|m| ApiError::new(StatusCode::BAD_REQUEST, m))?;
+    // Guessing the current password from a borrowed session is throttled exactly
+    // like guessing it at the sign-in page (same counter).
+    state.limiter.begin(&auth.user.username)?;
     let user_id = auth.user.id;
     let stored = state
         .db(move |conn| store::user_by_id(conn, user_id))
         .await?
         .map(|r| r.password_hash);
-    if !state.hashing.verify_blocking(body.current, stored).await {
+    if !state.verify_password(body.current, stored).await {
         return Err(ApiError::new(
             StatusCode::BAD_REQUEST,
             "Mật khẩu hiện tại không đúng.",
         ));
     }
-    let hash = state.hashing.hash_blocking(body.new).await?;
+    state.limiter.succeed(&auth.user.username);
+    let hash = state.hash_password(body.new).await?;
     let keep = auth.token_hash;
     let expires = auth::now_secs() + SESSION_TTL_SECS;
     state
@@ -365,7 +401,7 @@ async fn create_user(
         .map_err(|m| ApiError::new(StatusCode::BAD_REQUEST, m))?;
     check_password_strength(&body.password)
         .map_err(|m| ApiError::new(StatusCode::BAD_REQUEST, m))?;
-    let hash = state.hashing.hash_blocking(body.password).await?;
+    let hash = state.hash_password(body.password).await?;
     let is_admin = body.is_admin;
     let id = state
         .db(move |conn| store::create_user(conn, &username, &hash, is_admin))
@@ -387,7 +423,7 @@ async fn reset_password(
 ) -> ApiResult<StatusCode> {
     check_password_strength(&body.password)
         .map_err(|m| ApiError::new(StatusCode::BAD_REQUEST, m))?;
-    let hash = state.hashing.hash_blocking(body.password).await?;
+    let hash = state.hash_password(body.password).await?;
     state
         .db(move |conn| store::set_password_hash(conn, id, &hash))
         .await?;
