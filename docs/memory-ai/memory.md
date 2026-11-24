@@ -73,16 +73,20 @@ desktop 10); `pnpm test` 25/25.
 - `import-db` of a v0.1.0-schema fixture: 40 rows, month total equal to an
   independent `sqlite3` sum, source file hash unchanged.
 - CI run 45393795937 on `a59939a`: Windows `check` and `linux` green, `.deb` and
-  `.AppImage` built.
+  `.AppImage` built. CI run 45397161170 on `e63a586` (hardening) green on both.
+- Cloudflare quick tunnel to the release server: HTTPS health 200, desktop-style
+  bearer sign-in and a data call, web sign-in cookie (`HttpOnly; SameSite=Strict`),
+  wrong password 401, web app with CSP through Cloudflare. A first attempt on this
+  machine picked up `~/.cloudflared/config.yml` and joined the owner's named
+  tunnel instead (trycloudflare answered 404); the guide now says to pass an empty
+  `--config`.
 
 ## What's left
 
 - Push the `v0.2.0` tag so `release.yml` runs for the first time; check the five
   published files (setup.exe, .deb, .AppImage, two server archives).
-- CI on the hardening commits (`e63a586`), including the Unix-only `client.json`
-  permission code.
-- Run the Cloudflare quick-tunnel check and a real deployment per
-  `docs/deploy/server.md`; the web app on a real phone.
+- A real named-tunnel deployment per `docs/deploy/server.md`; the web app on a
+  real phone.
 - Import the owner's real v0.1.0 `data.db` on a test server.
 - Decide whether to remove the now-unused opener plugin (crate, npm package,
   `opener:default`).
@@ -160,9 +164,9 @@ uncommitted at the last checkpoint is committed (`7701dbc`..`364162c`).
 ## Open, recorded as state (not done)
 
 - `release.yml` has not run — needs the `v0.2.0` tag.
-- Linux CI is green on `a59939a`; the hardening commits (`e63a586`) were pushed for
-  their own CI run.
-- The Cloudflare quick-tunnel check was not run; the deployment guide is unexecuted.
+- Linux CI is green on `a59939a` and on the hardening commits (`e63a586`).
+- The quick-tunnel check passed over real HTTPS; a named-tunnel deployment per the
+  guide has not been done.
 - `tauri-plugin-opener` crate, `@tauri-apps/plugin-opener` and `opener:default`
   are unused by the frontend but left in place.
 - The web app and the desktop app were walked against a real local server; see
@@ -170,8 +174,7 @@ uncommitted at the last checkpoint is committed (`7701dbc`..`364162c`).
 
 ## Next steps
 
-1. Run the quick tunnel (owner's consent: it exposes the server publicly) and the
-   web app on a real phone.
+1. Deploy behind the owner's named tunnel and try the web app on a real phone.
 2. Import a copy of the real v0.1.0 `data.db` into a test account.
 3. Merge `feat/server-split` into `developing`; tag `v0.2.0` (owner's call) and
    check the release assets.

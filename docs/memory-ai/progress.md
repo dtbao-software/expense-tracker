@@ -63,16 +63,20 @@ desktop 10); `pnpm test` 25/25.
 - `import-db` of a v0.1.0-schema fixture: 40 rows, month total equal to an
   independent `sqlite3` sum, source file hash unchanged.
 - CI run 45393795937 on `a59939a`: Windows `check` and `linux` green, `.deb` and
-  `.AppImage` built.
+  `.AppImage` built. CI run 45397161170 on `e63a586` (hardening) green on both.
+- Cloudflare quick tunnel to the release server: HTTPS health 200, desktop-style
+  bearer sign-in and a data call, web sign-in cookie (`HttpOnly; SameSite=Strict`),
+  wrong password 401, web app with CSP through Cloudflare. A first attempt on this
+  machine picked up `~/.cloudflared/config.yml` and joined the owner's named
+  tunnel instead (trycloudflare answered 404); the guide now says to pass an empty
+  `--config`.
 
 ## What's left
 
 - Push the `v0.2.0` tag so `release.yml` runs for the first time; check the five
   published files (setup.exe, .deb, .AppImage, two server archives).
-- CI on the hardening commits (`e63a586`), including the Unix-only `client.json`
-  permission code.
-- Run the Cloudflare quick-tunnel check and a real deployment per
-  `docs/deploy/server.md`; the web app on a real phone.
+- A real named-tunnel deployment per `docs/deploy/server.md`; the web app on a
+  real phone.
 - Import the owner's real v0.1.0 `data.db` on a test server.
 - Decide whether to remove the now-unused opener plugin (crate, npm package,
   `opener:default`).

@@ -48,9 +48,9 @@ uncommitted at the last checkpoint is committed (`7701dbc`..`364162c`).
 ## Open, recorded as state (not done)
 
 - `release.yml` has not run — needs the `v0.2.0` tag.
-- Linux CI is green on `a59939a`; the hardening commits (`e63a586`) were pushed for
-  their own CI run.
-- The Cloudflare quick-tunnel check was not run; the deployment guide is unexecuted.
+- Linux CI is green on `a59939a` and on the hardening commits (`e63a586`).
+- The quick-tunnel check passed over real HTTPS; a named-tunnel deployment per the
+  guide has not been done.
 - `tauri-plugin-opener` crate, `@tauri-apps/plugin-opener` and `opener:default`
   are unused by the frontend but left in place.
 - The web app and the desktop app were walked against a real local server; see
@@ -58,8 +58,7 @@ uncommitted at the last checkpoint is committed (`7701dbc`..`364162c`).
 
 ## Next steps
 
-1. Run the quick tunnel (owner's consent: it exposes the server publicly) and the
-   web app on a real phone.
+1. Deploy behind the owner's named tunnel and try the web app on a real phone.
 2. Import a copy of the real v0.1.0 `data.db` into a test account.
 3. Merge `feat/server-split` into `developing`; tag `v0.2.0` (owner's call) and
    check the release assets.
