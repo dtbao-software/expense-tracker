@@ -5,7 +5,7 @@ order: 3
 purpose: The per-account keys the server's settings table holds, their formats and read-time defaults, and the reminder marker that moved to the device.
 status: active
 updated: 2026-11-24
-source: crates/expense-core/src/store.rs:18-20, crates/expense-core/src/store.rs:527-570, crates/expense-core/src/legacy.rs:13-15, src-tauri/src/reminder.rs:22-51, src-tauri/src/client.rs:20-30, src-tauri/src/client.rs:347-351, src/components/Settings.tsx:49-93, src/lib/quick-entry.ts:8, src/components/ExpenseForm.tsx:55-70, src/components/ExpenseForm.tsx:205-215
+source: crates/expense-core/src/store.rs:23-25, crates/expense-core/src/store.rs:711-754, crates/expense-core/src/legacy.rs:13-15, src-tauri/src/reminder.rs:22-51, src-tauri/src/client.rs:20-30, src-tauri/src/client.rs:347-351, src/components/Settings.tsx:71-125, src/lib/quick-entry.ts:8, src/components/ExpenseForm.tsx:63-85, src/components/ExpenseForm.tsx:220-232
 confidence: confirmed
 verified_at: 2026-11-24
 keywords: reminder_time, reminder_enabled, reminder_last_fired, last_category_id, LAST_CATEGORY_KEY, reminder_settings, KEY_TIME, KEY_ENABLED, DEFAULT_TIME, put_setting, SETTING_KEY_MAX, SETTING_VALUE_MAX, PUT /api/settings/{key}, DEVICE_SETTINGS

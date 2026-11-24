@@ -5,7 +5,7 @@ order: 11
 purpose: How one server origin serves the API, the embedded web app with client-side routes, and the installer downloads, and which headers every response carries.
 status: active
 updated: 2026-11-24
-source: crates/expense-server/src/lib.rs, crates/expense-server/src/web.rs:1-54, crates/expense-server/src/downloads.rs:1-126, crates/expense-server/src/state.rs, crates/expense-server/src/cli.rs:180-242, crates/expense-server/tests/web.rs
+source: crates/expense-server/src/lib.rs, crates/expense-server/src/web.rs:1-54, crates/expense-server/src/downloads.rs:1-126, crates/expense-server/src/state.rs, crates/expense-server/src/cli.rs:181-243, crates/expense-server/tests/web.rs
 confidence: confirmed
 verified_at: 2026-11-24
 keywords: app, Router, nest /api, fallback, web::serve, RustEmbed, index.html, SPA fallback, Cache-Control, immutable, no-cache, downloads::list, downloads::file, safe_name, content_disposition, RFC 5987, security_headers, CSP, X-Frame-Options, nosniff, Referrer-Policy, spawn_blocking

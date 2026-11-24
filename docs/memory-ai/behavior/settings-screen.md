@@ -5,7 +5,7 @@ order: 8
 purpose: The Settings view - categories, account, users, downloads, reminder and autostart - and which sections appear on the web versus the desktop.
 status: active
 updated: 2026-11-24
-source: src/components/Settings.tsx, src/components/Account.tsx, src/components/Downloads.tsx, src/components/Section.tsx, src/components/Footer.tsx, src-tauri/src/reminder.rs:218-237, src-tauri/src/client.rs, src/lib/api.ts:176-190
+source: src/components/Settings.tsx, src/components/Account.tsx, src/components/AuditLog.tsx, src/components/Downloads.tsx, src/components/Section.tsx, src/components/Footer.tsx, src-tauri/src/reminder.rs:218-237, src-tauri/src/client.rs, src/lib/api.ts:204-218
 confidence: inferred
 verified_at: 2026-11-24
 keywords: Settings, Section, SwitchRow, AccountSection, UsersSection, Downloads, reminder_time, reminder_enabled, resetReminderToday, isAutostart, setAutostart, SYSTEM_NAME, inDesktopApp, announce, report
@@ -22,6 +22,7 @@ keywords: Settings, Section, SwitchRow, AccountSection, UsersSection, Downloads,
 | Loại chi tiêu (categories) | yes | yes | below |
 | Tài khoản (account, sign-out, password) | yes | yes, plus the connected server URL | [sign-in-and-accounts-ui](sign-in-and-accounts-ui.md) |
 | Người dùng (admins only) | yes | yes | same |
+| Nhật ký thay đổi (admins only) | yes | yes | [audit-log](../data/audit-log.md) |
 | Tải ứng dụng (installers) | yes | no | same |
 | Nhắc nhở (reminder) | no | yes | below |
 | Khởi động (autostart) | no | yes | below |
@@ -31,8 +32,10 @@ those sections (`api.inDesktopApp`) and does not call `isAutostart`.
 
 ## Categories
 
-Add (name required — a blank name is refused in the component — icon optional,
-`maxLength=4`), inline edit of name + icon, delete. The hint says a category with
+Add (name required: "Thêm" stays disabled while the name is blank; icon optional,
+`maxLength=4`), inline edit of name + icon, delete. The editor is a real form:
+the name field takes the focus, Enter saves (Lưu disabled while blank), Esc
+cancels, and on close the focus returns to that row's "Sửa" button. The hint says a category with
 expenses cannot be deleted; the server enforces it and its sentence arrives through
 `api.errorText`. Changes call `onCategoriesChanged` so the shell reloads the list.
 See [expense-and-category-rules](expense-and-category-rules.md).
@@ -44,7 +47,9 @@ the time (default `20:00`). The switch writes `reminder_enabled` `"1"`/`"0"`; th
 time field (native picker overlay, 24-hour display) writes `reminder_time` and then
 calls `resetReminderToday()` — the per-machine "already fired today" marker in
 `client.json` is cleared so the new time can still fire today. Both are account
-settings on the server, so they follow the account to other PCs. See
+settings on the server, so they follow the account to other PCs. Both move at
+once and **revert** when the server refuses (`setSetting` failure); a failed
+`resetReminderToday` after a saved time only reports. See
 [settings-store](../data/settings-store.md).
 
 ## Autostart (desktop)
@@ -57,7 +62,8 @@ notice says on — trust the switch. In a `tauri dev` run it registers the dev e
 
 ## Banner, layout
 
-`announce` / `report` feed one banner (kit `Alert`, success or destructive) rendered
+`announce` / `report` feed one banner (kit `Alert`, success or destructive; a
+success clears itself after `NOTICE_MS` = 4 s, an error stays) rendered
 **above** the cards; it scrolls itself into view (smoothly unless reduced motion),
 because an action near the bottom of the right column (creating an account) would
 otherwise report out of sight. Sections are `Section` cards. From 900 px two

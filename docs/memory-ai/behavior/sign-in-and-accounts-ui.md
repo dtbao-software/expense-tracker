@@ -5,7 +5,7 @@ order: 14
 purpose: What the Login screen, the Account and Users sections and the Downloads list do on web and desktop, and how they validate before calling the server.
 status: active
 updated: 2026-11-24
-source: src/components/Login.tsx, src/components/Account.tsx, src/components/Downloads.tsx, src/components/Section.tsx, src/lib/downloads.ts, src/lib/downloads.test.js, src/lib/api.ts:126-174, src/App.tsx:55-76
+source: src/components/Login.tsx, src/components/Account.tsx, src/components/Downloads.tsx, src/components/Section.tsx, src/lib/downloads.ts, src/lib/downloads.test.js, src/lib/api.ts:132-202, src/App.tsx:58-79
 confidence: confirmed
 verified_at: 2026-11-24
 keywords: Login, AccountSection, UsersSection, Downloads, Section, SwitchRow, Field, PASSWORD_MIN, platformOf, PLATFORM_LABEL, fileSize, sortForPlatform, autoComplete, current-password, inDesktopApp, signOut, changePassword, resetUserPassword, createUser
@@ -56,6 +56,9 @@ Lists accounts (`listUsers`, "(bạn)" marks oneself, "Quản trị" badge), cre
 password for one (`resetUserPassword`, announced as signing that account out
 everywhere). Hint: every account has its own ledger; there is no free sign-up.
 Errors and notices go to the Settings banner through `report` / `announce`.
+Esc in the reset-password row cancels it and returns the focus to that account's
+"Đặt lại mật khẩu" button. Below it, admins also get the read-only "Nhật ký thay
+đổi" card — [audit-log](../data/audit-log.md).
 
 ## Downloads list (`Downloads.tsx`, web only)
 

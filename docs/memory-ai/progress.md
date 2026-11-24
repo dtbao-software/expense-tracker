@@ -9,6 +9,17 @@ updated: 2026-11-24
 
 ## What works
 
+**On `developing` after 0.2.0 (`977cfab`..`d1fb0e1`, 2026-11-24, unreleased):**
+server change log readable by admins (append-only, atomic with every change, CLI
+included); frequent-amount chips replacing the `+20k` chips; 5 s undo after a
+delete; touch-friendly controls (44 px on coarse pointers, delete always visible);
+Settings forms answer Enter/Esc, validate inline and revert failed reminder saves;
+Switch stretches on press. Verified: `cargo test --workspace` 74/74, `pnpm test`
+31/31, fmt + clippy clean, `pnpm build`; browser walks over CDP against a local
+server for each card (suggestions, admin log + paging + 403 for a user, undo by
+pointer and keyboard, touch metrics at 390×844 vs 1280×800, Settings keys, switch
+press and reduced motion) and a final fast-path walk (`50k Enter` = 4 keys).
+
 **Version 0.2.0 on `feat/server-split`** (up to `e63a586`, not yet tagged): one repo,
 one Cargo workspace, three parts — see
 [architecture/tech-stack-and-layout.md](architecture/tech-stack-and-layout.md).

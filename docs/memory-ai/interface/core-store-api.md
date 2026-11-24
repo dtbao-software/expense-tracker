@@ -5,7 +5,7 @@ order: 3
 purpose: The public functions and types of the shared core crate - input rules in model.rs and the user-scoped SQLite store in store.rs - and the split that keeps them testable.
 status: active
 updated: 2026-11-24
-source: crates/expense-core/src/lib.rs, crates/expense-core/src/model.rs:7-110, crates/expense-core/src/store.rs:15-570, crates/expense-core/Cargo.toml, crates/expense-server/src/state.rs
+source: crates/expense-core/src/lib.rs, crates/expense-core/src/model.rs:7-139, crates/expense-core/src/store.rs:16-754, crates/expense-core/Cargo.toml, crates/expense-server/src/state.rs
 confidence: confirmed
 verified_at: 2026-11-24
 keywords: expense_core, MAX_AMOUNT, model, store, legacy, sqlite feature, valid_date, normalize_username, check_password_strength, USERNAME_MAX, PASSWORD_MIN, SEED_CATEGORIES, open, is_legacy, init_schema, create_user, user_by_name, user_by_id, list_users, count_users, set_password_hash, insert_session, session_user, delete_session, delete_expired_sessions, insert_expense, remove_expense, month_data, day_total, count_expenses, all_categories, insert_category, rename_category, remove_category, unique_or_sql_err, all_settings, setting, put_setting, UserRecord, sql_err
@@ -42,25 +42,34 @@ Errors are Vietnamese; `sql_err` wraps driver errors as *"Lỗi cơ sở dữ li
 
 | Signature (as text) | Notes |
 |---|---|
-| `SCHEMA_VERSION = 1`, `SETTING_KEY_MAX = 64`, `SETTING_VALUE_MAX = 1024` | |
-| `open(path) -> Result<Connection, String>` | refuses a v0.1.0 file, WAL, `init_schema` |
+| `SCHEMA_VERSION = 2`, `SETTING_KEY_MAX = 64`, `SETTING_VALUE_MAX = 1024` | |
+| `open(path) -> Result<Connection, String>` | refuses a v0.1.0 file and a newer-version file, WAL, `init_schema` |
+| `atomic(conn, f) -> Result<T, String>` | `SAVEPOINT`-based all-or-nothing unit that nests; drop guard rolls back on error/panic — see [audit-log](../data/audit-log.md) |
 | `is_legacy(conn) -> rusqlite::Result<bool>` | `categories` without `user_id` |
 | `init_schema(conn)` | idempotent DDL + `user_version` — see [sqlite-schema](../data/sqlite-schema.md) |
-| `create_user(conn, username, password_hash, is_admin) -> Result<i64, String>` | normalises the name; one transaction inserts the user and seeds categories; duplicate → "đã tồn tại" |
+| `create_user(conn, username, password_hash, is_admin) -> Result<i64, String>` | normalises the name; one `atomic` unit inserts the user and seeds categories; duplicate → "đã tồn tại" |
 | `user_by_name(conn, name) -> Result<Option<UserRecord>, String>` | trims; case-insensitive via `COLLATE NOCASE` |
 | `user_by_id`, `list_users` (ordered by id, no hashes), `count_users` | `UserRecord { user, password_hash }` is only for the auth layer |
-| `set_password_hash(conn, user_id, hash)` | one transaction: update + delete **every** session of the user; unknown id → "Không tìm thấy tài khoản." |
+| `set_password_hash(conn, user_id, hash)` | one `atomic` unit: update + delete **every** session of the user; unknown id → "Không tìm thấy tài khoản." |
 | `insert_session(conn, token_hash, user_id, expires_at)` | |
 | `session_user(conn, token_hash, now, renew_until) -> Result<Option<User>, String>` | expired → deleted and `None`; live → `expires_at = renew_until` (sliding) |
 | `delete_session`, `delete_expired_sessions(conn, now) -> usize` | |
 | `insert_expense(conn, user_id, amount, category_id, spent_on, note) -> i64` | 0 < amount ≤ `MAX_AMOUNT` (else *"Số tiền vượt quá giới hạn 999.999.999.999 ₫."*), `valid_date`, category must belong to the user; note trimmed |
 | `remove_expense(conn, user_id, id)` | 0 rows → "Không tìm thấy khoản chi cần xóa." |
+| `expense_by_id(conn, user_id, id)`, `category_by_id(conn, user_id, id)` | `Option`; another user's id reads as absent (pre-images for log summaries) |
+| `frequent_amounts(conn, user_id, today)`, `frequent_amounts_now(conn, user_id)` | `Vec<FrequentAmount>` — see [frequent-amount-suggestions](../behavior/frequent-amount-suggestions.md) |
 | `month_data(conn, user_id, year, month) -> MonthData` | month 1..=12; joins categories; `spent_on DESC, id DESC`; totals in one pass |
 | `day_total(conn, user_id, spent_on) -> i64` | validates the date; `COALESCE(SUM, 0)` — the reminder's question |
 | `count_expenses(conn, user_id)` | used by the importer's "account must be empty" guard |
 | `all_categories(conn, user_id)` | `ORDER BY sort_order, id` |
 | `insert_category`, `rename_category`, `remove_category` | see [expense-and-category-rules](../behavior/expense-and-category-rules.md) |
 | `all_settings(conn, user_id) -> BTreeMap`, `setting(conn, user_id, key)`, `put_setting(conn, user_id, key, value)` | size-checked upsert — see [settings-store](../data/settings-store.md) |
+
+**Writers go through `audit.rs`.** The server and CLI call `audit::add_expense`,
+`remove_expense`, `add_category`, `rename_category`, `remove_category`,
+`put_setting`, `change_password`, `reset_password`, `create_user`,
+`import_legacy` (each `atomic(store change + audit::record)`), not the raw writers
+above — see [audit-log](../data/audit-log.md).
 
 **Isolation contract:** rows of another user behave exactly like rows that do not
 exist, so a guessed id reveals nothing. Tested by

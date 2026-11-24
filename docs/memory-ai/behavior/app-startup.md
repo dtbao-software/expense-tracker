@@ -5,7 +5,7 @@ order: 1
 purpose: The exact order run() wires the desktop app together, and which step depends on which.
 status: active
 updated: 2026-11-24
-source: src-tauri/src/main.rs, src-tauri/src/lib.rs:1-96, src-tauri/src/client.rs, src/App.tsx:55-76
+source: src-tauri/src/main.rs, src-tauri/src/lib.rs:1-96, src-tauri/src/client.rs, src/App.tsx:58-79
 confidence: inferred
 verified_at: 2026-11-24
 keywords: run, main.rs, windows_subsystem, generate_context, Client::load, config_path, started_by_autostart, single_instance, register_quick_entry, manage, setup, on_window_event, generate_handler

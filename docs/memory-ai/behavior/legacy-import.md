@@ -5,7 +5,7 @@ order: 12
 purpose: How a single-user v0.1.0 desktop database is copied into one server account, what is matched, skipped and refused.
 status: active
 updated: 2026-11-24
-source: crates/expense-core/src/legacy.rs, crates/expense-core/src/store.rs, crates/expense-server/src/cli.rs:70-79, crates/expense-server/src/cli.rs:166-176, docs/deploy/server.md
+source: crates/expense-core/src/legacy.rs, crates/expense-core/src/store.rs, crates/expense-server/src/cli.rs:71-80, crates/expense-server/src/cli.rs:167-177, docs/deploy/server.md
 confidence: confirmed
 verified_at: 2026-11-24
 keywords: import-db, import_legacy, ImportReport, is_legacy, DEVICE_SETTINGS, reminder_last_fired, categories_matched, categories_added, SQLITE_OPEN_READ_ONLY, v0.1.0, data.db

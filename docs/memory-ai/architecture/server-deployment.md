@@ -5,7 +5,7 @@ order: 4
 purpose: What a server release contains, which folders the server uses at run time, and how it is run behind a Cloudflare Tunnel on Linux or Windows.
 status: active
 updated: 2026-11-24
-source: crates/expense-server/src/cli.rs:25-99, crates/expense-server/src/cli.rs:180-242, crates/expense-server/src/state.rs:10-18, deploy/expense-server.service, deploy/cloudflared-config.example.yml, docs/deploy/server.md, .github/workflows/release.yml:117-185, docs/scripts/build-release.py:90-110
+source: crates/expense-server/src/cli.rs:26-100, crates/expense-server/src/cli.rs:181-243, crates/expense-server/src/state.rs:10-18, deploy/expense-server.service, deploy/cloudflared-config.example.yml, docs/deploy/server.md, .github/workflows/release.yml:117-185, docs/scripts/build-release.py:90-110
 confidence: inferred
 verified_at: 2026-11-24
 keywords: expense-server, server.db, data folder, downloads folder, --public-url, Secure cookie, systemd, expense-server.service, cloudflared, Cloudflare Tunnel, trycloudflare, README-server.md, schtasks, backup
@@ -76,9 +76,14 @@ from the guide:
   signs in with the server's own accounts and cannot pass an Access login page.
 - A quick tunnel (`cloudflared tunnel --url http://127.0.0.1:8787`, a temporary
   `trycloudflare.com` URL) exposes the sign-in page to anyone with the address.
+  On a machine that already has `~/.cloudflared/config.yml` (a named tunnel),
+  `cloudflared` reads it even for a quick tunnel and joins **the named tunnel**
+  (the trycloudflare address answers 404); run it with an empty `--config` file and
+  check that the log's `Settings:` line shows no `credentials-file`
+  (`docs/deploy/server.md`, `eebd5e4`).
 
-🟡 Not verified: the guide's steps were written, not executed; the quick-tunnel check
-was not run (recorded as open in [progress](../progress.md)). When the origin is
+🟡 Not verified: the named-tunnel steps of the guide were written, not executed. The
+quick-tunnel check passed over real HTTPS (see [progress](../progress.md)). When the origin is
 down, Cloudflare answers 502–504 or 530 with an HTML page; both clients turn those
 into *"Không kết nối được máy chủ…"* (see
 [vietnamese-error-strings](../rule/vietnamese-error-strings.md)).

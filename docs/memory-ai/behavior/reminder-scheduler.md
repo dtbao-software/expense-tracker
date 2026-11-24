@@ -5,7 +5,7 @@ order: 2
 purpose: The desktop polling thread that asks the server whether anything was logged today and decides whether to nag the user, at most once per day per machine.
 status: active
 updated: 2026-11-24
-source: src-tauri/src/reminder.rs:1-143, src-tauri/src/reminder.rs:238-311, src-tauri/src/client.rs, src/components/Settings.tsx:72-93
+source: src-tauri/src/reminder.rs:1-143, src-tauri/src/reminder.rs:238-311, src-tauri/src/client.rs, src/components/Settings.tsx:96-125
 confidence: confirmed
 verified_at: 2026-11-24
 keywords: spawn, tick, should_remind, parse_hhmm, reminder_settings, POLL, FireLock, server_error, call_blocking, reminderLastFired, reset_reminder_today, /api/settings, /api/days/{date}/total, notification, open_input

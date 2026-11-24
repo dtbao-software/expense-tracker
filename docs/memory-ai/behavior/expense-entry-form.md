@@ -5,7 +5,7 @@ order: 7
 purpose: How an expense is entered and validated in the UI, and how the selected day is listed.
 status: active
 updated: 2026-11-24
-source: src/components/ExpenseForm.tsx, src/components/DayDetail.tsx, src/App.tsx, src/lib/quick-entry.ts, src/lib/format.ts, src/lib/api.ts:185-186, src/lib/api.ts:205-210, src-tauri/src/reminder.rs:208-216, src/index.css
+source: src/components/ExpenseForm.tsx, src/components/DayDetail.tsx, src/App.tsx, src/lib/quick-entry.ts, src/lib/format.ts, src/lib/api.ts:213-214, src/lib/api.ts:233-238, src-tauri/src/reminder.rs:208-216, src/index.css
 confidence: confirmed
 verified_at: 2026-11-24
 keywords: ExpenseForm, DayDetail, dayLabel, amountSize, justAddedId, enter-row, scroll-fade, QUICK_AMOUNTS, groupDigits, scaleAmount, MAX_AMOUNT, defaultCategoryId, categoryAtShortcut, LAST_CATEGORY_KEY, last_category_id, SAVED_MS, hideWindow, requestSubmit, aria-keyshortcuts, focusTick, radiogroup, onDelete
@@ -47,7 +47,7 @@ keyboard path is amount → Enter.
 the calendar view appears, and again whenever the day changes through a calendar
 click or the date picker. A separate effect on `focusTick` focuses it and pulses
 the `.call-attention` ring; that is what Ctrl+N, the reminder and the global
-Ctrl+Alt+N shortcut trigger (`ExpenseForm.tsx:83-98`).
+Ctrl+Alt+N shortcut trigger (`ExpenseForm.tsx:98-107`).
 
 **The amount field.** Every keystroke runs `groupDigits` alone — it strips every
 non-digit and leading zeros itself — so the displayed value is always
@@ -61,7 +61,10 @@ drops). `scaleAmount` returns `null` for any other key, for an empty amount, and
 for a result above `MAX_AMOUNT` (999.999.999.999); the key then falls through to
 normal handling. There is no decimal form: 1,5 triệu is typed `1500k`.
 
-**Quick-add chips.** `QUICK_AMOUNTS` is `[20000, 50000, 100000, 200000]`; a chip
+**Quick-add chips.** Once the account has frequent amounts, the row shows those
+instead (they **set** amount and category) — see
+[frequent-amount-suggestions](frequent-amount-suggestions.md). Otherwise
+`QUICK_AMOUNTS` is `[20000, 50000, 100000, 200000]`; a chip
 **adds** to the current parsed value rather than replacing it, then re-groups. The
 chips have `tabIndex=-1`: they are a pointer convenience, and keeping them out of
 the tab order puts the category group one Tab away from the amount.
@@ -119,7 +122,7 @@ field is refocused, and the "saved" line reads *"Đã lưu 50.000 ₫ · 🍜 Ă
 category is a convenience and must not turn a successful save into an error.
 
 **On failure** the form shows `api.errorText(err)`, the bare Vietnamese sentence
-the Rust command rejected with (`ExpenseForm.tsx:194-223`). A Tauri rejection is
+the Rust command rejected with (`ExpenseForm.tsx:204-236`). A Tauri rejection is
 already a plain string, so `errorText` passes it through; the earlier `String(err)`
 path (which showed an `Error: ` prefix under Electron) is gone.
 
@@ -138,16 +141,17 @@ keeps the cross-fade.
 ## DayDetail
 
 ```
-DayDetail({ dateKey: string, expenses: Expense[], onDelete: (id: number) => void,
-            justAddedId: number | null })
+DayDetail({ dateKey, expenses, onDelete: (removed: Removed) => void,
+            justAddedId, removed, onUndo, restoring })
 ```
 
 A kit `Card`; the header shows `longDate(dateKey)` and the day's total. With no
 rows it shows "Ngày này chưa có khoản chi nào."; otherwise a scrollable list (no
 row borders; a row highlights on hover) where each row is a category-hued icon
 tile, the category name, the note (rendered only when non-empty), the formatted
-amount, and a `destructive` icon `Button` revealed on hover/focus that calls
-`onDelete(e.id)` straight away, with no confirmation.
+amount, and a `destructive` icon `Button` revealed on hover/focus (always shown on touch) that
+deletes straight away, with no confirmation; a 5 s in-place undo line follows —
+see [day-list-undo](day-list-undo.md).
 
 The row whose id equals `justAddedId` carries `.enter-row`: it drops in 6px from
 above (towards the form it came from) and flashes `--primary-soft` once. Observed

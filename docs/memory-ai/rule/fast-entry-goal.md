@@ -42,7 +42,8 @@ a click or a wait to this path needs a reason that outweighs the cost.
   amount → category group → date → note → save; arrows move inside the category
   group; `Alt+1…9` picks a category from anywhere on the calendar view.
 - **No confirmation dialogs on the entry path.** Mistakes are cheap to undo (delete
-  from the day list); a dialog is not.
+  from the day list, and a deleted row offers *Hoàn tác* for 5 s —
+  [day-list-undo](../behavior/day-list-undo.md)); a dialog is not.
 - **Feedback is immediate and near the cause.** A save shows what was saved right
   under the save button, in the hint line's slot so nothing moves, and clears
   itself after 3 s; errors appear just above the button, in Vietnamese.

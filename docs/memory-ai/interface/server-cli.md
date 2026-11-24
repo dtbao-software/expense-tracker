@@ -5,7 +5,7 @@ order: 6
 purpose: The expense-server subcommands, their flags and defaults, how passwords are read, and what each prints or refuses.
 status: active
 updated: 2026-11-24
-source: crates/expense-server/src/main.rs, crates/expense-server/src/cli.rs:14-178, crates/expense-server/src/cli.rs:180-242
+source: crates/expense-server/src/main.rs, crates/expense-server/src/cli.rs:15-179, crates/expense-server/src/cli.rs:181-243
 confidence: confirmed
 verified_at: 2026-11-24
 keywords: expense-server, serve, create-user, reset-password, import-db, --bind, --data, --downloads, --public-url, --admin, --password-stdin, --user, 127.0.0.1:8787, rpassword, clap
@@ -18,6 +18,10 @@ keywords: expense-server, serve, create-user, reset-password, import-db, --bind,
 `main.rs` parses `Cli` and runs `cli::run`; an `Err(message)` is printed to stderr
 as `Lỗi: {message}` with exit code 1. `--version` / `--help` come from clap
 (`about` is Vietnamese).
+
+`create-user`, `reset-password` and `import-db` write a change-log row as
+`CLI (máy chủ)` (via `cli`) in the same unit as the change — see
+[audit-log](../data/audit-log.md).
 
 ## Common flag
 

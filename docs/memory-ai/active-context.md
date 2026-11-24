@@ -9,14 +9,25 @@ updated: 2026-11-24
 
 ## Current focus
 
-The **server split (0.2.0)** on `feat/server-split`: the data moved from the desktop
-app's local SQLite to a standalone server with accounts; the same React app runs in
-the browser and in the desktop app (now also for Linux). Version bumped to 0.2.0
-(`c3a2f14`), changelog section written, **not tagged and not released**. A security
-hardening pass followed (`442a659`..`e63a586`). The UI redesign that was
-uncommitted at the last checkpoint is committed (`7701dbc`..`364162c`).
+On `developing` (no feature branch, owner's choice), after the 0.2.0 server split
+was merged: three owner requests delivered in `977cfab`..`d1fb0e1`, committed, not
+pushed — a server change log, frequent-amount suggestions, and an apple-design
+pass over every UI element. Unreleased; listed under `## [Unreleased]` in
+`CHANGELOG.md`.
 
-## Recent changes (`ecff40d`..`e63a586`)
+## Recent changes (`977cfab`..`d1fb0e1`)
+
+- Append-only change log, schema version 2, `store::atomic`, `audit::` operations,
+  admin routes `/api/admin/audit(/before/{id})`, CLI logged —
+  [data/audit-log.md](data/audit-log.md), [data/sqlite-schema.md](data/sqlite-schema.md).
+- Frequent-amount chips (≥ 3 times / 60 days, max 10), `GET /api/suggestions` —
+  [behavior/frequent-amount-suggestions.md](behavior/frequent-amount-suggestions.md).
+- Admin "Nhật ký thay đổi" card in Settings.
+- Undo after delete — [behavior/day-list-undo.md](behavior/day-list-undo.md).
+- Touch sizing, Settings Enter/Esc and honest controls, Switch press stretch,
+  footer © — [rule/apple-design-audit.md](rule/apple-design-audit.md).
+
+## Earlier: the server split (`ecff40d`..`e63a586`)
 
 - Root Cargo workspace; version in `[workspace.package]` —
   [rule/release-process.md](rule/release-process.md).
@@ -55,6 +66,16 @@ uncommitted at the last checkpoint is committed (`7701dbc`..`364162c`).
   are unused by the frontend but left in place.
 - The web app and the desktop app were walked against a real local server; see
   [progress.md](progress.md).
+
+## Open from this round
+
+- Not pushed; `developing` is protected from auto-push (`.claude/gitconfig.yml`).
+- The desktop app was not walked (`tauri dev`) for these changes; it shares the
+  frontend, and the proxy allow-list test covers the new paths.
+- The reminder switch's revert-on-failure was reviewed in code only (desktop-only
+  control).
+- A 0.2.0 server opening a version-2 database ignores `audit_log` (its changes go
+  unlogged); deploy server and app together.
 
 ## Next steps
 

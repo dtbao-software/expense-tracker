@@ -7,7 +7,7 @@
 > architecture -> data -> interface -> behavior -> rule (then adr/).
 > Confidence per doc: 🟢 confirmed | 🟡 inferred (verify) | 🔴 gap (needs a human).
 
-_Generated 2026-11-24 - 43 durable doc(s)._
+_Generated 2026-11-24 - 47 durable doc(s)._
 
 ## State (transient)
 
@@ -18,6 +18,17 @@ _Generated 2026-11-24 - 43 durable doc(s)._
 > Current delivery state — what works, what's left, known issues. Update at every checkpoint (feature shipped, milestone, direction change).
 
 ## What works
+
+**On `developing` after 0.2.0 (`977cfab`..`d1fb0e1`, 2026-11-24, unreleased):**
+server change log readable by admins (append-only, atomic with every change, CLI
+included); frequent-amount chips replacing the `+20k` chips; 5 s undo after a
+delete; touch-friendly controls (44 px on coarse pointers, delete always visible);
+Settings forms answer Enter/Esc, validate inline and revert failed reminder saves;
+Switch stretches on press. Verified: `cargo test --workspace` 74/74, `pnpm test`
+31/31, fmt + clippy clean, `pnpm build`; browser walks over CDP against a local
+server for each card (suggestions, admin log + paging + 403 for a user, undo by
+pointer and keyboard, touch metrics at 390×844 vs 1280×800, Settings keys, switch
+press and reduced motion) and a final fast-path walk (`50k Enter` = 4 keys).
 
 **Version 0.2.0 on `feat/server-split`** (up to `e63a586`, not yet tagged): one repo,
 one Cargo workspace, three parts — see
@@ -125,14 +136,25 @@ Standing risks: a Tauri npm/crate minor mismatch passes `tauri dev` and fails at
 
 ## Current focus
 
-The **server split (0.2.0)** on `feat/server-split`: the data moved from the desktop
-app's local SQLite to a standalone server with accounts; the same React app runs in
-the browser and in the desktop app (now also for Linux). Version bumped to 0.2.0
-(`c3a2f14`), changelog section written, **not tagged and not released**. A security
-hardening pass followed (`442a659`..`e63a586`). The UI redesign that was
-uncommitted at the last checkpoint is committed (`7701dbc`..`364162c`).
+On `developing` (no feature branch, owner's choice), after the 0.2.0 server split
+was merged: three owner requests delivered in `977cfab`..`d1fb0e1`, committed, not
+pushed — a server change log, frequent-amount suggestions, and an apple-design
+pass over every UI element. Unreleased; listed under `## [Unreleased]` in
+`CHANGELOG.md`.
 
-## Recent changes (`ecff40d`..`e63a586`)
+## Recent changes (`977cfab`..`d1fb0e1`)
+
+- Append-only change log, schema version 2, `store::atomic`, `audit::` operations,
+  admin routes `/api/admin/audit(/before/{id})`, CLI logged —
+  [data/audit-log.md](data/audit-log.md), [data/sqlite-schema.md](data/sqlite-schema.md).
+- Frequent-amount chips (≥ 3 times / 60 days, max 10), `GET /api/suggestions` —
+  [behavior/frequent-amount-suggestions.md](behavior/frequent-amount-suggestions.md).
+- Admin "Nhật ký thay đổi" card in Settings.
+- Undo after delete — [behavior/day-list-undo.md](behavior/day-list-undo.md).
+- Touch sizing, Settings Enter/Esc and honest controls, Switch press stretch,
+  footer © — [rule/apple-design-audit.md](rule/apple-design-audit.md).
+
+## Earlier: the server split (`ecff40d`..`e63a586`)
 
 - Root Cargo workspace; version in `[workspace.package]` —
   [rule/release-process.md](rule/release-process.md).
@@ -171,6 +193,16 @@ uncommitted at the last checkpoint is committed (`7701dbc`..`364162c`).
   are unused by the frontend but left in place.
 - The web app and the desktop app were walked against a real local server; see
   [progress.md](progress.md).
+
+## Open from this round
+
+- Not pushed; `developing` is protected from auto-push (`.claude/gitconfig.yml`).
+- The desktop app was not walked (`tauri dev`) for these changes; it shares the
+  frontend, and the proxy allow-list test covers the new paths.
+- The reminder switch's revert-on-failure was reviewed in code only (desktop-only
+  control).
+- A 0.2.0 server opening a version-2 database ignores `audit_log` (its changes go
+  unlogged); deploy server and app together.
 
 ## Next steps
 
@@ -538,7 +570,7 @@ through Rust). The server-served web app, by contrast, gets a strict CSP header.
 - [release-process](../rule/release-process.md)
 
 ### [architecture] Server Packaging and Deployment  🟡 [inferred - verify]
-*`architecture/server-deployment.md` - What a server release contains, which folders the server uses at run time, and how it is run behind a Cloudflare Tunnel on Linux or Windows. - status: active - source: crates/expense-server/src/cli.rs:25-99, crates/expense-server/src/cli.rs:180-242, crates/expense-server/src/state.rs:10-18, deploy/expense-server.service, deploy/cloudflared-config.example.yml, docs/deploy/server.md, .github/workflows/release.yml:117-185, docs/scripts/build-release.py:90-110 - keywords: expense-server, server.db, data folder, downloads folder, --public-url, Secure cookie, systemd, expense-server.service, cloudflared, Cloudflare Tunnel, trycloudflare, README-server.md, schtasks, backup*
+*`architecture/server-deployment.md` - What a server release contains, which folders the server uses at run time, and how it is run behind a Cloudflare Tunnel on Linux or Windows. - status: active - source: crates/expense-server/src/cli.rs:26-100, crates/expense-server/src/cli.rs:181-243, crates/expense-server/src/state.rs:10-18, deploy/expense-server.service, deploy/cloudflared-config.example.yml, docs/deploy/server.md, .github/workflows/release.yml:117-185, docs/scripts/build-release.py:90-110 - keywords: expense-server, server.db, data folder, downloads folder, --public-url, Secure cookie, systemd, expense-server.service, cloudflared, Cloudflare Tunnel, trycloudflare, README-server.md, schtasks, backup*
 
 # Server Packaging and Deployment
 
@@ -605,9 +637,14 @@ from the guide:
   signs in with the server's own accounts and cannot pass an Access login page.
 - A quick tunnel (`cloudflared tunnel --url http://127.0.0.1:8787`, a temporary
   `trycloudflare.com` URL) exposes the sign-in page to anyone with the address.
+  On a machine that already has `~/.cloudflared/config.yml` (a named tunnel),
+  `cloudflared` reads it even for a quick tunnel and joins **the named tunnel**
+  (the trycloudflare address answers 404); run it with an empty `--config` file and
+  check that the log's `Settings:` line shows no `credentials-file`
+  (`docs/deploy/server.md`, `eebd5e4`).
 
-🟡 Not verified: the guide's steps were written, not executed; the quick-tunnel check
-was not run (recorded as open in [progress](../progress.md)). When the origin is
+🟡 Not verified: the named-tunnel steps of the guide were written, not executed. The
+quick-tunnel check passed over real HTTPS (see [progress](../progress.md)). When the origin is
 down, Cloudflare answers 502–504 or 530 with an HTML page; both clients turn those
 into *"Không kết nối được máy chủ…"* (see
 [vietnamese-error-strings](../rule/vietnamese-error-strings.md)).
@@ -629,11 +666,11 @@ into *"Không kết nối được máy chủ…"* (see
 - [release-process](../rule/release-process.md)
 
 ### [data] SQLite Schema (Server, Multi-User)  [confirmed]
-*`data/sqlite-schema.md` - Every table, constraint, index and seed row of the server database, how a v0.1.0 file is recognised, and the schema version. - status: active - source: crates/expense-core/src/store.rs:15-113, crates/expense-core/src/store.rs:124-149, crates/expense-core/src/model.rs:46-56, crates/expense-core/src/legacy.rs:167-187, crates/expense-server/src/cli.rs:90-99 - keywords: users, sessions, categories, expenses, settings, user_id, token_hash, expires_at, amount_vnd, spent_on, idx_expenses_user_day, idx_sessions_user, init_schema, SCHEMA_VERSION, user_version, is_legacy, server.db, SEED_CATEGORIES, COLLATE NOCASE, ON DELETE CASCADE*
+*`data/sqlite-schema.md` - Every table, constraint, index and seed row of the server database, how a v0.1.0 file is recognised, and the schema version. - status: active - source: crates/expense-core/src/store.rs, crates/expense-core/src/audit.rs, crates/expense-core/src/model.rs:75-85, crates/expense-core/src/legacy.rs:167-187, crates/expense-server/src/cli.rs:91-100 - keywords: audit_log, users, sessions, categories, expenses, settings, user_id, token_hash, expires_at, amount_vnd, spent_on, idx_expenses_user_day, idx_sessions_user, init_schema, SCHEMA_VERSION, user_version, is_legacy, server.db, SEED_CATEGORIES, COLLATE NOCASE, ON DELETE CASCADE*
 
 # SQLite Schema (Server, Multi-User)
 
-> Five tables in `server.db` — `users`, `sessions`, and per-user `categories`, `expenses`, `settings` — created idempotently on every open, stamped `PRAGMA user_version = 1`, with WAL journaling.
+> Five tables in `server.db` — `users`, `sessions`, and per-user `categories`, `expenses`, `settings` — created idempotently on every open, plus the append-only `audit_log` (schema version 2), stamped `PRAGMA user_version = 2`, with WAL journaling.
 
 ## Where the file lives
 
@@ -648,8 +685,11 @@ app has no database since 0.2.0.
 2. **refuses a v0.1.0 desktop `data.db`** (`is_legacy`) with a message pointing at
    `import-db` — silently adding the new tables beside the old ownerless ones would
    strand the old rows;
-3. sets `journal_mode = WAL` (readers proceed during a write);
-4. runs `init_schema`.
+3. **refuses a file stamped newer than `SCHEMA_VERSION`** (*"… được tạo bởi một phiên bản
+   mới hơn của máy chủ …"*) — a newer server may have changed tables this one
+   would misread;
+4. sets `journal_mode = WAL` (readers proceed during a write);
+5. runs `init_schema`.
 
 `is_legacy(conn)` is true when a `categories` table exists **without** a `user_id`
 column. An empty file or a server file is not legacy.
@@ -682,6 +722,9 @@ NOT NULL; PRIMARY KEY (`user_id`, `key`). Keys in use: [settings-store](settings
 
 Then `PRAGMA user_version = SCHEMA_VERSION` (1). A v0.1.0 file has 0.
 
+**audit_log** (version 2) — no foreign keys, append-only through two
+`RAISE(ABORT)` triggers; see [audit-log](audit-log.md).
+
 ## What the schema does and does not enforce
 
 - **Ownership is enforced in queries, not by the schema.** Nothing stops an
@@ -707,10 +750,18 @@ reading (see [settings-store](settings-store.md)).
 
 ## Migrations
 
-🟡 `user_version` is written (1) but nothing reads it to decide an upgrade yet;
-`init_schema` is still `CREATE TABLE IF NOT EXISTS` only. The first schema change
-must add the version check and the upgrade step. The v0.1.0 → 0.2.0 move is not a
-migration of the file in place: it is a one-time import into an account.
+| Version | Change | Upgrade |
+|---|---|---|
+| 1 (0.2.0) | the five tables | — |
+| 2 | `audit_log` + triggers | additive: `init_schema` creates them on open, then stamps 2 |
+
+`open` reads `user_version` and refuses a **newer** file; an older one is upgraded
+by `init_schema`. 🟡 A 0.2.0 server (which never reads the version) will still
+open a version-2 file; it ignores `audit_log`, so changes it makes go unlogged.
+The first non-additive change needs a real step-by-step upgrade. The v0.1.0 →
+0.2.0 move is not a migration of the file in place: it is a one-time import into
+an account. Tested by `a_version_1_file_gains_the_log_and_is_stamped_2`,
+`open_refuses_a_file_from_a_newer_server`.
 
 ## History — the v0.1.0 desktop schema
 
@@ -807,7 +858,7 @@ monthTotal: 0}`) to render before the first fetch resolves.
 - [date-and-money-formats](date-and-money-formats.md)
 
 ### [data] Settings Key/Value Store  [confirmed]
-*`data/settings-store.md` - The per-account keys the server's settings table holds, their formats and read-time defaults, and the reminder marker that moved to the device. - status: active - source: crates/expense-core/src/store.rs:18-20, crates/expense-core/src/store.rs:527-570, crates/expense-core/src/legacy.rs:13-15, src-tauri/src/reminder.rs:22-51, src-tauri/src/client.rs:20-30, src-tauri/src/client.rs:347-351, src/components/Settings.tsx:49-93, src/lib/quick-entry.ts:8, src/components/ExpenseForm.tsx:55-70, src/components/ExpenseForm.tsx:205-215 - keywords: reminder_time, reminder_enabled, reminder_last_fired, last_category_id, LAST_CATEGORY_KEY, reminder_settings, KEY_TIME, KEY_ENABLED, DEFAULT_TIME, put_setting, SETTING_KEY_MAX, SETTING_VALUE_MAX, PUT /api/settings/{key}, DEVICE_SETTINGS*
+*`data/settings-store.md` - The per-account keys the server's settings table holds, their formats and read-time defaults, and the reminder marker that moved to the device. - status: active - source: crates/expense-core/src/store.rs:23-25, crates/expense-core/src/store.rs:711-754, crates/expense-core/src/legacy.rs:13-15, src-tauri/src/reminder.rs:22-51, src-tauri/src/client.rs:20-30, src-tauri/src/client.rs:347-351, src/components/Settings.tsx:71-125, src/lib/quick-entry.ts:8, src/components/ExpenseForm.tsx:63-85, src/components/ExpenseForm.tsx:220-232 - keywords: reminder_time, reminder_enabled, reminder_last_fired, last_category_id, LAST_CATEGORY_KEY, reminder_settings, KEY_TIME, KEY_ENABLED, DEFAULT_TIME, put_setting, SETTING_KEY_MAX, SETTING_VALUE_MAX, PUT /api/settings/{key}, DEVICE_SETTINGS*
 
 # Settings Key/Value Store
 
@@ -971,7 +1022,7 @@ small; the full `formatVnd` figure in the day detail stays correct.
 - [ui-conventions](../rule/ui-conventions.md)
 
 ### [data] Desktop Connection File (client.json)  [confirmed]
-*`data/client-config.md` - The shape, location and life cycle of the desktop app's only persisted state - the server URL, session token, user and reminder marker. - status: active - source: src-tauri/src/client.rs:16-47, src-tauri/src/client.rs:142-194, src-tauri/src/client.rs:364-402, src-tauri/src/client.rs:470-493, src-tauri/src/lib.rs:36-38, docs/scripts/build-run-dev.py:91-100 - keywords: client.json, ClientConfig, serverUrl, token, user, reminderLastFired, config_path, app_config_dir, dirs::config_dir, load_config, save_config, ConnectionInfo, com.dtbao.quanlychitieu*
+*`data/client-config.md` - The shape, location and life cycle of the desktop app's only persisted state - the server URL, session token, user and reminder marker. - status: active - source: src-tauri/src/client.rs:16-47, src-tauri/src/client.rs:142-194, src-tauri/src/client.rs:364-402, src-tauri/src/client.rs:473-496, src-tauri/src/lib.rs:36-38, docs/scripts/build-run-dev.py:91-100 - keywords: client.json, ClientConfig, serverUrl, token, user, reminderLastFired, config_path, app_config_dir, dirs::config_dir, load_config, save_config, ConnectionInfo, com.dtbao.quanlychitieu*
 
 # Desktop Connection File (client.json)
 
@@ -1033,6 +1084,80 @@ Tested by `config_round_trips_and_a_missing_or_broken_file_is_empty`.
 - [desktop-server-connection](../behavior/desktop-server-connection.md)
 - [settings-store](settings-store.md)
 - [ipc-contract](../interface/ipc-contract.md)
+
+### [data] Audit Log (Nhật ký thay đổi)  [confirmed]
+*`data/audit-log.md` - The append-only change log on the server - its table, what writes it, what it records, how atomicity and append-only are enforced, and who can read it. - status: active - source: crates/expense-core/src/audit.rs, crates/expense-core/src/store.rs, crates/expense-core/src/model.rs, crates/expense-server/src/api.rs, crates/expense-server/src/cli.rs, crates/expense-server/tests/api.rs, src/components/AuditLog.tsx, src/lib/format.ts - keywords: audit_log, audit_log_no_update, audit_log_no_delete, AuditEntry, Actor, VIA_API, VIA_CLI, UNAUDITED_SETTINGS, last_category_id, PAGE_SIZE, store::atomic, SAVEPOINT atomic_unit, audit::record, audit::list, expense.add, expense.delete, category.add, category.update, category.delete, setting.set, password.change, user.create, user.password_reset, import.legacy, AuditLogSection, auditTime, auditWho*
+
+# Audit Log (Nhật ký thay đổi)
+
+> Every change to an account's data, through the API or the server CLI, writes one row in `audit_log` in the same atomic unit as the change; the table refuses `UPDATE` and `DELETE`, and only administrators can read it.
+
+Asked for by the owner on 2026-11-24 ("log lưu lại chỉnh sửa kể cả quyền admin");
+admin-only visibility chosen the same day.
+
+## Table (schema version 2)
+
+`audit_log(id INTEGER PK AUTOINCREMENT, at TEXT DEFAULT datetime('now','localtime'),
+actor_id INTEGER NULL, actor_name TEXT NOT NULL, owner_id INTEGER NULL, owner_name
+TEXT NULL, action TEXT NOT NULL, summary TEXT NOT NULL, via TEXT NOT NULL)`.
+
+- **No foreign keys.** Names are copied in (`owner_name` via a sub-select on
+  `users` at insert time), so rows outlive renames and a deleted account
+  (tested `the_log_outlives_the_account_it_names`).
+- **Append-only:** triggers `audit_log_no_update` / `audit_log_no_delete` `RAISE(ABORT,
+  'Nhật ký thay đổi chỉ được ghi thêm, …')`. No route or command touches the table
+  except through `audit::record` / `audit::list`. Someone with shell access to the
+  file can still drop the triggers — the guarantee is "not through the app or CLI".
+- No retention/pruning by design; ~150 bytes per row.
+
+Schema bookkeeping is in [sqlite-schema](sqlite-schema.md).
+
+## What writes it
+
+`audit.rs` exposes one operation per change; each runs `store::atomic(change +
+record)`, so a refused change leaves no row and a committed one cannot lose it.
+Handlers and CLI commands forward to these, never to the raw store writers.
+
+| Operation | `action` | Summary (Vietnamese) |
+|---|---|---|
+| `add_expense` | `expense.add` | `Thêm khoản chi 23.000 ₫ · 🍜 Ăn uống · 24/11/2026[ · note]` |
+| `remove_expense` | `expense.delete` | `Xóa khoản chi …` (pre-image read first) |
+| `add_category` | `category.add` | `Thêm loại ☕ Cà phê` (trimmed, read back) |
+| `rename_category` | `category.update` | `Sửa loại ☕ Cà phê → ☕ Cafe sáng` |
+| `remove_category` | `category.delete` | `Xóa loại ☕ Cafe sáng` |
+| `put_setting` | `setting.set` | `Đặt reminder_time = 21:30`; **skipped** for `UNAUDITED_SETTINGS` (`last_category_id`, changed on every save) |
+| `change_password` | `password.change` | `Đổi mật khẩu` (the API re-adds the caller's session in the same unit) |
+| `reset_password` | `user.password_reset` | `Đặt lại mật khẩu cho an` |
+| `create_user` | `user.create` | `Tạo tài khoản an[ (quản trị)]` |
+| `import_legacy` | `import.legacy` | counts of expenses / categories / settings brought over |
+
+`Actor::user(&User)` (via `api`) or `Actor::cli()` (`CLI (máy chủ)`, via `cli`).
+Not logged: sign-ins, sessions, expired-session cleanup.
+
+## `store::atomic`
+
+A `SAVEPOINT atomic_unit` helper: outermost acts as a transaction, inner ones roll
+back only their part; a drop guard rolls back on error, on a failed `RELEASE`
+(e.g. `SQLITE_BUSY`) and on panic, so the shared connection never stays inside a
+transaction. `create_user`, `set_password_hash` and `legacy::import_legacy` use it
+so they nest inside logged operations (they used `unchecked_transaction` before,
+which cannot nest).
+
+## Reading it
+
+`GET /api/admin/audit` (newest 100, `PAGE_SIZE`) and `GET
+/api/admin/audit/before/{id}` (strictly older) — admin only, see
+[rest-api](../interface/rest-api.md). The web/desktop view is the admin-only
+"Nhật ký thay đổi" card in Settings (`AuditLogSection`): summary, then
+`auditTime` (`24/11/2026 20:31`) · `auditWho` (`admin → binh` when someone else's
+data) · `dòng lệnh` for CLI rows; "Xem thêm" loads the next page and disappears when
+a page comes back short.
+
+## See also
+
+- [sqlite-schema](sqlite-schema.md)
+- [core-store-api](../interface/core-store-api.md)
+- [settings-screen](../behavior/settings-screen.md)
 
 ### [interface] Frontend Data Boundary and Tauri Commands  [confirmed]
 *`interface/ipc-contract.md` - How src/lib/api.ts reaches the server on web and desktop, and every Tauri command the desktop webview may invoke, with arguments, returns and errors. - status: active - source: src/lib/api.ts, src/lib/http.ts, src-tauri/src/lib.rs:83-93, src-tauri/src/client.rs, src-tauri/src/reminder.rs:199-237 - keywords: api.ts, request, http, invoke, inDesktopApp, isTauri, apiPath, errorFromResponse, NETWORK_ERROR, onAuthRequired, generate_handler, api_request, server_login, server_logout, connection_info, reset_reminder_today, take_pending_input, hide_window, is_autostart, set_autostart, onOpenInput, errorText, currentUser*
@@ -1130,7 +1255,7 @@ ones. The data commands became REST routes; `data_file_path` and the
 - [domain-types](../data/domain-types.md)
 
 ### [interface] Backend Events and the Pending-Input Handshake  [confirmed]
-*`interface/renderer-events.md` - The two events the Rust side emits (open-input, auth-required), and why the input request is also delivered as a polled flag. - status: active - source: src-tauri/src/reminder.rs:32-38, src-tauri/src/reminder.rs:145-151, src-tauri/src/reminder.rs:201-206, src-tauri/src/lib.rs:20-25, src-tauri/src/client.rs, src/lib/api.ts:48-60, src/lib/api.ts:181-203, src/App.tsx:60-76, src/App.tsx:142-153, src/main.tsx - keywords: auth-required, AUTH_REQUIRED_EVENT, onAuthRequired, open-input, open_input, PendingInput, AtomicBool, take_pending_input, emit, listen, onOpenInput, StrictMode*
+*`interface/renderer-events.md` - The two events the Rust side emits (open-input, auth-required), and why the input request is also delivered as a polled flag. - status: active - source: src-tauri/src/reminder.rs:32-38, src-tauri/src/reminder.rs:145-151, src-tauri/src/reminder.rs:201-206, src-tauri/src/lib.rs:20-25, src-tauri/src/client.rs, src/lib/api.ts:51-63, src/lib/api.ts:209-231, src/App.tsx:63-79, src/App.tsx:147-158, src/main.tsx - keywords: auth-required, AUTH_REQUIRED_EVENT, onAuthRequired, open-input, open_input, PendingInput, AtomicBool, take_pending_input, emit, listen, onOpenInput, StrictMode*
 
 # Backend Events and the Pending-Input Handshake
 
@@ -1223,7 +1348,7 @@ commands on others, so the flag must be atomic — it is (`AtomicBool`,
 - [ipc-contract](ipc-contract.md)
 
 ### [interface] expense-core API (Model and Store)  [confirmed]
-*`interface/core-store-api.md` - The public functions and types of the shared core crate - input rules in model.rs and the user-scoped SQLite store in store.rs - and the split that keeps them testable. - status: active - source: crates/expense-core/src/lib.rs, crates/expense-core/src/model.rs:7-110, crates/expense-core/src/store.rs:15-570, crates/expense-core/Cargo.toml, crates/expense-server/src/state.rs - keywords: expense_core, MAX_AMOUNT, model, store, legacy, sqlite feature, valid_date, normalize_username, check_password_strength, USERNAME_MAX, PASSWORD_MIN, SEED_CATEGORIES, open, is_legacy, init_schema, create_user, user_by_name, user_by_id, list_users, count_users, set_password_hash, insert_session, session_user, delete_session, delete_expired_sessions, insert_expense, remove_expense, month_data, day_total, count_expenses, all_categories, insert_category, rename_category, remove_category, unique_or_sql_err, all_settings, setting, put_setting, UserRecord, sql_err*
+*`interface/core-store-api.md` - The public functions and types of the shared core crate - input rules in model.rs and the user-scoped SQLite store in store.rs - and the split that keeps them testable. - status: active - source: crates/expense-core/src/lib.rs, crates/expense-core/src/model.rs:7-139, crates/expense-core/src/store.rs:16-754, crates/expense-core/Cargo.toml, crates/expense-server/src/state.rs - keywords: expense_core, MAX_AMOUNT, model, store, legacy, sqlite feature, valid_date, normalize_username, check_password_strength, USERNAME_MAX, PASSWORD_MIN, SEED_CATEGORIES, open, is_legacy, init_schema, create_user, user_by_name, user_by_id, list_users, count_users, set_password_hash, insert_session, session_user, delete_session, delete_expired_sessions, insert_expense, remove_expense, month_data, day_total, count_expenses, all_categories, insert_category, rename_category, remove_category, unique_or_sql_err, all_settings, setting, put_setting, UserRecord, sql_err*
 
 # expense-core API (Model and Store)
 
@@ -1256,25 +1381,34 @@ Errors are Vietnamese; `sql_err` wraps driver errors as *"Lỗi cơ sở dữ li
 
 | Signature (as text) | Notes |
 |---|---|
-| `SCHEMA_VERSION = 1`, `SETTING_KEY_MAX = 64`, `SETTING_VALUE_MAX = 1024` | |
-| `open(path) -> Result<Connection, String>` | refuses a v0.1.0 file, WAL, `init_schema` |
+| `SCHEMA_VERSION = 2`, `SETTING_KEY_MAX = 64`, `SETTING_VALUE_MAX = 1024` | |
+| `open(path) -> Result<Connection, String>` | refuses a v0.1.0 file and a newer-version file, WAL, `init_schema` |
+| `atomic(conn, f) -> Result<T, String>` | `SAVEPOINT`-based all-or-nothing unit that nests; drop guard rolls back on error/panic — see [audit-log](../data/audit-log.md) |
 | `is_legacy(conn) -> rusqlite::Result<bool>` | `categories` without `user_id` |
 | `init_schema(conn)` | idempotent DDL + `user_version` — see [sqlite-schema](../data/sqlite-schema.md) |
-| `create_user(conn, username, password_hash, is_admin) -> Result<i64, String>` | normalises the name; one transaction inserts the user and seeds categories; duplicate → "đã tồn tại" |
+| `create_user(conn, username, password_hash, is_admin) -> Result<i64, String>` | normalises the name; one `atomic` unit inserts the user and seeds categories; duplicate → "đã tồn tại" |
 | `user_by_name(conn, name) -> Result<Option<UserRecord>, String>` | trims; case-insensitive via `COLLATE NOCASE` |
 | `user_by_id`, `list_users` (ordered by id, no hashes), `count_users` | `UserRecord { user, password_hash }` is only for the auth layer |
-| `set_password_hash(conn, user_id, hash)` | one transaction: update + delete **every** session of the user; unknown id → "Không tìm thấy tài khoản." |
+| `set_password_hash(conn, user_id, hash)` | one `atomic` unit: update + delete **every** session of the user; unknown id → "Không tìm thấy tài khoản." |
 | `insert_session(conn, token_hash, user_id, expires_at)` | |
 | `session_user(conn, token_hash, now, renew_until) -> Result<Option<User>, String>` | expired → deleted and `None`; live → `expires_at = renew_until` (sliding) |
 | `delete_session`, `delete_expired_sessions(conn, now) -> usize` | |
 | `insert_expense(conn, user_id, amount, category_id, spent_on, note) -> i64` | 0 < amount ≤ `MAX_AMOUNT` (else *"Số tiền vượt quá giới hạn 999.999.999.999 ₫."*), `valid_date`, category must belong to the user; note trimmed |
 | `remove_expense(conn, user_id, id)` | 0 rows → "Không tìm thấy khoản chi cần xóa." |
+| `expense_by_id(conn, user_id, id)`, `category_by_id(conn, user_id, id)` | `Option`; another user's id reads as absent (pre-images for log summaries) |
+| `frequent_amounts(conn, user_id, today)`, `frequent_amounts_now(conn, user_id)` | `Vec<FrequentAmount>` — see [frequent-amount-suggestions](../behavior/frequent-amount-suggestions.md) |
 | `month_data(conn, user_id, year, month) -> MonthData` | month 1..=12; joins categories; `spent_on DESC, id DESC`; totals in one pass |
 | `day_total(conn, user_id, spent_on) -> i64` | validates the date; `COALESCE(SUM, 0)` — the reminder's question |
 | `count_expenses(conn, user_id)` | used by the importer's "account must be empty" guard |
 | `all_categories(conn, user_id)` | `ORDER BY sort_order, id` |
 | `insert_category`, `rename_category`, `remove_category` | see [expense-and-category-rules](../behavior/expense-and-category-rules.md) |
 | `all_settings(conn, user_id) -> BTreeMap`, `setting(conn, user_id, key)`, `put_setting(conn, user_id, key, value)` | size-checked upsert — see [settings-store](../data/settings-store.md) |
+
+**Writers go through `audit.rs`.** The server and CLI call `audit::add_expense`,
+`remove_expense`, `add_category`, `rename_category`, `remove_category`,
+`put_setting`, `change_password`, `reset_password`, `create_user`,
+`import_legacy` (each `atomic(store change + audit::record)`), not the raw writers
+above — see [audit-log](../data/audit-log.md).
 
 **Isolation contract:** rows of another user behave exactly like rows that do not
 exist, so a guessed id reveals nothing. Tested by
@@ -1342,7 +1476,7 @@ Neither is read by Rust code — both act on layers underneath it.
 - [build-and-dev-environment](../architecture/build-and-dev-environment.md)
 
 ### [interface] REST API Contract  [confirmed]
-*`interface/rest-api.md` - Every route under /api with method, auth requirement, body, success status and failure statuses, plus the error shape shared by web and desktop. - status: active - source: crates/expense-server/src/api.rs, crates/expense-server/src/error.rs, crates/expense-server/src/auth.rs, crates/expense-server/src/downloads.rs:19-69, crates/expense-core/src/model.rs:7-45, src/lib/api.ts:97-174, crates/expense-server/tests/api.rs, crates/expense-server/tests/hardening.rs - keywords: json_errors, /api/health, /api/auth/login, /api/auth/logout, /api/auth/me, /api/auth/password, /api/months, /api/days, /api/expenses, /api/categories, /api/settings, /api/admin/users, /api/downloads, ApiError, from_store, error JSON, client desktop, 401, 403, 404, 409, 429*
+*`interface/rest-api.md` - Every route under /api with method, auth requirement, body, success status and failure statuses, plus the error shape shared by web and desktop. - status: active - source: crates/expense-server/src/api.rs, crates/expense-server/src/error.rs, crates/expense-server/src/auth.rs, crates/expense-server/src/downloads.rs:19-69, crates/expense-core/src/model.rs:7-74, src/lib/api.ts:100-202, crates/expense-server/tests/api.rs, crates/expense-server/tests/hardening.rs - keywords: json_errors, /api/health, /api/auth/login, /api/auth/logout, /api/auth/me, /api/auth/password, /api/months, /api/days, /api/expenses, /api/categories, /api/settings, /api/admin/users, /api/admin/audit, /api/suggestions, /api/downloads, ApiError, from_store, error JSON, client desktop, 401, 403, 404, 409, 429*
 
 # REST API Contract
 
@@ -1371,6 +1505,7 @@ a session, 403 otherwise).
 | `GET /days/{date}/total` | user | — | 200 `{ total }` (0 for a day with nothing) |
 | `POST /expenses` | user | `{ amount, categoryId, spentOn, note? }` | 201 `{ id }` |
 | `DELETE /expenses/{id}` | user | — | 204 |
+| `GET /suggestions` | user | — | 200 `[{ amount, categoryId, count }]` — [frequent-amount-suggestions](../behavior/frequent-amount-suggestions.md) |
 | `GET /categories` | user | — | 200 `Category[]` ordered `sort_order, id` |
 | `POST /categories` | user | `{ name, icon? }` | 201 `{ id }` |
 | `PUT /categories/{id}` | user | `{ name, icon? }` | 204 |
@@ -1380,6 +1515,8 @@ a session, 403 otherwise).
 | `GET /admin/users` | admin | — | 200 `User[]` ordered by id |
 | `POST /admin/users` | admin | `{ username, password, isAdmin? }` | 201 `{ id }` |
 | `POST /admin/users/{id}/password` | admin | `{ password }` | 204; ends all of that user's sessions |
+| `GET /admin/audit` | admin | — | 200 `AuditEntry[]`, newest 100 — [audit-log](../data/audit-log.md) |
+| `GET /admin/audit/before/{id}` | admin | — | 200 the next 100 rows older than `id` |
 | anything else under `/api` | — | — | 404 `{ error: "Không có API này." }` |
 
 Outside `/api`: `GET /downloads/{name}` streams an installer (public), and every
@@ -1435,6 +1572,15 @@ the limiter refuses (locked name, or a full limiter) the answer is 429. See
 [auth-and-sessions](../behavior/auth-and-sessions.md). `POST /auth/password` can
 answer 429 too. Successful cookie-authenticated calls carry a renewed `Set-Cookie`.
 
+## Change log
+
+Every mutating route above (expenses, categories, settings, password change,
+admin create/reset) writes its [audit-log](../data/audit-log.md) row in the same
+atomic unit as the change; a 4xx leaves no row. No route edits or deletes the log
+(other methods on `/admin/audit` are 405). Tested by
+`every_change_through_the_api_is_logged_with_who_and_whose`,
+`a_refused_change_leaves_no_log_row`, `only_admins_read_the_log_and_it_pages_backwards`.
+
 ## Ownership
 
 Every user route acts on `auth.user.id` only. An id belonging to another account
@@ -1456,7 +1602,7 @@ v0.1.0 command names map onto routes one to one (`listMonth` → `GET /months/�
 - [vietnamese-error-strings](../rule/vietnamese-error-strings.md)
 
 ### [interface] Server Command Line  [confirmed]
-*`interface/server-cli.md` - The expense-server subcommands, their flags and defaults, how passwords are read, and what each prints or refuses. - status: active - source: crates/expense-server/src/main.rs, crates/expense-server/src/cli.rs:14-178, crates/expense-server/src/cli.rs:180-242 - keywords: expense-server, serve, create-user, reset-password, import-db, --bind, --data, --downloads, --public-url, --admin, --password-stdin, --user, 127.0.0.1:8787, rpassword, clap*
+*`interface/server-cli.md` - The expense-server subcommands, their flags and defaults, how passwords are read, and what each prints or refuses. - status: active - source: crates/expense-server/src/main.rs, crates/expense-server/src/cli.rs:15-179, crates/expense-server/src/cli.rs:181-243 - keywords: expense-server, serve, create-user, reset-password, import-db, --bind, --data, --downloads, --public-url, --admin, --password-stdin, --user, 127.0.0.1:8787, rpassword, clap*
 
 # Server Command Line
 
@@ -1465,6 +1611,10 @@ v0.1.0 command names map onto routes one to one (`listMonth` → `GET /months/�
 `main.rs` parses `Cli` and runs `cli::run`; an `Err(message)` is printed to stderr
 as `Lỗi: {message}` with exit code 1. `--version` / `--help` come from clap
 (`about` is Vietnamese).
+
+`create-user`, `reset-password` and `import-db` write a change-log row as
+`CLI (máy chủ)` (via `cli`) in the same unit as the change — see
+[audit-log](../data/audit-log.md).
 
 ## Common flag
 
@@ -1524,7 +1674,7 @@ accepted as a command-line argument.
 - [auth-and-sessions](../behavior/auth-and-sessions.md)
 
 ### [behavior] Desktop Application Startup  🟡 [inferred - verify]
-*`behavior/app-startup.md` - The exact order run() wires the desktop app together, and which step depends on which. - status: active - source: src-tauri/src/main.rs, src-tauri/src/lib.rs:1-96, src-tauri/src/client.rs, src/App.tsx:55-76 - keywords: run, main.rs, windows_subsystem, generate_context, Client::load, config_path, started_by_autostart, single_instance, register_quick_entry, manage, setup, on_window_event, generate_handler*
+*`behavior/app-startup.md` - The exact order run() wires the desktop app together, and which step depends on which. - status: active - source: src-tauri/src/main.rs, src-tauri/src/lib.rs:1-96, src-tauri/src/client.rs, src/App.tsx:58-79 - keywords: run, main.rs, windows_subsystem, generate_context, Client::load, config_path, started_by_autostart, single_instance, register_quick_entry, manage, setup, on_window_event, generate_handler*
 
 # Desktop Application Startup
 
@@ -1597,7 +1747,7 @@ this sync; the order is read from code.
 - [tray-and-window-lifecycle](tray-and-window-lifecycle.md)
 
 ### [behavior] Reminder Scheduler  [confirmed]
-*`behavior/reminder-scheduler.md` - The desktop polling thread that asks the server whether anything was logged today and decides whether to nag the user, at most once per day per machine. - status: active - source: src-tauri/src/reminder.rs:1-143, src-tauri/src/reminder.rs:238-311, src-tauri/src/client.rs, src/components/Settings.tsx:72-93 - keywords: spawn, tick, should_remind, parse_hhmm, reminder_settings, POLL, FireLock, server_error, call_blocking, reminderLastFired, reset_reminder_today, /api/settings, /api/days/{date}/total, notification, open_input*
+*`behavior/reminder-scheduler.md` - The desktop polling thread that asks the server whether anything was logged today and decides whether to nag the user, at most once per day per machine. - status: active - source: src-tauri/src/reminder.rs:1-143, src-tauri/src/reminder.rs:238-311, src-tauri/src/client.rs, src/components/Settings.tsx:96-125 - keywords: spawn, tick, should_remind, parse_hhmm, reminder_settings, POLL, FireLock, server_error, call_blocking, reminderLastFired, reset_reminder_today, /api/settings, /api/days/{date}/total, notification, open_input*
 
 # Reminder Scheduler
 
@@ -2086,7 +2236,7 @@ deliberate choice — no comment in the code states the intent.
 - [date-and-money-formats](../data/date-and-money-formats.md)
 
 ### [behavior] Expense Entry Form and Day Detail  [confirmed]
-*`behavior/expense-entry-form.md` - How an expense is entered and validated in the UI, and how the selected day is listed. - status: active - source: src/components/ExpenseForm.tsx, src/components/DayDetail.tsx, src/App.tsx, src/lib/quick-entry.ts, src/lib/format.ts, src/lib/api.ts:185-186, src/lib/api.ts:205-210, src-tauri/src/reminder.rs:208-216, src/index.css - keywords: ExpenseForm, DayDetail, dayLabel, amountSize, justAddedId, enter-row, scroll-fade, QUICK_AMOUNTS, groupDigits, scaleAmount, MAX_AMOUNT, defaultCategoryId, categoryAtShortcut, LAST_CATEGORY_KEY, last_category_id, SAVED_MS, hideWindow, requestSubmit, aria-keyshortcuts, focusTick, radiogroup, onDelete*
+*`behavior/expense-entry-form.md` - How an expense is entered and validated in the UI, and how the selected day is listed. - status: active - source: src/components/ExpenseForm.tsx, src/components/DayDetail.tsx, src/App.tsx, src/lib/quick-entry.ts, src/lib/format.ts, src/lib/api.ts:213-214, src/lib/api.ts:233-238, src-tauri/src/reminder.rs:208-216, src/index.css - keywords: ExpenseForm, DayDetail, dayLabel, amountSize, justAddedId, enter-row, scroll-fade, QUICK_AMOUNTS, groupDigits, scaleAmount, MAX_AMOUNT, defaultCategoryId, categoryAtShortcut, LAST_CATEGORY_KEY, last_category_id, SAVED_MS, hideWindow, requestSubmit, aria-keyshortcuts, focusTick, radiogroup, onDelete*
 
 # Expense Entry Form and Day Detail
 
@@ -2124,7 +2274,7 @@ keyboard path is amount → Enter.
 the calendar view appears, and again whenever the day changes through a calendar
 click or the date picker. A separate effect on `focusTick` focuses it and pulses
 the `.call-attention` ring; that is what Ctrl+N, the reminder and the global
-Ctrl+Alt+N shortcut trigger (`ExpenseForm.tsx:83-98`).
+Ctrl+Alt+N shortcut trigger (`ExpenseForm.tsx:98-107`).
 
 **The amount field.** Every keystroke runs `groupDigits` alone — it strips every
 non-digit and leading zeros itself — so the displayed value is always
@@ -2138,7 +2288,10 @@ drops). `scaleAmount` returns `null` for any other key, for an empty amount, and
 for a result above `MAX_AMOUNT` (999.999.999.999); the key then falls through to
 normal handling. There is no decimal form: 1,5 triệu is typed `1500k`.
 
-**Quick-add chips.** `QUICK_AMOUNTS` is `[20000, 50000, 100000, 200000]`; a chip
+**Quick-add chips.** Once the account has frequent amounts, the row shows those
+instead (they **set** amount and category) — see
+[frequent-amount-suggestions](frequent-amount-suggestions.md). Otherwise
+`QUICK_AMOUNTS` is `[20000, 50000, 100000, 200000]`; a chip
 **adds** to the current parsed value rather than replacing it, then re-groups. The
 chips have `tabIndex=-1`: they are a pointer convenience, and keeping them out of
 the tab order puts the category group one Tab away from the amount.
@@ -2196,7 +2349,7 @@ field is refocused, and the "saved" line reads *"Đã lưu 50.000 ₫ · 🍜 Ă
 category is a convenience and must not turn a successful save into an error.
 
 **On failure** the form shows `api.errorText(err)`, the bare Vietnamese sentence
-the Rust command rejected with (`ExpenseForm.tsx:194-223`). A Tauri rejection is
+the Rust command rejected with (`ExpenseForm.tsx:204-236`). A Tauri rejection is
 already a plain string, so `errorText` passes it through; the earlier `String(err)`
 path (which showed an `Error: ` prefix under Electron) is gone.
 
@@ -2215,16 +2368,17 @@ keeps the cross-fade.
 ## DayDetail
 
 ```
-DayDetail({ dateKey: string, expenses: Expense[], onDelete: (id: number) => void,
-            justAddedId: number | null })
+DayDetail({ dateKey, expenses, onDelete: (removed: Removed) => void,
+            justAddedId, removed, onUndo, restoring })
 ```
 
 A kit `Card`; the header shows `longDate(dateKey)` and the day's total. With no
 rows it shows "Ngày này chưa có khoản chi nào."; otherwise a scrollable list (no
 row borders; a row highlights on hover) where each row is a category-hued icon
 tile, the category name, the note (rendered only when non-empty), the formatted
-amount, and a `destructive` icon `Button` revealed on hover/focus that calls
-`onDelete(e.id)` straight away, with no confirmation.
+amount, and a `destructive` icon `Button` revealed on hover/focus (always shown on touch) that
+deletes straight away, with no confirmation; a 5 s in-place undo line follows —
+see [day-list-undo](day-list-undo.md).
 
 The row whose id equals `justAddedId` carries `.enter-row`: it drops in 6px from
 above (towards the form it came from) and flashes `--primary-soft` once. Observed
@@ -2243,7 +2397,7 @@ displayed total always matches the visible rows even mid-refetch.
 - [date-and-money-formats](../data/date-and-money-formats.md)
 
 ### [behavior] Settings Screen  🟡 [inferred - verify]
-*`behavior/settings-screen.md` - The Settings view - categories, account, users, downloads, reminder and autostart - and which sections appear on the web versus the desktop. - status: active - source: src/components/Settings.tsx, src/components/Account.tsx, src/components/Downloads.tsx, src/components/Section.tsx, src/components/Footer.tsx, src-tauri/src/reminder.rs:218-237, src-tauri/src/client.rs, src/lib/api.ts:176-190 - keywords: Settings, Section, SwitchRow, AccountSection, UsersSection, Downloads, reminder_time, reminder_enabled, resetReminderToday, isAutostart, setAutostart, SYSTEM_NAME, inDesktopApp, announce, report*
+*`behavior/settings-screen.md` - The Settings view - categories, account, users, downloads, reminder and autostart - and which sections appear on the web versus the desktop. - status: active - source: src/components/Settings.tsx, src/components/Account.tsx, src/components/AuditLog.tsx, src/components/Downloads.tsx, src/components/Section.tsx, src/components/Footer.tsx, src-tauri/src/reminder.rs:218-237, src-tauri/src/client.rs, src/lib/api.ts:204-218 - keywords: Settings, Section, SwitchRow, AccountSection, UsersSection, Downloads, reminder_time, reminder_enabled, resetReminderToday, isAutostart, setAutostart, SYSTEM_NAME, inDesktopApp, announce, report*
 
 # Settings Screen
 
@@ -2256,6 +2410,7 @@ displayed total always matches the visible rows even mid-refetch.
 | Loại chi tiêu (categories) | yes | yes | below |
 | Tài khoản (account, sign-out, password) | yes | yes, plus the connected server URL | [sign-in-and-accounts-ui](sign-in-and-accounts-ui.md) |
 | Người dùng (admins only) | yes | yes | same |
+| Nhật ký thay đổi (admins only) | yes | yes | [audit-log](../data/audit-log.md) |
 | Tải ứng dụng (installers) | yes | no | same |
 | Nhắc nhở (reminder) | no | yes | below |
 | Khởi động (autostart) | no | yes | below |
@@ -2265,8 +2420,10 @@ those sections (`api.inDesktopApp`) and does not call `isAutostart`.
 
 ## Categories
 
-Add (name required — a blank name is refused in the component — icon optional,
-`maxLength=4`), inline edit of name + icon, delete. The hint says a category with
+Add (name required: "Thêm" stays disabled while the name is blank; icon optional,
+`maxLength=4`), inline edit of name + icon, delete. The editor is a real form:
+the name field takes the focus, Enter saves (Lưu disabled while blank), Esc
+cancels, and on close the focus returns to that row's "Sửa" button. The hint says a category with
 expenses cannot be deleted; the server enforces it and its sentence arrives through
 `api.errorText`. Changes call `onCategoriesChanged` so the shell reloads the list.
 See [expense-and-category-rules](expense-and-category-rules.md).
@@ -2278,7 +2435,9 @@ the time (default `20:00`). The switch writes `reminder_enabled` `"1"`/`"0"`; th
 time field (native picker overlay, 24-hour display) writes `reminder_time` and then
 calls `resetReminderToday()` — the per-machine "already fired today" marker in
 `client.json` is cleared so the new time can still fire today. Both are account
-settings on the server, so they follow the account to other PCs. See
+settings on the server, so they follow the account to other PCs. Both move at
+once and **revert** when the server refuses (`setSetting` failure); a failed
+`resetReminderToday` after a saved time only reports. See
 [settings-store](../data/settings-store.md).
 
 ## Autostart (desktop)
@@ -2291,7 +2450,8 @@ notice says on — trust the switch. In a `tauri dev` run it registers the dev e
 
 ## Banner, layout
 
-`announce` / `report` feed one banner (kit `Alert`, success or destructive) rendered
+`announce` / `report` feed one banner (kit `Alert`, success or destructive; a
+success clears itself after `NOTICE_MS` = 4 s, an error stays) rendered
 **above** the cards; it scrolls itself into view (smoothly unless reduced motion),
 because an action near the bottom of the right column (creating an account) would
 otherwise report out of sight. Sections are `Section` cards. From 900 px two
@@ -2397,7 +2557,7 @@ The Linux app and server are only built by the release workflow.
 - [settings-store](../data/settings-store.md)
 
 ### [behavior] Accounts, Passwords and Sessions  [confirmed]
-*`behavior/auth-and-sessions.md` - How the server hashes passwords, issues and checks session tokens for web and desktop, throttles wrong passwords, and which actions end which sessions. - status: active - source: crates/expense-server/src/auth.rs, crates/expense-server/src/api.rs, crates/expense-server/src/state.rs, crates/expense-server/src/lib.rs, crates/expense-server/tests/hardening.rs, crates/expense-server/src/cli.rs:124-178, crates/expense-core/src/store.rs, crates/expense-core/src/model.rs, crates/expense-server/tests/api.rs - keywords: argon2id, begin, succeed, LIMITER_CAPACITY, MAX_CONCURRENT_HASHES, Semaphore, verify_password, hash_password, renew_session_cookie, cookie_token, PasswordHashing, fast_for_tests, verify_blocking, dummy_hash, new_token, token_hash, SHA-256, qlct_session, HttpOnly, SameSite=Strict, Secure, Bearer, AuthUser, AdminUser, SESSION_TTL_SECS, sliding expiry, LoginLimiter, MAX_FAILURES, LOCKOUT, 429, session sweeper, change password, reset password*
+*`behavior/auth-and-sessions.md` - How the server hashes passwords, issues and checks session tokens for web and desktop, throttles wrong passwords, and which actions end which sessions. - status: active - source: crates/expense-server/src/auth.rs, crates/expense-server/src/api.rs, crates/expense-server/src/state.rs, crates/expense-server/src/lib.rs, crates/expense-server/tests/hardening.rs, crates/expense-server/src/cli.rs:125-179, crates/expense-core/src/store.rs, crates/expense-core/src/model.rs, crates/expense-server/tests/api.rs - keywords: argon2id, begin, succeed, LIMITER_CAPACITY, MAX_CONCURRENT_HASHES, Semaphore, verify_password, hash_password, renew_session_cookie, cookie_token, PasswordHashing, fast_for_tests, verify_blocking, dummy_hash, new_token, token_hash, SHA-256, qlct_session, HttpOnly, SameSite=Strict, Secure, Bearer, AuthUser, AdminUser, SESSION_TTL_SECS, sliding expiry, LoginLimiter, MAX_FAILURES, LOCKOUT, 429, session sweeper, change password, reset password*
 
 # Accounts, Passwords and Sessions
 
@@ -2516,7 +2676,7 @@ A client that then gets 401 returns to the sign-in screen (web: listeners in
 - [sign-in-and-accounts-ui](sign-in-and-accounts-ui.md)
 
 ### [behavior] Server HTTP Surface - Router, Web App, Downloads, Headers  [confirmed]
-*`behavior/server-http-surface.md` - How one server origin serves the API, the embedded web app with client-side routes, and the installer downloads, and which headers every response carries. - status: active - source: crates/expense-server/src/lib.rs, crates/expense-server/src/web.rs:1-54, crates/expense-server/src/downloads.rs:1-126, crates/expense-server/src/state.rs, crates/expense-server/src/cli.rs:180-242, crates/expense-server/tests/web.rs - keywords: app, Router, nest /api, fallback, web::serve, RustEmbed, index.html, SPA fallback, Cache-Control, immutable, no-cache, downloads::list, downloads::file, safe_name, content_disposition, RFC 5987, security_headers, CSP, X-Frame-Options, nosniff, Referrer-Policy, spawn_blocking*
+*`behavior/server-http-surface.md` - How one server origin serves the API, the embedded web app with client-side routes, and the installer downloads, and which headers every response carries. - status: active - source: crates/expense-server/src/lib.rs, crates/expense-server/src/web.rs:1-54, crates/expense-server/src/downloads.rs:1-126, crates/expense-server/src/state.rs, crates/expense-server/src/cli.rs:181-243, crates/expense-server/tests/web.rs - keywords: app, Router, nest /api, fallback, web::serve, RustEmbed, index.html, SPA fallback, Cache-Control, immutable, no-cache, downloads::list, downloads::file, safe_name, content_disposition, RFC 5987, security_headers, CSP, X-Frame-Options, nosniff, Referrer-Policy, spawn_blocking*
 
 # Server HTTP Surface — Router, Web App, Downloads, Headers
 
@@ -2610,7 +2770,7 @@ first.
 - [sign-in-and-accounts-ui](sign-in-and-accounts-ui.md) — the Downloads list in the UI
 
 ### [behavior] Importing a v0.1.0 data.db  [confirmed]
-*`behavior/legacy-import.md` - How a single-user v0.1.0 desktop database is copied into one server account, what is matched, skipped and refused. - status: active - source: crates/expense-core/src/legacy.rs, crates/expense-core/src/store.rs, crates/expense-server/src/cli.rs:70-79, crates/expense-server/src/cli.rs:166-176, docs/deploy/server.md - keywords: import-db, import_legacy, ImportReport, is_legacy, DEVICE_SETTINGS, reminder_last_fired, categories_matched, categories_added, SQLITE_OPEN_READ_ONLY, v0.1.0, data.db*
+*`behavior/legacy-import.md` - How a single-user v0.1.0 desktop database is copied into one server account, what is matched, skipped and refused. - status: active - source: crates/expense-core/src/legacy.rs, crates/expense-core/src/store.rs, crates/expense-server/src/cli.rs:71-80, crates/expense-server/src/cli.rs:167-177, docs/deploy/server.md - keywords: import-db, import_legacy, ImportReport, is_legacy, DEVICE_SETTINGS, reminder_last_fired, categories_matched, categories_added, SQLITE_OPEN_READ_ONLY, v0.1.0, data.db*
 
 # Importing a v0.1.0 data.db
 
@@ -2676,7 +2836,7 @@ three settings — the device marker is not imported),
 - [settings-store](../data/settings-store.md)
 
 ### [behavior] Desktop App to Server Connection  [confirmed]
-*`behavior/desktop-server-connection.md` - How the desktop app signs in, normalises the server address, forwards every API call with its bearer token, and reacts to a lost session or an unreachable server. - status: active - source: src-tauri/src/client.rs, src-tauri/src/lib.rs:33-38, src-tauri/src/reminder.rs:93-143, src/lib/api.ts:46-95, src/lib/api.ts:126-159, src/lib/http.ts - keywords: Client, api_request, server_login, server_logout, connection_info, call_blocking, normalize_server_url, api_path_allowed, CallError, Unauthorized, auth-required, AUTH_REQUIRED_EVENT, error_text, unreachable, reqwest, rustls, bearer_auth, QuanLyChiTieu-Desktop*
+*`behavior/desktop-server-connection.md` - How the desktop app signs in, normalises the server address, forwards every API call with its bearer token, and reacts to a lost session or an unreachable server. - status: active - source: src-tauri/src/client.rs, src-tauri/src/lib.rs:33-38, src-tauri/src/reminder.rs:93-143, src/lib/api.ts:49-98, src/lib/api.ts:132-165, src/lib/http.ts - keywords: Client, api_request, server_login, server_logout, connection_info, call_blocking, normalize_server_url, api_path_allowed, CallError, Unauthorized, auth-required, AUTH_REQUIRED_EVENT, error_text, unreachable, reqwest, rustls, bearer_auth, QuanLyChiTieu-Desktop*
 
 # Desktop App to Server Connection
 
@@ -2771,7 +2931,7 @@ server behind a real Cloudflare Tunnel.
 - [renderer-events](../interface/renderer-events.md)
 
 ### [behavior] Sign-in, Account and Downloads Screens  [confirmed]
-*`behavior/sign-in-and-accounts-ui.md` - What the Login screen, the Account and Users sections and the Downloads list do on web and desktop, and how they validate before calling the server. - status: active - source: src/components/Login.tsx, src/components/Account.tsx, src/components/Downloads.tsx, src/components/Section.tsx, src/lib/downloads.ts, src/lib/downloads.test.js, src/lib/api.ts:126-174, src/App.tsx:55-76 - keywords: Login, AccountSection, UsersSection, Downloads, Section, SwitchRow, Field, PASSWORD_MIN, platformOf, PLATFORM_LABEL, fileSize, sortForPlatform, autoComplete, current-password, inDesktopApp, signOut, changePassword, resetUserPassword, createUser*
+*`behavior/sign-in-and-accounts-ui.md` - What the Login screen, the Account and Users sections and the Downloads list do on web and desktop, and how they validate before calling the server. - status: active - source: src/components/Login.tsx, src/components/Account.tsx, src/components/Downloads.tsx, src/components/Section.tsx, src/lib/downloads.ts, src/lib/downloads.test.js, src/lib/api.ts:132-202, src/App.tsx:58-79 - keywords: Login, AccountSection, UsersSection, Downloads, Section, SwitchRow, Field, PASSWORD_MIN, platformOf, PLATFORM_LABEL, fileSize, sortForPlatform, autoComplete, current-password, inDesktopApp, signOut, changePassword, resetUserPassword, createUser*
 
 # Sign-in, Account and Downloads Screens
 
@@ -2818,6 +2978,9 @@ Lists accounts (`listUsers`, "(bạn)" marks oneself, "Quản trị" badge), cre
 password for one (`resetUserPassword`, announced as signing that account out
 everywhere). Hint: every account has its own ledger; there is no free sign-up.
 Errors and notices go to the Settings banner through `report` / `announce`.
+Esc in the reset-password row cancels it and returns the focus to that account's
+"Đặt lại mật khẩu" button. Below it, admins also get the read-only "Nhật ký thay
+đổi" card — [audit-log](../data/audit-log.md).
 
 ## Downloads list (`Downloads.tsx`, web only)
 
@@ -2848,6 +3011,97 @@ Settings, Account and Login so the sections look alike.
 - [settings-screen](settings-screen.md)
 - [desktop-server-connection](desktop-server-connection.md)
 - [rest-api](../interface/rest-api.md)
+
+### [behavior] Frequent-Amount Suggestions  [confirmed]
+*`behavior/frequent-amount-suggestions.md` - How amounts a user keeps logging become one-click chips under the amount field - the threshold, the query, the API and the form behaviour. - status: active - source: crates/expense-core/src/store.rs, crates/expense-core/src/model.rs, crates/expense-server/src/api.rs, crates/expense-server/tests/api.rs, src/lib/quick-entry.ts, src/lib/quick-entry.test.js, src/lib/api.ts, src/components/ExpenseForm.tsx - keywords: frequent_amounts, frequent_amounts_now, FREQUENT_MIN_COUNT, FREQUENT_WINDOW_DAYS, FREQUENT_LIMIT, FrequentAmount, /api/suggestions, frequentAmounts, usableSuggestions, SUGGESTION_LIMIT, QUICK_AMOUNTS, applySuggestion, loadFrequent, compactVnd*
+
+# Frequent-Amount Suggestions
+
+> An (amount, category) pair saved at least 3 times with a day in the last 60 days becomes a chip such as `23k ☕` under the amount field; a click fills that amount and category, Enter saves.
+
+Asked for by the owner on 2026-11-24 (example: 23.000 ₫). The threshold was left to
+the implementer: 3 times in 60 days (2 is often coincidence; a weekly habit reaches
+3 within a month). The owner set the cap at **10** and chose "replace the `+20k`
+chips" over a second row.
+
+## Server
+
+`store::frequent_amounts(conn, user_id, today)`: rows of that user with
+`spent_on BETWEEN date(today, '-59 days') AND today` (60 days, today included;
+future-dated expenses excluded), `GROUP BY amount_vnd, category_id HAVING COUNT(*)
+>= 3`, ordered by count desc then `MAX(id)` desc (most recently saved), `LIMIT 10`.
+The same amount in two categories is two suggestions. `frequent_amounts_now` takes
+today from SQLite `date('now','localtime')` (server local day).
+Constants `FREQUENT_MIN_COUNT = 3`, `FREQUENT_WINDOW_DAYS = 60`, `FREQUENT_LIMIT = 10`
+in `store.rs` are the one place to tune.
+
+`GET /api/suggestions` (any session) → `[{ amount, categoryId, count }]`, per account.
+
+## Form
+
+`ExpenseForm` loads suggestions on mount and again after each successful save
+(`loadFrequent`; a failed read keeps the fixed chips). `usableSuggestions(list,
+categories)` (pure, node-tested) joins each to its category, drops ones whose
+category was deleted, keeps server order, caps at `SUGGESTION_LIMIT` (10).
+
+With ≥ 1 usable suggestion the chip row shows them instead of `QUICK_AMOUNTS`:
+label `compactVnd(amount)` + icon, no `+` (they **set**, the fixed chips **add**),
+`aria-label` "Điền 23.000 ₫ · Ăn uống", title with the count. A click
+(`applySuggestion`) sets the amount, selects the category, clears saved/error and
+refocuses the amount field. Chips keep `tabIndex=-1`: the keyboard path
+(`50k Enter`) is unchanged — see [fast-entry-goal](../rule/fast-entry-goal.md).
+Up to 10 chips wrap to 2–3 lines in the 340–380 px column; the form grows taller.
+
+Walked on 2026-11-24 against a local server: the chip appeared exactly after the
+third `23k Enter`, a click after `Alt+2` restored `Ăn uống`, Enter saved.
+
+## See also
+
+- [expense-entry-form](expense-entry-form.md)
+- [rest-api](../interface/rest-api.md)
+
+### [behavior] Day List Delete and Undo  [confirmed]
+*`behavior/day-list-undo.md` - How deleting an expense from the day list works - one click, no dialog - and the five-second undo line that replaces the row. - status: active - source: src/components/DayDetail.tsx, src/App.tsx, src/index.css - keywords: DayDetail, Removed, UNDO_MS, undoRemove, removeExpense, viaKeyboard, restoring, fade-in, Hoàn tác, Undo2, pointer-coarse*
+
+# Day List Delete and Undo
+
+> Delete stays one click with no dialog; the row is replaced in place by "Đã xóa 23.000 ₫ · 🍜 Ăn uống · Hoàn tác" for 5 s, and Hoàn tác re-adds the expense.
+
+Added on 2026-11-24 from the apple-design audit (forgiveness: easy undo instead of
+confirmation dialogs, which [fast-entry-goal](../rule/fast-entry-goal.md) forbids
+on the entry path). See [apple-design-audit](../rule/apple-design-audit.md).
+
+## Delete
+
+The row's destructive icon button calls `onDelete({ expense, index, viaKeyboard })`;
+`viaKeyboard` is `event.detail === 0` (Enter/Space activation). On a mouse it is
+revealed by row hover or focus; on a coarse pointer (touch) it is always visible
+(`pointer-coarse:opacity-100`) and 44 px.
+
+`App.removeExpense` deletes on the server, stores `removed`, reloads the month. The
+day list filters out `removed.expense.id` at once, so the row leaves before the
+reload lands.
+
+## Undo line
+
+While `removed` is set and its `spentOn` is the shown day, `DayDetail` splices an
+undo `<li>` at the deleted row's index: `min-h-11` (same height as a row, nothing
+moves), `.fade-in` (200 ms opacity), text in `role="status"`, a ghost `Button`
+"Hoàn tác" in primary colour with `autoFocus` only when the delete came from the
+keyboard. `UNDO_MS = 5000` clears it.
+
+`undoRemove` re-adds the expense with the same amount, category, day and note
+(`POST /expenses` → a **new id**), clears `removed`, reloads, and sets `justAddedId`
+so the restored row plays the usual `enter-row` entrance. The change log shows a
+delete then an add ([audit-log](../data/audit-log.md)). A category deleted in the
+meantime makes the restore fail with the server's sentence in the shell banner.
+
+Walked 2026-11-24: totals 133k → 92k → 133k with the note kept; the line lasted
+~4.9 s; keyboard delete put the focus on Hoàn tác and Enter restored.
+
+## See also
+
+- [expense-entry-form](expense-entry-form.md)
 
 ### [rule] Fast, Clean Expense Entry  [confirmed]
 *`rule/fast-entry-goal.md` - The product goal every change is judged against - logging an expense must be fast, keyboard-only and uncluttered. - status: active - source: conversation, src/components/ExpenseForm.tsx, src/lib/quick-entry.ts, src-tauri/src/lib.rs:6-31, src-tauri/src/lib.rs:65-74, src-tauri/src/reminder.rs:208-216 - keywords: product goal, input time, fast entry, keyboard-first, quick capture, clean UI, Ctrl+Alt+N*
@@ -2883,7 +3137,8 @@ a click or a wait to this path needs a reason that outweighs the cost.
   amount → category group → date → note → save; arrows move inside the category
   group; `Alt+1…9` picks a category from anywhere on the calendar view.
 - **No confirmation dialogs on the entry path.** Mistakes are cheap to undo (delete
-  from the day list); a dialog is not.
+  from the day list, and a deleted row offers *Hoàn tác* for 5 s —
+  [day-list-undo](../behavior/day-list-undo.md)); a dialog is not.
 - **Feedback is immediate and near the cause.** A save shows what was saved right
   under the save button, in the hint line's slot so nothing moves, and clears
   itself after 3 s; errors appear just above the button, in Vietnamese.
@@ -2926,7 +3181,7 @@ this goal decides between their suggestions when they conflict.
 - [ui-conventions](ui-conventions.md)
 
 ### [rule] Errors Are Vietnamese Sentences  [confirmed]
-*`rule/vietnamese-error-strings.md` - Every failure that can reach a user is a finished Vietnamese sentence, from the store through HTTP and the desktop proxy to the screen. - status: active - source: crates/expense-core/src/store.rs, crates/expense-core/src/model.rs, crates/expense-server/src/error.rs, crates/expense-server/src/api.rs, crates/expense-server/src/cli.rs, src-tauri/src/client.rs, src-tauri/src/reminder.rs:208-237, src/lib/http.ts, src/lib/api.ts:205-210, src/App.tsx, src/components/ExpenseForm.tsx, src/components/Settings.tsx:62-70 - keywords: errorText, errorFromResponse, error_text, ApiError, from_store, json_errors, Result String, sql_err, role alert, NETWORK_ERROR, Lỗi máy chủ*
+*`rule/vietnamese-error-strings.md` - Every failure that can reach a user is a finished Vietnamese sentence, from the store through HTTP and the desktop proxy to the screen. - status: active - source: crates/expense-core/src/store.rs, crates/expense-core/src/model.rs, crates/expense-server/src/error.rs, crates/expense-server/src/api.rs, crates/expense-server/src/cli.rs, src-tauri/src/client.rs, src-tauri/src/reminder.rs:208-237, src/lib/http.ts, src/lib/api.ts:233-238, src/App.tsx, src/components/ExpenseForm.tsx, src/components/Settings.tsx:84-92 - keywords: errorText, errorFromResponse, error_text, ApiError, from_store, json_errors, Result String, sql_err, role alert, NETWORK_ERROR, Lỗi máy chủ*
 
 # Errors Are Vietnamese Sentences
 
@@ -3802,12 +4057,12 @@ apple-design restyle.
 
 | Component | Built on | App-specific shape |
 |---|---|---|
-| `Button` | `Slot` (asChild) + cva | variants `default` (primary fill), `secondary` (`--fill`), `ghost`, `destructive` (red text, red tint on hover); sizes `default` `xs` `sm` `lg` `icon` `icon-sm`. Uses the `press` utility; `type` defaults to `"button"` so a kit button never submits a form by accident |
+| `Button` | `Slot` (asChild) + cva | variants `default` (primary fill), `secondary` (`--fill`), `ghost`, `destructive` (red text, red tint on hover); sizes `default` `xs` `sm` `lg` `icon` `icon-sm`. Uses the `press` utility; `type` defaults to `"button"` so a kit button never submits a form by accident. On a coarse pointer every size gets `min-h-11` (icon sizes also `min-w-11`): Apple's 44 px target on touch, desktop sizes unchanged |
 | `Input` | `<input>` | filled `--surface-2` field, no outline of its own (the global focus ring marks it) |
 | `Label` | Radix Label | the field-label style: `text-xs` muted medium |
 | `Card` (+ `Header` `Title` `Description` `Action` `Content` `Footer`) | `<div>` | grouped panel: `rounded-2xl`, `shadow-card`, no border, 16px padding, 12px gap (not shadcn's 24px) |
-| `Switch` | Radix Switch | iOS proportions, white thumb in both schemes, spring travel |
-| `Tabs` / `TabsList` / `TabsTrigger` / `TabsContent` | Radix Tabs | an Apple **segmented control**: `TabsList` takes `segment` (active index) and `segments` (count) and paints one raised thumb as a `::before` that slides `translate-x: index × 100%` on the spring; triggers are equal width |
+| `Switch` | Radix Switch | iOS proportions, white thumb in both schemes, spring travel; while pressed (`group-active/switch`) the thumb widens 20→24 px toward its travel side (checked: `translate-x-3`) |
+| `Tabs` / `TabsList` / `TabsTrigger` / `TabsContent` | Radix Tabs | an Apple **segmented control**: `TabsList` takes `segment` (active index) and `segments` (count) and paints one raised thumb as a `::before` that slides `translate-x: index × 100%` on the spring; triggers are equal width. Coarse pointer: list `h-12` so each segment is 44 px. Radix activates a tab on `mousedown`, so the thumb already answers the press — no extra press style needed |
 | `Kbd` / `KbdGroup` | `<kbd>` | keycap with a hairline and 1px lip on `--surface` (keeps the muted label ≥ 4.5:1) |
 | `Alert` (+ `Title` `Description`) | cva | variants `destructive` (`role="alert"`) and `success` (`role="status"`); text stays `ink`, the icon and a 10% tint carry the meaning |
 | `Badge` | cva | variants `neutral`, `up` (red, spending rose), `down` (green, fell); 8% tint keeps coloured text ≥ 4.5:1 |
@@ -3839,6 +4094,11 @@ defaults (`text-ink-muted` beats the variant's `text-danger`, and so on).
    `press` utility and tokens. The native date/time overlays also stay custom (see
    [ui-conventions](ui-conventions.md)).
 
+6. **Touch is a first-class pointer.** Anything revealed by hover must also show on
+   `pointer-coarse`, and interactive targets reach 44 px there; the global
+   `-webkit-tap-highlight-color: transparent` leaves `press` as the only tap
+   feedback. Baseline: [apple-design-audit](apple-design-audit.md).
+
 ## Adding a component
 
 `components.json` is configured (style `new-york`, Tailwind v4, `cssVariables`,
@@ -3860,3 +4120,53 @@ were fixed by hand. The CLI did not touch `src/index.css` for the components add
 - [ui-conventions](ui-conventions.md)
 - [ui-design-skills](ui-design-skills.md)
 - [tech-stack-and-layout](../architecture/tech-stack-and-layout.md)
+
+### [rule] Apple-Design Element Audit (2026-11-24)  [confirmed]
+*`rule/apple-design-audit.md` - The baseline from checking every UI element against the apple-design skill - what passed, what was fixed, what was a wrong finding - so later UI work keeps these properties. - status: active - source: src/components/ui/button.tsx, src/components/ui/switch.tsx, src/components/ui/tabs.tsx, src/components/DayDetail.tsx, src/components/Settings.tsx, src/components/Account.tsx, src/components/ExpenseForm.tsx, src/components/Footer.tsx, src/index.css - keywords: apple-design, audit, pointer-coarse, min-h-11, tap-highlight, hover-only, undo, NOTICE_MS, group-active/switch, segmented control, Radix Tabs mousedown, Footer*
+
+# Apple-Design Element Audit (2026-11-24)
+
+> Every element was checked against `/apple-design` (with `/ui-ux-pro-max` for structure); deviations were fixed in `f94c20b`, `ed26bb3`, `c4ee340`, `d1fb0e1`, and these properties are now the baseline.
+
+Requested by the owner ("dò lại từng element có đúng kiểu của apple-design
+không"); all four fix groups approved. Project rules still win over the skills —
+see [ui-design-skills](ui-design-skills.md).
+
+## Passed as they were
+
+Button (`press` on pointer-down, critically damped spring), Input, Label, Card,
+Alert, Badge, Kbd, the calendar cell and direction-aware month slide, the amount
+field and the saved line (feedback near the cause, no layout shift), reduced-motion
+and increased-contrast handling in `index.css`. Materials/translucency: not
+applicable (no floating chrome).
+
+## Fixed
+
+| Finding | Fix | Doc |
+|---|---|---|
+| Day-list delete hover-only (invisible on touch) | always visible on `pointer-coarse` | [day-list-undo](../behavior/day-list-undo.md) |
+| Small targets (28–32 px) on touch | kit Button `pointer-coarse:min-h-11` (+ `min-w-11` for icon sizes), category chips `pointer-coarse:h-11`, segmented list `pointer-coarse:h-12` (segments 44 px) | [ui-kit](ui-kit.md) |
+| Grey tap flash over the press | `html { -webkit-tap-highlight-color: transparent }` | |
+| One-click delete with no way back | 5 s in-place undo line | [day-list-undo](../behavior/day-list-undo.md) |
+| Category editor ignored Enter/Esc, lost focus | real form; name autofocus; Esc cancels; focus back to Sửa | [settings-screen](../behavior/settings-screen.md) |
+| "Thêm" validated on submit | disabled while the name is blank | same |
+| Reminder switch/time kept a failed value | revert on failure | same |
+| Success banner never cleared | `NOTICE_MS = 4000`; errors stay | same |
+| Reset-password row had no Esc | Esc cancels, focus back to its button | [sign-in-and-accounts-ui](../behavior/sign-in-and-accounts-ui.md) |
+| Switch thumb inert on press | thumb widens 20→24 px while held, toward its travel side | [ui-kit](ui-kit.md) |
+| Footer `Copyright @` | `©` | |
+
+Desktop (fine pointer) sizes are unchanged; measured with CDP touch emulation at
+390×844 vs 1280×800 on 2026-11-24.
+
+## Wrong finding, kept as a lesson
+
+"The segmented control has no press feedback" was **wrong**: Radix Tabs activate on
+`mousedown`, so the thumb already slides on pointer-down. A dim-on-press rule was
+added and then removed after a CDP press-and-hold showed `data-state=active` before
+release. Check the primitive's real event before "fixing" feedback.
+
+## See also
+
+- [ui-design-skills](ui-design-skills.md)
+- [ui-kit](ui-kit.md)

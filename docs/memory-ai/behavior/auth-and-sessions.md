@@ -5,7 +5,7 @@ order: 10
 purpose: How the server hashes passwords, issues and checks session tokens for web and desktop, throttles wrong passwords, and which actions end which sessions.
 status: active
 updated: 2026-11-24
-source: crates/expense-server/src/auth.rs, crates/expense-server/src/api.rs, crates/expense-server/src/state.rs, crates/expense-server/src/lib.rs, crates/expense-server/tests/hardening.rs, crates/expense-server/src/cli.rs:124-178, crates/expense-core/src/store.rs, crates/expense-core/src/model.rs, crates/expense-server/tests/api.rs
+source: crates/expense-server/src/auth.rs, crates/expense-server/src/api.rs, crates/expense-server/src/state.rs, crates/expense-server/src/lib.rs, crates/expense-server/tests/hardening.rs, crates/expense-server/src/cli.rs:125-179, crates/expense-core/src/store.rs, crates/expense-core/src/model.rs, crates/expense-server/tests/api.rs
 confidence: confirmed
 verified_at: 2026-11-24
 keywords: argon2id, begin, succeed, LIMITER_CAPACITY, MAX_CONCURRENT_HASHES, Semaphore, verify_password, hash_password, renew_session_cookie, cookie_token, PasswordHashing, fast_for_tests, verify_blocking, dummy_hash, new_token, token_hash, SHA-256, qlct_session, HttpOnly, SameSite=Strict, Secure, Bearer, AuthUser, AdminUser, SESSION_TTL_SECS, sliding expiry, LoginLimiter, MAX_FAILURES, LOCKOUT, 429, session sweeper, change password, reset password

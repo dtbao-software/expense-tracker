@@ -22,12 +22,12 @@ apple-design restyle.
 
 | Component | Built on | App-specific shape |
 |---|---|---|
-| `Button` | `Slot` (asChild) + cva | variants `default` (primary fill), `secondary` (`--fill`), `ghost`, `destructive` (red text, red tint on hover); sizes `default` `xs` `sm` `lg` `icon` `icon-sm`. Uses the `press` utility; `type` defaults to `"button"` so a kit button never submits a form by accident |
+| `Button` | `Slot` (asChild) + cva | variants `default` (primary fill), `secondary` (`--fill`), `ghost`, `destructive` (red text, red tint on hover); sizes `default` `xs` `sm` `lg` `icon` `icon-sm`. Uses the `press` utility; `type` defaults to `"button"` so a kit button never submits a form by accident. On a coarse pointer every size gets `min-h-11` (icon sizes also `min-w-11`): Apple's 44 px target on touch, desktop sizes unchanged |
 | `Input` | `<input>` | filled `--surface-2` field, no outline of its own (the global focus ring marks it) |
 | `Label` | Radix Label | the field-label style: `text-xs` muted medium |
 | `Card` (+ `Header` `Title` `Description` `Action` `Content` `Footer`) | `<div>` | grouped panel: `rounded-2xl`, `shadow-card`, no border, 16px padding, 12px gap (not shadcn's 24px) |
-| `Switch` | Radix Switch | iOS proportions, white thumb in both schemes, spring travel |
-| `Tabs` / `TabsList` / `TabsTrigger` / `TabsContent` | Radix Tabs | an Apple **segmented control**: `TabsList` takes `segment` (active index) and `segments` (count) and paints one raised thumb as a `::before` that slides `translate-x: index × 100%` on the spring; triggers are equal width |
+| `Switch` | Radix Switch | iOS proportions, white thumb in both schemes, spring travel; while pressed (`group-active/switch`) the thumb widens 20→24 px toward its travel side (checked: `translate-x-3`) |
+| `Tabs` / `TabsList` / `TabsTrigger` / `TabsContent` | Radix Tabs | an Apple **segmented control**: `TabsList` takes `segment` (active index) and `segments` (count) and paints one raised thumb as a `::before` that slides `translate-x: index × 100%` on the spring; triggers are equal width. Coarse pointer: list `h-12` so each segment is 44 px. Radix activates a tab on `mousedown`, so the thumb already answers the press — no extra press style needed |
 | `Kbd` / `KbdGroup` | `<kbd>` | keycap with a hairline and 1px lip on `--surface` (keeps the muted label ≥ 4.5:1) |
 | `Alert` (+ `Title` `Description`) | cva | variants `destructive` (`role="alert"`) and `success` (`role="status"`); text stays `ink`, the icon and a 10% tint carry the meaning |
 | `Badge` | cva | variants `neutral`, `up` (red, spending rose), `down` (green, fell); 8% tint keeps coloured text ≥ 4.5:1 |
@@ -58,6 +58,11 @@ defaults (`text-ink-muted` beats the variant's `text-danger`, and so on).
    [fast-entry-goal](fast-entry-goal.md) path. The chips still use the kit's
    `press` utility and tokens. The native date/time overlays also stay custom (see
    [ui-conventions](ui-conventions.md)).
+
+6. **Touch is a first-class pointer.** Anything revealed by hover must also show on
+   `pointer-coarse`, and interactive targets reach 44 px there; the global
+   `-webkit-tap-highlight-color: transparent` leaves `press` as the only tap
+   feedback. Baseline: [apple-design-audit](apple-design-audit.md).
 
 ## Adding a component
 

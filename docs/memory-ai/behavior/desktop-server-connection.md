@@ -5,7 +5,7 @@ order: 13
 purpose: How the desktop app signs in, normalises the server address, forwards every API call with its bearer token, and reacts to a lost session or an unreachable server.
 status: active
 updated: 2026-11-24
-source: src-tauri/src/client.rs, src-tauri/src/lib.rs:33-38, src-tauri/src/reminder.rs:93-143, src/lib/api.ts:46-95, src/lib/api.ts:126-159, src/lib/http.ts
+source: src-tauri/src/client.rs, src-tauri/src/lib.rs:33-38, src-tauri/src/reminder.rs:93-143, src/lib/api.ts:49-98, src/lib/api.ts:132-165, src/lib/http.ts
 confidence: confirmed
 verified_at: 2026-11-24
 keywords: Client, api_request, server_login, server_logout, connection_info, call_blocking, normalize_server_url, api_path_allowed, CallError, Unauthorized, auth-required, AUTH_REQUIRED_EVENT, error_text, unreachable, reqwest, rustls, bearer_auth, QuanLyChiTieu-Desktop

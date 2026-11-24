@@ -5,15 +5,15 @@ order: 1
 purpose: Every table, constraint, index and seed row of the server database, how a v0.1.0 file is recognised, and the schema version.
 status: active
 updated: 2026-11-24
-source: crates/expense-core/src/store.rs:15-113, crates/expense-core/src/store.rs:124-149, crates/expense-core/src/model.rs:46-56, crates/expense-core/src/legacy.rs:167-187, crates/expense-server/src/cli.rs:90-99
+source: crates/expense-core/src/store.rs, crates/expense-core/src/audit.rs, crates/expense-core/src/model.rs:75-85, crates/expense-core/src/legacy.rs:167-187, crates/expense-server/src/cli.rs:91-100
 confidence: confirmed
 verified_at: 2026-11-24
-keywords: users, sessions, categories, expenses, settings, user_id, token_hash, expires_at, amount_vnd, spent_on, idx_expenses_user_day, idx_sessions_user, init_schema, SCHEMA_VERSION, user_version, is_legacy, server.db, SEED_CATEGORIES, COLLATE NOCASE, ON DELETE CASCADE
+keywords: audit_log, users, sessions, categories, expenses, settings, user_id, token_hash, expires_at, amount_vnd, spent_on, idx_expenses_user_day, idx_sessions_user, init_schema, SCHEMA_VERSION, user_version, is_legacy, server.db, SEED_CATEGORIES, COLLATE NOCASE, ON DELETE CASCADE
 ---
 
 # SQLite Schema (Server, Multi-User)
 
-> Five tables in `server.db` — `users`, `sessions`, and per-user `categories`, `expenses`, `settings` — created idempotently on every open, stamped `PRAGMA user_version = 1`, with WAL journaling.
+> Five tables in `server.db` — `users`, `sessions`, and per-user `categories`, `expenses`, `settings` — created idempotently on every open, plus the append-only `audit_log` (schema version 2), stamped `PRAGMA user_version = 2`, with WAL journaling.
 
 ## Where the file lives
 
@@ -28,8 +28,11 @@ app has no database since 0.2.0.
 2. **refuses a v0.1.0 desktop `data.db`** (`is_legacy`) with a message pointing at
    `import-db` — silently adding the new tables beside the old ownerless ones would
    strand the old rows;
-3. sets `journal_mode = WAL` (readers proceed during a write);
-4. runs `init_schema`.
+3. **refuses a file stamped newer than `SCHEMA_VERSION`** (*"… được tạo bởi một phiên bản
+   mới hơn của máy chủ …"*) — a newer server may have changed tables this one
+   would misread;
+4. sets `journal_mode = WAL` (readers proceed during a write);
+5. runs `init_schema`.
 
 `is_legacy(conn)` is true when a `categories` table exists **without** a `user_id`
 column. An empty file or a server file is not legacy.
@@ -62,6 +65,9 @@ NOT NULL; PRIMARY KEY (`user_id`, `key`). Keys in use: [settings-store](settings
 
 Then `PRAGMA user_version = SCHEMA_VERSION` (1). A v0.1.0 file has 0.
 
+**audit_log** (version 2) — no foreign keys, append-only through two
+`RAISE(ABORT)` triggers; see [audit-log](audit-log.md).
+
 ## What the schema does and does not enforce
 
 - **Ownership is enforced in queries, not by the schema.** Nothing stops an
@@ -87,10 +93,18 @@ reading (see [settings-store](settings-store.md)).
 
 ## Migrations
 
-🟡 `user_version` is written (1) but nothing reads it to decide an upgrade yet;
-`init_schema` is still `CREATE TABLE IF NOT EXISTS` only. The first schema change
-must add the version check and the upgrade step. The v0.1.0 → 0.2.0 move is not a
-migration of the file in place: it is a one-time import into an account.
+| Version | Change | Upgrade |
+|---|---|---|
+| 1 (0.2.0) | the five tables | — |
+| 2 | `audit_log` + triggers | additive: `init_schema` creates them on open, then stamps 2 |
+
+`open` reads `user_version` and refuses a **newer** file; an older one is upgraded
+by `init_schema`. 🟡 A 0.2.0 server (which never reads the version) will still
+open a version-2 file; it ignores `audit_log`, so changes it makes go unlogged.
+The first non-additive change needs a real step-by-step upgrade. The v0.1.0 →
+0.2.0 move is not a migration of the file in place: it is a one-time import into
+an account. Tested by `a_version_1_file_gains_the_log_and_is_stamped_2`,
+`open_refuses_a_file_from_a_newer_server`.
 
 ## History — the v0.1.0 desktop schema
 

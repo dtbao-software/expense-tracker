@@ -5,7 +5,7 @@ order: 5
 purpose: The shape, location and life cycle of the desktop app's only persisted state - the server URL, session token, user and reminder marker.
 status: active
 updated: 2026-11-24
-source: src-tauri/src/client.rs:16-47, src-tauri/src/client.rs:142-194, src-tauri/src/client.rs:364-402, src-tauri/src/client.rs:470-493, src-tauri/src/lib.rs:36-38, docs/scripts/build-run-dev.py:91-100
+source: src-tauri/src/client.rs:16-47, src-tauri/src/client.rs:142-194, src-tauri/src/client.rs:364-402, src-tauri/src/client.rs:473-496, src-tauri/src/lib.rs:36-38, docs/scripts/build-run-dev.py:91-100
 confidence: confirmed
 verified_at: 2026-11-24
 keywords: client.json, ClientConfig, serverUrl, token, user, reminderLastFired, config_path, app_config_dir, dirs::config_dir, load_config, save_config, ConnectionInfo, com.dtbao.quanlychitieu

@@ -5,7 +5,7 @@ order: 1
 purpose: Every failure that can reach a user is a finished Vietnamese sentence, from the store through HTTP and the desktop proxy to the screen.
 status: active
 updated: 2026-11-24
-source: crates/expense-core/src/store.rs, crates/expense-core/src/model.rs, crates/expense-server/src/error.rs, crates/expense-server/src/api.rs, crates/expense-server/src/cli.rs, src-tauri/src/client.rs, src-tauri/src/reminder.rs:208-237, src/lib/http.ts, src/lib/api.ts:205-210, src/App.tsx, src/components/ExpenseForm.tsx, src/components/Settings.tsx:62-70
+source: crates/expense-core/src/store.rs, crates/expense-core/src/model.rs, crates/expense-server/src/error.rs, crates/expense-server/src/api.rs, crates/expense-server/src/cli.rs, src-tauri/src/client.rs, src-tauri/src/reminder.rs:208-237, src/lib/http.ts, src/lib/api.ts:233-238, src/App.tsx, src/components/ExpenseForm.tsx, src/components/Settings.tsx:84-92
 confidence: confirmed
 verified_at: 2026-11-24
 keywords: errorText, errorFromResponse, error_text, ApiError, from_store, json_errors, Result String, sql_err, role alert, NETWORK_ERROR, Lỗi máy chủ

@@ -5,7 +5,7 @@ order: 2
 purpose: The two events the Rust side emits (open-input, auth-required), and why the input request is also delivered as a polled flag.
 status: active
 updated: 2026-11-24
-source: src-tauri/src/reminder.rs:32-38, src-tauri/src/reminder.rs:145-151, src-tauri/src/reminder.rs:201-206, src-tauri/src/lib.rs:20-25, src-tauri/src/client.rs, src/lib/api.ts:48-60, src/lib/api.ts:181-203, src/App.tsx:60-76, src/App.tsx:142-153, src/main.tsx
+source: src-tauri/src/reminder.rs:32-38, src-tauri/src/reminder.rs:145-151, src-tauri/src/reminder.rs:201-206, src-tauri/src/lib.rs:20-25, src-tauri/src/client.rs, src/lib/api.ts:51-63, src/lib/api.ts:209-231, src/App.tsx:63-79, src/App.tsx:147-158, src/main.tsx
 confidence: confirmed
 verified_at: 2026-11-24
 keywords: auth-required, AUTH_REQUIRED_EVENT, onAuthRequired, open-input, open_input, PendingInput, AtomicBool, take_pending_input, emit, listen, onOpenInput, StrictMode

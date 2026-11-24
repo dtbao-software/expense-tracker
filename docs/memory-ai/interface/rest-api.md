@@ -5,10 +5,10 @@ order: 5
 purpose: Every route under /api with method, auth requirement, body, success status and failure statuses, plus the error shape shared by web and desktop.
 status: active
 updated: 2026-11-24
-source: crates/expense-server/src/api.rs, crates/expense-server/src/error.rs, crates/expense-server/src/auth.rs, crates/expense-server/src/downloads.rs:19-69, crates/expense-core/src/model.rs:7-45, src/lib/api.ts:97-174, crates/expense-server/tests/api.rs, crates/expense-server/tests/hardening.rs
+source: crates/expense-server/src/api.rs, crates/expense-server/src/error.rs, crates/expense-server/src/auth.rs, crates/expense-server/src/downloads.rs:19-69, crates/expense-core/src/model.rs:7-74, src/lib/api.ts:100-202, crates/expense-server/tests/api.rs, crates/expense-server/tests/hardening.rs
 confidence: confirmed
 verified_at: 2026-11-24
-keywords: json_errors, /api/health, /api/auth/login, /api/auth/logout, /api/auth/me, /api/auth/password, /api/months, /api/days, /api/expenses, /api/categories, /api/settings, /api/admin/users, /api/downloads, ApiError, from_store, error JSON, client desktop, 401, 403, 404, 409, 429
+keywords: json_errors, /api/health, /api/auth/login, /api/auth/logout, /api/auth/me, /api/auth/password, /api/months, /api/days, /api/expenses, /api/categories, /api/settings, /api/admin/users, /api/admin/audit, /api/suggestions, /api/downloads, ApiError, from_store, error JSON, client desktop, 401, 403, 404, 409, 429
 ---
 
 # REST API Contract
@@ -38,6 +38,7 @@ a session, 403 otherwise).
 | `GET /days/{date}/total` | user | — | 200 `{ total }` (0 for a day with nothing) |
 | `POST /expenses` | user | `{ amount, categoryId, spentOn, note? }` | 201 `{ id }` |
 | `DELETE /expenses/{id}` | user | — | 204 |
+| `GET /suggestions` | user | — | 200 `[{ amount, categoryId, count }]` — [frequent-amount-suggestions](../behavior/frequent-amount-suggestions.md) |
 | `GET /categories` | user | — | 200 `Category[]` ordered `sort_order, id` |
 | `POST /categories` | user | `{ name, icon? }` | 201 `{ id }` |
 | `PUT /categories/{id}` | user | `{ name, icon? }` | 204 |
@@ -47,6 +48,8 @@ a session, 403 otherwise).
 | `GET /admin/users` | admin | — | 200 `User[]` ordered by id |
 | `POST /admin/users` | admin | `{ username, password, isAdmin? }` | 201 `{ id }` |
 | `POST /admin/users/{id}/password` | admin | `{ password }` | 204; ends all of that user's sessions |
+| `GET /admin/audit` | admin | — | 200 `AuditEntry[]`, newest 100 — [audit-log](../data/audit-log.md) |
+| `GET /admin/audit/before/{id}` | admin | — | 200 the next 100 rows older than `id` |
 | anything else under `/api` | — | — | 404 `{ error: "Không có API này." }` |
 
 Outside `/api`: `GET /downloads/{name}` streams an installer (public), and every
@@ -101,6 +104,15 @@ Login specifics: a username failing `normalize_username` gets the plain 401; whi
 the limiter refuses (locked name, or a full limiter) the answer is 429. See
 [auth-and-sessions](../behavior/auth-and-sessions.md). `POST /auth/password` can
 answer 429 too. Successful cookie-authenticated calls carry a renewed `Set-Cookie`.
+
+## Change log
+
+Every mutating route above (expenses, categories, settings, password change,
+admin create/reset) writes its [audit-log](../data/audit-log.md) row in the same
+atomic unit as the change; a 4xx leaves no row. No route edits or deletes the log
+(other methods on `/admin/audit` are 405). Tested by
+`every_change_through_the_api_is_logged_with_who_and_whose`,
+`a_refused_change_leaves_no_log_row`, `only_admins_read_the_log_and_it_pages_backwards`.
 
 ## Ownership
 
