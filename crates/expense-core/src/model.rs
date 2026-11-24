@@ -75,6 +75,11 @@ pub fn valid_date(s: &str) -> bool {
     chrono::NaiveDate::from_ymd_opt(year, month, day).is_some()
 }
 
+/// Largest amount of one expense, in VND: the entry form's own limit
+/// (`MAX_AMOUNT` in src/lib/quick-entry.ts). It also keeps every sum far from
+/// overflowing an i64.
+pub const MAX_AMOUNT: i64 = 999_999_999_999;
+
 /// Longest username accepted, in characters.
 pub const USERNAME_MAX: usize = 64;
 

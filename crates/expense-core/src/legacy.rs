@@ -48,13 +48,6 @@ pub fn import_legacy(
             legacy_path.display()
         ));
     }
-    if count_expenses(conn, user_id)? > 0 {
-        return Err(
-            "Tài khoản này đã có dữ liệu chi tiêu; chỉ nhập được vào tài khoản chưa có khoản chi nào."
-                .to_string(),
-        );
-    }
-
     let legacy_categories: Vec<(i64, String, String, i64)> = {
         let mut stmt = src
             .prepare("SELECT id, name, icon, sort_order FROM categories ORDER BY sort_order, id")
@@ -90,6 +83,15 @@ pub fn import_legacy(
     drop(src);
 
     let tx = conn.unchecked_transaction().map_err(sql_err)?;
+    // Checked inside the transaction: a running server (WAL) could otherwise add an
+    // expense between the check and the inserts. If it writes after this read, the
+    // commit fails with SQLITE_BUSY instead of mixing the two.
+    if count_expenses(&tx, user_id)? > 0 {
+        return Err(
+            "Tài khoản này đã có dữ liệu chi tiêu; chỉ nhập được vào tài khoản chưa có khoản chi nào."
+                .to_string(),
+        );
+    }
     let mut report = ImportReport {
         categories_added: 0,
         categories_matched: 0,

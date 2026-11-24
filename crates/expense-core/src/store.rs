@@ -6,7 +6,7 @@
 //! same contract the v0.1.0 desktop commands had.
 
 use crate::model::{
-    normalize_username, valid_date, Category, Expense, MonthData, User, SEED_CATEGORIES,
+    normalize_username, valid_date, Category, Expense, MonthData, User, MAX_AMOUNT, SEED_CATEGORIES,
 };
 use rusqlite::{params, Connection, OptionalExtension};
 use std::collections::BTreeMap;
@@ -301,6 +301,9 @@ pub fn insert_expense(
 ) -> Result<i64, String> {
     if amount <= 0 {
         return Err("Số tiền phải lớn hơn 0.".to_string());
+    }
+    if amount > MAX_AMOUNT {
+        return Err("Số tiền vượt quá giới hạn 999.999.999.999 ₫.".to_string());
     }
     if !valid_date(spent_on) {
         return Err(format!(
@@ -640,6 +643,9 @@ pub(crate) mod tests {
         assert!(insert_expense(&conn, u, 1000, food, "14/08/2026", "").is_err());
         assert!(insert_expense(&conn, u, 1000, food, "2026-13-01", "").is_err());
         assert!(insert_expense(&conn, u, 1000, 9999, "2026-08-14", "").is_err());
+        // The entry form's limit holds on the server too.
+        assert!(insert_expense(&conn, u, MAX_AMOUNT, food, "2026-08-14", "").is_ok());
+        assert!(insert_expense(&conn, u, MAX_AMOUNT + 1, food, "2026-08-14", "").is_err());
     }
 
     #[test]
