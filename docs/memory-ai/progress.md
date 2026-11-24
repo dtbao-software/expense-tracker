@@ -55,11 +55,17 @@ Tauri → Electron → Tauri round trip.
 - Keyboard flow: `50k` + Enter, `2tr`, `Alt+3`, Alt-held badges, Tab into the
   category group, arrows, Enter on a chip saves; a real OS-level `Ctrl+Alt+N` from
   the hidden state shows the window with the amount focused and `call-attention`,
-  no badge flash; the remembered category survives a **page reload** (not a full
-  process restart).
+  no badge flash; the remembered category survives a page reload.
 - `build-release.py`: `Quản lý chi tiêu_0.1.0_x64-setup.exe` built (≈2.9 MB) after
-  pinning the Tauri npm packages; `build-run-dev.py --cdp` brings the app up;
-  `bump-version.py` dry-run on a scratch copy updates all four files.
+  pinning the Tauri npm packages, and rebuilt on the final commit `e459654`;
+  `build-run-dev.py --cdp` brings the app up; `bump-version.py` dry-run on a scratch
+  copy updates all four files.
+- Release binary (`target/release/quan-ly-chi-tieu.exe`, embedded frontend from
+  `tauri.localhost`, CDP via the WebView2 env): amount focused on open, `15k` +
+  Enter saved, `data.db` created next to the exe, Esc hides, a real OS-level
+  `Ctrl+Alt+N` brings it back focused with `call-attention`; `Alt+3` + `20k` saved,
+  the process killed and relaunched, and "Nhà ở" was still selected with both
+  expenses listed — the remembered category survives a real restart.
 
 **NOT RUN:** installing the new setup over an existing v0.1.0 install (would touch
 the owner's real data) — the in-place upgrade is inferred from the unchanged
