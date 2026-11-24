@@ -45,6 +45,8 @@ here.
   password reset in *Người dùng*. The reminder switch and time go back to their
   saved value when saving fails, instead of showing a state that was not saved. A
   success message now hides itself after 4 seconds; errors stay.
+- Switches answer the press like iOS: the knob stretches while held, toward the
+  side it will move to. The footer shows `©` instead of `@`.
 
 ## [0.2.0] - 2026-11-24
 
