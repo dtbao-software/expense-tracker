@@ -1,0 +1,394 @@
+//! The REST API under `/api`. JSON in and out, camelCase, the same shapes the
+//! desktop app's Tauri commands returned in v0.1.0.
+
+use crate::auth::{self, AdminUser, AuthUser, SESSION_TTL_SECS};
+use crate::error::{ApiError, ApiResult};
+use crate::state::AppState;
+use axum::extract::{Path, State};
+use axum::http::header::SET_COOKIE;
+use axum::http::{HeaderMap, HeaderValue, StatusCode};
+use axum::response::IntoResponse;
+use axum::routing::{delete, get, post, put};
+use axum::{Json, Router};
+use expense_core::model::{check_password_strength, normalize_username};
+use expense_core::store;
+use expense_core::{Category, MonthData, User};
+use serde::{Deserialize, Serialize};
+use serde_json::json;
+use std::collections::BTreeMap;
+
+pub fn router() -> Router<AppState> {
+    Router::new()
+        .route("/health", get(health))
+        .route("/auth/login", post(login))
+        .route("/auth/logout", post(logout))
+        .route("/auth/me", get(me))
+        .route("/auth/password", post(change_password))
+        .route("/months/{year}/{month}", get(month))
+        .route("/days/{date}/total", get(day_total))
+        .route("/expenses", post(add_expense))
+        .route("/expenses/{id}", delete(delete_expense))
+        .route("/categories", get(list_categories).post(add_category))
+        .route(
+            "/categories/{id}",
+            put(update_category).delete(delete_category),
+        )
+        .route("/settings", get(get_settings))
+        .route("/settings/{key}", put(set_setting))
+        .route("/admin/users", get(list_users).post(create_user))
+        .route("/admin/users/{id}/password", post(reset_password))
+        .fallback(|| async { ApiError::new(StatusCode::NOT_FOUND, "Không có API này.") })
+}
+
+#[derive(Serialize)]
+struct Id {
+    id: i64,
+}
+
+async fn health() -> Json<serde_json::Value> {
+    Json(json!({ "ok": true, "version": env!("CARGO_PKG_VERSION") }))
+}
+
+// --- auth -------------------------------------------------------------------
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct LoginBody {
+    username: String,
+    password: String,
+    /// `"desktop"`: return the token in the body (bearer use). Anything else: set
+    /// the HttpOnly cookie and never expose the token to page script.
+    #[serde(default)]
+    client: Option<String>,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct LoginReply {
+    user: User,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    token: Option<String>,
+}
+
+async fn login(
+    State(state): State<AppState>,
+    Json(body): Json<LoginBody>,
+) -> ApiResult<impl IntoResponse> {
+    state.limiter.check(&body.username)?;
+
+    let name = body.username.clone();
+    let record = state
+        .db(move |conn| store::user_by_name(conn, &name))
+        .await?;
+    let ok = state
+        .hashing
+        .verify_blocking(
+            body.password,
+            record.as_ref().map(|r| r.password_hash.clone()),
+        )
+        .await;
+    let Some(record) = record.filter(|_| ok) else {
+        state.limiter.fail(&body.username);
+        return Err(ApiError::new(
+            StatusCode::UNAUTHORIZED,
+            "Sai tên tài khoản hoặc mật khẩu.",
+        ));
+    };
+    state.limiter.succeed(&body.username);
+
+    let token = auth::new_token();
+    let hash = auth::token_hash(&token);
+    let user_id = record.user.id;
+    let expires = auth::now_secs() + SESSION_TTL_SECS;
+    state
+        .db(move |conn| store::insert_session(conn, &hash, user_id, expires))
+        .await?;
+
+    let desktop = body.client.as_deref() == Some("desktop");
+    let mut headers = HeaderMap::new();
+    if !desktop {
+        let cookie = auth::session_cookie(&token, state.config.secure_cookie);
+        headers.insert(
+            SET_COOKIE,
+            HeaderValue::from_str(&cookie).map_err(|e| ApiError::internal(e.to_string()))?,
+        );
+    }
+    Ok((
+        headers,
+        Json(LoginReply {
+            user: record.user,
+            token: desktop.then_some(token),
+        }),
+    ))
+}
+
+async fn logout(State(state): State<AppState>, auth: AuthUser) -> ApiResult<impl IntoResponse> {
+    let hash = auth.token_hash;
+    state
+        .db(move |conn| store::delete_session(conn, &hash))
+        .await?;
+    let mut headers = HeaderMap::new();
+    headers.insert(
+        SET_COOKIE,
+        HeaderValue::from_str(&auth::clear_cookie(state.config.secure_cookie))
+            .map_err(|e| ApiError::internal(e.to_string()))?,
+    );
+    Ok((headers, StatusCode::NO_CONTENT))
+}
+
+async fn me(auth: AuthUser) -> Json<User> {
+    Json(auth.user)
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct PasswordChange {
+    current: String,
+    new: String,
+}
+
+/// Ends every other session of the user; the one making the change stays signed in.
+async fn change_password(
+    State(state): State<AppState>,
+    auth: AuthUser,
+    Json(body): Json<PasswordChange>,
+) -> ApiResult<StatusCode> {
+    check_password_strength(&body.new).map_err(|m| ApiError::new(StatusCode::BAD_REQUEST, m))?;
+    let user_id = auth.user.id;
+    let stored = state
+        .db(move |conn| store::user_by_id(conn, user_id))
+        .await?
+        .map(|r| r.password_hash);
+    if !state.hashing.verify_blocking(body.current, stored).await {
+        return Err(ApiError::new(
+            StatusCode::BAD_REQUEST,
+            "Mật khẩu hiện tại không đúng.",
+        ));
+    }
+    let hash = state.hashing.hash_blocking(body.new).await?;
+    let keep = auth.token_hash;
+    let expires = auth::now_secs() + SESSION_TTL_SECS;
+    state
+        .db(move |conn| {
+            store::set_password_hash(conn, user_id, &hash)?;
+            store::insert_session(conn, &keep, user_id, expires)
+        })
+        .await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+// --- expenses ---------------------------------------------------------------
+
+async fn month(
+    State(state): State<AppState>,
+    auth: AuthUser,
+    Path((year, month)): Path<(i32, u32)>,
+) -> ApiResult<Json<MonthData>> {
+    let u = auth.user.id;
+    Ok(Json(
+        state
+            .db(move |conn| store::month_data(conn, u, year, month))
+            .await?,
+    ))
+}
+
+async fn day_total(
+    State(state): State<AppState>,
+    auth: AuthUser,
+    Path(date): Path<String>,
+) -> ApiResult<Json<serde_json::Value>> {
+    let u = auth.user.id;
+    let total = state
+        .db(move |conn| store::day_total(conn, u, &date))
+        .await?;
+    Ok(Json(json!({ "total": total })))
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct NewExpense {
+    amount: i64,
+    category_id: i64,
+    spent_on: String,
+    #[serde(default)]
+    note: Option<String>,
+}
+
+async fn add_expense(
+    State(state): State<AppState>,
+    auth: AuthUser,
+    Json(body): Json<NewExpense>,
+) -> ApiResult<(StatusCode, Json<Id>)> {
+    let u = auth.user.id;
+    let id = state
+        .db(move |conn| {
+            store::insert_expense(
+                conn,
+                u,
+                body.amount,
+                body.category_id,
+                &body.spent_on,
+                body.note.as_deref().unwrap_or(""),
+            )
+        })
+        .await?;
+    Ok((StatusCode::CREATED, Json(Id { id })))
+}
+
+async fn delete_expense(
+    State(state): State<AppState>,
+    auth: AuthUser,
+    Path(id): Path<i64>,
+) -> ApiResult<StatusCode> {
+    let u = auth.user.id;
+    state
+        .db(move |conn| store::remove_expense(conn, u, id))
+        .await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+// --- categories -------------------------------------------------------------
+
+async fn list_categories(
+    State(state): State<AppState>,
+    auth: AuthUser,
+) -> ApiResult<Json<Vec<Category>>> {
+    let u = auth.user.id;
+    Ok(Json(
+        state.db(move |conn| store::all_categories(conn, u)).await?,
+    ))
+}
+
+#[derive(Deserialize)]
+struct CategoryBody {
+    name: String,
+    #[serde(default)]
+    icon: Option<String>,
+}
+
+async fn add_category(
+    State(state): State<AppState>,
+    auth: AuthUser,
+    Json(body): Json<CategoryBody>,
+) -> ApiResult<(StatusCode, Json<Id>)> {
+    let u = auth.user.id;
+    let id = state
+        .db(move |conn| {
+            store::insert_category(conn, u, &body.name, body.icon.as_deref().unwrap_or(""))
+        })
+        .await?;
+    Ok((StatusCode::CREATED, Json(Id { id })))
+}
+
+async fn update_category(
+    State(state): State<AppState>,
+    auth: AuthUser,
+    Path(id): Path<i64>,
+    Json(body): Json<CategoryBody>,
+) -> ApiResult<StatusCode> {
+    let u = auth.user.id;
+    state
+        .db(move |conn| {
+            store::rename_category(conn, u, id, &body.name, body.icon.as_deref().unwrap_or(""))
+        })
+        .await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+async fn delete_category(
+    State(state): State<AppState>,
+    auth: AuthUser,
+    Path(id): Path<i64>,
+) -> ApiResult<StatusCode> {
+    let u = auth.user.id;
+    state
+        .db(move |conn| store::remove_category(conn, u, id))
+        .await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+// --- settings ---------------------------------------------------------------
+
+async fn get_settings(
+    State(state): State<AppState>,
+    auth: AuthUser,
+) -> ApiResult<Json<BTreeMap<String, String>>> {
+    let u = auth.user.id;
+    Ok(Json(
+        state.db(move |conn| store::all_settings(conn, u)).await?,
+    ))
+}
+
+#[derive(Deserialize)]
+struct SettingBody {
+    value: String,
+}
+
+async fn set_setting(
+    State(state): State<AppState>,
+    auth: AuthUser,
+    Path(key): Path<String>,
+    Json(body): Json<SettingBody>,
+) -> ApiResult<StatusCode> {
+    let u = auth.user.id;
+    state
+        .db(move |conn| store::put_setting(conn, u, &key, &body.value))
+        .await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+// --- admin ------------------------------------------------------------------
+
+async fn list_users(
+    State(state): State<AppState>,
+    _admin: AdminUser,
+) -> ApiResult<Json<Vec<User>>> {
+    Ok(Json(state.db(store::list_users).await?))
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct NewUser {
+    username: String,
+    password: String,
+    #[serde(default)]
+    is_admin: bool,
+}
+
+async fn create_user(
+    State(state): State<AppState>,
+    _admin: AdminUser,
+    Json(body): Json<NewUser>,
+) -> ApiResult<(StatusCode, Json<Id>)> {
+    let username = normalize_username(&body.username)
+        .map_err(|m| ApiError::new(StatusCode::BAD_REQUEST, m))?;
+    check_password_strength(&body.password)
+        .map_err(|m| ApiError::new(StatusCode::BAD_REQUEST, m))?;
+    let hash = state.hashing.hash_blocking(body.password).await?;
+    let is_admin = body.is_admin;
+    let id = state
+        .db(move |conn| store::create_user(conn, &username, &hash, is_admin))
+        .await?;
+    Ok((StatusCode::CREATED, Json(Id { id })))
+}
+
+#[derive(Deserialize)]
+struct NewPassword {
+    password: String,
+}
+
+/// Sets a user's password and ends all of that user's sessions.
+async fn reset_password(
+    State(state): State<AppState>,
+    _admin: AdminUser,
+    Path(id): Path<i64>,
+    Json(body): Json<NewPassword>,
+) -> ApiResult<StatusCode> {
+    check_password_strength(&body.password)
+        .map_err(|m| ApiError::new(StatusCode::BAD_REQUEST, m))?;
+    let hash = state.hashing.hash_blocking(body.password).await?;
+    state
+        .db(move |conn| store::set_password_hash(conn, id, &hash))
+        .await?;
+    Ok(StatusCode::NO_CONTENT)
+}

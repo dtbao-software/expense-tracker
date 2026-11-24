@@ -4,7 +4,7 @@
 # version; every member inherits it.
 [workspace]
 resolver = "2"
-members = ["crates/expense-core", "src-tauri"]
+members = ["crates/expense-core", "crates/expense-server", "src-tauri"]
 
 [workspace.package]
 version = "0.1.0"

@@ -1,0 +1,349 @@
+//! Passwords, sessions and the request extractors that enforce them.
+//!
+//! - Passwords: argon2id, PHC string stored in `users.password_hash`.
+//! - Sessions: a 32-byte random secret handed to the client; the database keeps
+//!   only its SHA-256, so a leaked database file holds no usable token.
+//! - The web app carries the secret in an `HttpOnly; SameSite=Strict` cookie (never
+//!   readable by page script); the desktop app sends `Authorization: Bearer`.
+//! - Five wrong passwords for one username lock that username for a minute.
+
+use crate::error::{ApiError, ApiResult};
+use crate::state::AppState;
+use argon2::password_hash::{PasswordHash, PasswordHasher, PasswordVerifier, SaltString};
+use argon2::{Algorithm, Argon2, Params, Version};
+use axum::extract::FromRequestParts;
+use axum::http::header::{AUTHORIZATION, COOKIE};
+use axum::http::request::Parts;
+use axum::http::StatusCode;
+use expense_core::store;
+use expense_core::User;
+use rand::RngCore;
+use sha2::{Digest, Sha256};
+use std::collections::HashMap;
+use std::sync::{Mutex, OnceLock};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+
+pub const COOKIE_NAME: &str = "qlct_session";
+/// Sliding: every authenticated request pushes the expiry this far ahead.
+pub const SESSION_TTL_SECS: i64 = 30 * 24 * 3600;
+pub const MAX_FAILURES: u32 = 5;
+pub const LOCKOUT: Duration = Duration::from_secs(60);
+
+pub fn now_secs() -> i64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_secs() as i64)
+        .unwrap_or(0)
+}
+
+// --- passwords --------------------------------------------------------------
+
+/// Argon2id cost. Production uses the crate's recommended defaults; tests use a
+/// tiny cost so the suite stays fast (the scheme is the same).
+#[derive(Debug, Clone, Copy)]
+pub struct PasswordHashing {
+    m_cost: u32,
+    t_cost: u32,
+    p_cost: u32,
+}
+
+impl Default for PasswordHashing {
+    fn default() -> Self {
+        Self {
+            m_cost: Params::DEFAULT_M_COST,
+            t_cost: Params::DEFAULT_T_COST,
+            p_cost: Params::DEFAULT_P_COST,
+        }
+    }
+}
+
+impl PasswordHashing {
+    pub fn fast_for_tests() -> Self {
+        Self {
+            m_cost: 8,
+            t_cost: 1,
+            p_cost: 1,
+        }
+    }
+
+    fn argon(&self) -> Argon2<'static> {
+        let params = Params::new(self.m_cost, self.t_cost, self.p_cost, None)
+            .expect("argon2 parameters are constants within range");
+        Argon2::new(Algorithm::Argon2id, Version::V0x13, params)
+    }
+
+    pub fn hash(&self, password: &str) -> Result<String, String> {
+        let salt = SaltString::generate(&mut rand::rngs::OsRng);
+        self.argon()
+            .hash_password(password.as_bytes(), &salt)
+            .map(|h| h.to_string())
+            .map_err(|e| format!("Không băm được mật khẩu: {e}"))
+    }
+
+    /// The PHC string carries its own parameters, so any stored hash verifies.
+    pub fn verify(&self, password: &str, stored: &str) -> bool {
+        match PasswordHash::new(stored) {
+            Ok(parsed) => Argon2::default()
+                .verify_password(password.as_bytes(), &parsed)
+                .is_ok(),
+            Err(_) => false,
+        }
+    }
+
+    /// Hash on the blocking pool; argon2 is deliberately slow.
+    pub async fn hash_blocking(self, password: String) -> ApiResult<String> {
+        tokio::task::spawn_blocking(move || self.hash(&password))
+            .await
+            .map_err(|e| ApiError::internal(format!("Lỗi máy chủ: {e}")))?
+            .map_err(ApiError::internal)
+    }
+
+    /// Verify on the blocking pool. With no stored hash (unknown username) it still
+    /// runs one verification against a fixed hash, so the response time does not
+    /// reveal whether the account exists.
+    pub async fn verify_blocking(self, password: String, stored: Option<String>) -> bool {
+        tokio::task::spawn_blocking(move || match stored {
+            Some(hash) => self.verify(&password, &hash),
+            None => {
+                let _ = self.verify(&password, dummy_hash(&self));
+                false
+            }
+        })
+        .await
+        .unwrap_or(false)
+    }
+}
+
+fn dummy_hash(hashing: &PasswordHashing) -> &'static str {
+    static DUMMY: OnceLock<String> = OnceLock::new();
+    DUMMY.get_or_init(|| hashing.hash("not-a-real-password").unwrap_or_default())
+}
+
+// --- tokens -----------------------------------------------------------------
+
+/// A fresh session secret, hex-encoded (64 characters).
+pub fn new_token() -> String {
+    let mut bytes = [0u8; 32];
+    rand::rngs::OsRng.fill_bytes(&mut bytes);
+    hex::encode(bytes)
+}
+
+/// What the database stores for a token.
+pub fn token_hash(token: &str) -> String {
+    hex::encode(Sha256::digest(token.as_bytes()))
+}
+
+pub fn session_cookie(token: &str, secure: bool) -> String {
+    format!(
+        "{COOKIE_NAME}={token}; Path=/; HttpOnly; SameSite=Strict; Max-Age={SESSION_TTL_SECS}{}",
+        if secure { "; Secure" } else { "" }
+    )
+}
+
+pub fn clear_cookie(secure: bool) -> String {
+    format!(
+        "{COOKIE_NAME}=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0{}",
+        if secure { "; Secure" } else { "" }
+    )
+}
+
+/// The session secret of a request: the bearer header first, else the cookie.
+fn request_token(parts: &Parts) -> Option<String> {
+    if let Some(value) = parts
+        .headers
+        .get(AUTHORIZATION)
+        .and_then(|v| v.to_str().ok())
+    {
+        if let Some(token) = value.strip_prefix("Bearer ") {
+            let token = token.trim();
+            if !token.is_empty() {
+                return Some(token.to_string());
+            }
+        }
+    }
+    parts
+        .headers
+        .get_all(COOKIE)
+        .iter()
+        .filter_map(|v| v.to_str().ok())
+        .flat_map(|v| v.split(';'))
+        .filter_map(|pair| pair.trim().split_once('='))
+        .find(|(name, _)| *name == COOKIE_NAME)
+        .map(|(_, value)| value.to_string())
+        .filter(|v| !v.is_empty())
+}
+
+// --- extractors -------------------------------------------------------------
+
+/// A request with a live session. Rejects with 401 otherwise.
+#[derive(Debug, Clone)]
+pub struct AuthUser {
+    pub user: User,
+    /// The hash of the session this request used (logout / keep-alive need it).
+    pub token_hash: String,
+}
+
+impl FromRequestParts<AppState> for AuthUser {
+    type Rejection = ApiError;
+
+    async fn from_request_parts(parts: &mut Parts, state: &AppState) -> Result<Self, ApiError> {
+        let token = request_token(parts).ok_or_else(ApiError::unauthorized)?;
+        let hash = token_hash(&token);
+        let lookup = hash.clone();
+        let now = now_secs();
+        let user = state
+            .db(move |conn| store::session_user(conn, &lookup, now, now + SESSION_TTL_SECS))
+            .await?
+            .ok_or_else(ApiError::unauthorized)?;
+        Ok(Self {
+            user,
+            token_hash: hash,
+        })
+    }
+}
+
+/// A request from an administrator. 401 without a session, 403 for other users.
+#[derive(Debug, Clone)]
+pub struct AdminUser(pub AuthUser);
+
+impl FromRequestParts<AppState> for AdminUser {
+    type Rejection = ApiError;
+
+    async fn from_request_parts(parts: &mut Parts, state: &AppState) -> Result<Self, ApiError> {
+        let auth = AuthUser::from_request_parts(parts, state).await?;
+        if !auth.user.is_admin {
+            return Err(ApiError::forbidden());
+        }
+        Ok(Self(auth))
+    }
+}
+
+// --- login throttle ---------------------------------------------------------
+
+#[derive(Debug, Default)]
+struct Attempts {
+    failures: u32,
+    locked_until: Option<Instant>,
+}
+
+/// Per-username failure counter. In memory: a restart forgets it, which only
+/// gives an attacker one more minute's worth of guesses per restart.
+#[derive(Debug, Default)]
+pub struct LoginLimiter {
+    attempts: Mutex<HashMap<String, Attempts>>,
+}
+
+/// Entries kept before stale ones are swept, so random usernames cannot grow the
+/// map without bound.
+const LIMITER_SWEEP_AT: usize = 10_000;
+
+impl LoginLimiter {
+    fn key(username: &str) -> String {
+        username.trim().to_lowercase()
+    }
+
+    /// `Err` with a ready-to-show message while the username is locked.
+    pub fn check(&self, username: &str) -> ApiResult<()> {
+        let map = self
+            .attempts
+            .lock()
+            .map_err(|_| ApiError::internal("Lỗi máy chủ."))?;
+        if let Some(until) = map.get(&Self::key(username)).and_then(|a| a.locked_until) {
+            let now = Instant::now();
+            if until > now {
+                let secs = (until - now).as_secs().max(1);
+                return Err(ApiError::new(
+                    StatusCode::TOO_MANY_REQUESTS,
+                    format!("Đăng nhập sai quá nhiều lần. Hãy thử lại sau {secs} giây."),
+                ));
+            }
+        }
+        Ok(())
+    }
+
+    pub fn fail(&self, username: &str) {
+        let Ok(mut map) = self.attempts.lock() else {
+            return;
+        };
+        if map.len() >= LIMITER_SWEEP_AT {
+            let now = Instant::now();
+            map.retain(|_, a| a.locked_until.is_some_and(|u| u > now));
+        }
+        let entry = map.entry(Self::key(username)).or_default();
+        if entry.locked_until.is_some_and(|u| u <= Instant::now()) {
+            *entry = Attempts::default();
+        }
+        entry.failures += 1;
+        if entry.failures >= MAX_FAILURES {
+            entry.failures = 0;
+            entry.locked_until = Some(Instant::now() + LOCKOUT);
+        }
+    }
+
+    pub fn succeed(&self, username: &str) {
+        if let Ok(mut map) = self.attempts.lock() {
+            map.remove(&Self::key(username));
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn hashes_verify_and_differ_per_salt() {
+        let h = PasswordHashing::fast_for_tests();
+        let a = h.hash("mat-khau-1").unwrap();
+        let b = h.hash("mat-khau-1").unwrap();
+        assert_ne!(a, b, "each hash gets its own salt");
+        assert!(a.starts_with("$argon2id$"));
+        assert!(h.verify("mat-khau-1", &a));
+        assert!(!h.verify("mat-khau-2", &a));
+        assert!(!h.verify("mat-khau-1", "not a phc string"));
+    }
+
+    #[test]
+    fn tokens_are_random_and_stored_only_as_digests() {
+        let t1 = new_token();
+        let t2 = new_token();
+        assert_eq!(t1.len(), 64);
+        assert_ne!(t1, t2);
+        assert_ne!(token_hash(&t1), t1);
+        assert_eq!(token_hash(&t1), token_hash(&t1));
+    }
+
+    #[test]
+    fn locks_after_five_failures_and_a_success_resets() {
+        let l = LoginLimiter::default();
+        for _ in 0..MAX_FAILURES - 1 {
+            l.fail("Bao");
+        }
+        assert!(l.check("bao").is_ok(), "four failures do not lock");
+        l.succeed("BAO");
+        for _ in 0..MAX_FAILURES - 1 {
+            l.fail("bao");
+        }
+        assert!(l.check("bao").is_ok(), "the success reset the count");
+        l.fail("bao");
+        let err = l.check(" Bao ").unwrap_err();
+        assert_eq!(err.status, StatusCode::TOO_MANY_REQUESTS);
+        assert!(l.check("someone-else").is_ok());
+    }
+
+    #[test]
+    fn cookie_flags() {
+        let c = session_cookie("abc", true);
+        for part in [
+            "qlct_session=abc",
+            "HttpOnly",
+            "SameSite=Strict",
+            "Path=/",
+            "Secure",
+        ] {
+            assert!(c.contains(part), "{part} missing in {c}");
+        }
+        assert!(!session_cookie("abc", false).contains("Secure"));
+        assert!(clear_cookie(false).contains("Max-Age=0"));
+    }
+}
