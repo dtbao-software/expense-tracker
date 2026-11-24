@@ -39,6 +39,12 @@ here.
   revealed by hovering, so a phone could not see it; it now always shows on a touch
   screen. Buttons, category chips and the view switcher grow to a 44px target there,
   and the browser's grey tap flash is gone. The desktop layout is unchanged.
+- **Settings behave like native forms.** Editing a category: the name field takes
+  the focus, Enter saves, Esc cancels, and the focus returns to *Sửa*. *Thêm* stays
+  disabled until a name is typed instead of complaining afterwards. Esc cancels a
+  password reset in *Người dùng*. The reminder switch and time go back to their
+  saved value when saving fails, instead of showing a state that was not saved. A
+  success message now hides itself after 4 seconds; errors stay.
 
 ## [0.2.0] - 2026-11-24
 

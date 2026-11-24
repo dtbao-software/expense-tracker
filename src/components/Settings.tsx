@@ -14,6 +14,9 @@ import Downloads from "./Downloads";
 import Footer from "./Footer";
 import { Section, SwitchRow } from "./Section";
 
+/** How long a completion message stays in the banner. */
+const NOTICE_MS = 4000;
+
 /** "Windows" on Windows; the desktop app also ships for Linux. */
 const SYSTEM_NAME = /Windows/i.test(navigator.userAgent) ? "Windows" : "máy tính";
 
@@ -38,6 +41,24 @@ export default function Settings({ categories, onCategoriesChanged, user, onLogg
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const bannerRef = useRef<HTMLDivElement>(null);
+  /** Each row's "Sửa" button, so closing its editor hands the focus back to it. */
+  const editButtons = useRef(new Map<number, HTMLButtonElement>());
+  /** The row whose editor just closed; its "Sửa" button takes the focus. */
+  const refocus = useRef<number | null>(null);
+
+  // A completion message confirms and then gets out of the way; an error stays
+  // until the next action, since it may need reading twice.
+  useEffect(() => {
+    if (!notice) return;
+    const timer = window.setTimeout(() => setNotice(""), NOTICE_MS);
+    return () => window.clearTimeout(timer);
+  }, [notice]);
+
+  useEffect(() => {
+    if (editing !== null || refocus.current === null) return;
+    editButtons.current.get(refocus.current)?.focus();
+    refocus.current = null;
+  }, [editing]);
 
   // The banner sits above the cards; an action near the bottom of a long column
   // (creating an account) would otherwise report into a spot scrolled out of view.
@@ -70,10 +91,19 @@ export default function Settings({ categories, onCategoriesChanged, user, onLogg
     setError("");
   }
 
+  // Both reminder controls move at once, then go back if the server refuses, so
+  // they never show a state that was not saved.
   async function saveTime(value: string) {
+    const before = reminderTime;
     setReminderTime(value);
     try {
       await api.setSetting("reminder_time", value);
+    } catch (e) {
+      setReminderTime(before);
+      report(e);
+      return;
+    }
+    try {
       // Let the new time fire today even if the old one already did. The marker is
       // this machine's, kept by the desktop app beside its server connection.
       await api.resetReminderToday();
@@ -89,6 +119,7 @@ export default function Settings({ categories, onCategoriesChanged, user, onLogg
       await api.setSetting("reminder_enabled", on ? "1" : "0");
       announce(on ? "Đã bật nhắc nhở." : "Đã tắt nhắc nhở.");
     } catch (e) {
+      setReminderOn(!on);
       report(e);
     }
   }
@@ -105,10 +136,8 @@ export default function Settings({ categories, onCategoriesChanged, user, onLogg
 
   async function addCategory(e: React.FormEvent) {
     e.preventDefault();
-    if (!newName.trim()) {
-      setError("Tên loại chi tiêu không được để trống.");
-      return;
-    }
+    // "Thêm" is disabled while the name is blank; this only guards a stray Enter.
+    if (!newName.trim()) return;
     try {
       await api.addCategory(newName, newIcon);
       setNewName("");
@@ -120,10 +149,15 @@ export default function Settings({ categories, onCategoriesChanged, user, onLogg
     }
   }
 
+  function closeEdit(id: number) {
+    refocus.current = id;
+    setEditing(null);
+  }
+
   async function saveEdit(id: number) {
     try {
       await api.updateCategory(id, editName, editIcon);
-      setEditing(null);
+      closeEdit(id);
       await onCategoriesChanged();
       announce("Đã cập nhật loại chi tiêu.");
     } catch (e) {
@@ -168,7 +202,19 @@ export default function Settings({ categories, onCategoriesChanged, user, onLogg
                 className="group flex items-center gap-2.5 rounded-xl px-2 py-1.5 transition-colors duration-200 hover:bg-fill"
               >
                 {editing === c.id ? (
-                  <>
+                  // A real form: Enter saves, Esc cancels, like any native editor.
+                  <form
+                    className="flex min-w-0 flex-1 items-center gap-2.5"
+                    onSubmit={(e) => {
+                      e.preventDefault();
+                      void saveEdit(c.id);
+                    }}
+                    onKeyDown={(e) => {
+                      if (e.key !== "Escape") return;
+                      e.preventDefault();
+                      closeEdit(c.id);
+                    }}
+                  >
                     <Input
                       value={editIcon}
                       onChange={(e) => setEditIcon(e.target.value)}
@@ -181,14 +227,15 @@ export default function Settings({ categories, onCategoriesChanged, user, onLogg
                       onChange={(e) => setEditName(e.target.value)}
                       aria-label="Tên loại chi tiêu"
                       className="h-8 flex-1"
+                      autoFocus
                     />
-                    <Button size="xs" onClick={() => saveEdit(c.id)}>
+                    <Button type="submit" size="xs" disabled={!editName.trim()}>
                       Lưu
                     </Button>
-                    <Button variant="secondary" size="xs" onClick={() => setEditing(null)}>
+                    <Button variant="secondary" size="xs" onClick={() => closeEdit(c.id)}>
                       Hủy
                     </Button>
-                  </>
+                  </form>
                 ) : (
                   <>
                     <span
@@ -200,6 +247,10 @@ export default function Settings({ categories, onCategoriesChanged, user, onLogg
                     </span>
                     <span className="min-w-0 flex-1 truncate text-sm font-medium">{c.name}</span>
                     <Button
+                      ref={(el) => {
+                        if (el) editButtons.current.set(c.id, el);
+                        else editButtons.current.delete(c.id);
+                      }}
                       variant="secondary"
                       size="xs"
                       onClick={() => {
@@ -235,7 +286,9 @@ export default function Settings({ categories, onCategoriesChanged, user, onLogg
               aria-label="Tên loại mới"
               className="flex-1"
             />
-            <Button type="submit">Thêm</Button>
+            <Button type="submit" disabled={!newName.trim()}>
+              Thêm
+            </Button>
           </form>
         </Section>
 

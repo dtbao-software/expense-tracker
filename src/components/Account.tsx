@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { LogOut } from "lucide-react";
 import * as api from "@/lib/api";
 import type { User } from "@/lib/api";
@@ -150,6 +150,21 @@ export function UsersSection({ self, announce, report }: { self: User } & Feedba
   const [admin, setAdmin] = useState(false);
   const [resetting, setResetting] = useState<number | null>(null);
   const [resetPassword, setResetPassword] = useState("");
+  /** Each account's "Đặt lại mật khẩu" button, to hand the focus back on cancel. */
+  const resetButtons = useRef(new Map<number, HTMLButtonElement>());
+  const refocus = useRef<number | null>(null);
+
+  useEffect(() => {
+    if (resetting !== null || refocus.current === null) return;
+    resetButtons.current.get(refocus.current)?.focus();
+    refocus.current = null;
+  }, [resetting]);
+
+  function cancelReset(id: number) {
+    refocus.current = id;
+    setResetting(null);
+    setResetPassword("");
+  }
 
   const reload = () => api.listUsers().then(setUsers).catch(report);
 
@@ -203,6 +218,11 @@ export function UsersSection({ self, announce, report }: { self: User } & Feedba
                   e.preventDefault();
                   void saveReset(u);
                 }}
+                onKeyDown={(e) => {
+                  if (e.key !== "Escape") return;
+                  e.preventDefault();
+                  cancelReset(u.id);
+                }}
               >
                 <Input
                   type="password"
@@ -221,16 +241,17 @@ export function UsersSection({ self, announce, report }: { self: User } & Feedba
                   type="button"
                   variant="secondary"
                   size="xs"
-                  onClick={() => {
-                    setResetting(null);
-                    setResetPassword("");
-                  }}
+                  onClick={() => cancelReset(u.id)}
                 >
                   Hủy
                 </Button>
               </form>
             ) : (
               <Button
+                ref={(el) => {
+                  if (el) resetButtons.current.set(u.id, el);
+                  else resetButtons.current.delete(u.id);
+                }}
                 variant="secondary"
                 size="xs"
                 onClick={() => {
