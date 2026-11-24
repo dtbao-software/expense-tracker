@@ -175,6 +175,28 @@ export const createUser = async (username: string, password: string, isAdmin: bo
 export const resetUserPassword = (id: number, password: string) =>
   request<void>("POST", apiPath("admin", "users", id, "password"), { password });
 
+/** One change-log row (server: `AuditEntry`). */
+export type AuditEntry = {
+  id: number;
+  /** Server local time, `YYYY-MM-DD HH:MM:SS`. */
+  at: string;
+  actorName: string;
+  ownerName: string | null;
+  action: string;
+  summary: string;
+  via: "api" | "cli";
+};
+
+/** Rows per page of the change log (server: `audit::PAGE_SIZE`). */
+export const AUDIT_PAGE_SIZE = 100;
+
+/** Admins only: the newest page of the change log, or the page older than `before`. */
+export const listAudit = (before?: number) =>
+  request<AuditEntry[]>(
+    "GET",
+    before === undefined ? apiPath("admin", "audit") : apiPath("admin", "audit", "before", before),
+  );
+
 export const listDownloads = () => http<DownloadEntry[]>("GET", apiPath("downloads"));
 
 export const downloadUrl = (name: string) => `/downloads/${encodeURIComponent(name)}`;

@@ -103,3 +103,17 @@ const CATEGORY_HUES = [214, 152, 25, 340, 265, 190, 45, 0];
 export function categoryHue(id: number): number {
   return CATEGORY_HUES[Math.abs(id - 1) % CATEGORY_HUES.length];
 }
+
+/** A change-log time, `"2026-11-24 20:31:05"` -> `"24/11/2026 20:31"`. */
+export function auditTime(at: string): string {
+  const m = /^(\d{4})-(\d{2})-(\d{2}) (\d{2}):(\d{2})/.exec(at);
+  return m ? `${m[3]}/${m[2]}/${m[1]} ${m[4]}:${m[5]}` : at;
+}
+
+/**
+ * Who made a logged change: the actor alone when they changed their own data,
+ * `actor → owner` when it was someone else's (an administrator, the CLI).
+ */
+export function auditWho(e: { actorName: string; ownerName: string | null; via: string }): string {
+  return e.ownerName && e.ownerName !== e.actorName ? `${e.actorName} → ${e.ownerName}` : e.actorName;
+}

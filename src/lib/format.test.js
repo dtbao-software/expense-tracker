@@ -2,7 +2,7 @@
 // types from the imported .ts module.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { dayLabel } from "./format.ts";
+import { auditTime, auditWho, dayLabel } from "./format.ts";
 
 test("the selected day reads as today", () => {
   assert.equal(dayLabel("2026-11-24", "2026-11-24"), "Hôm nay");
@@ -20,4 +20,19 @@ test("yesterday crosses month and year boundaries", () => {
 test("any other day is written out as dd/mm/yyyy", () => {
   assert.equal(dayLabel("2026-11-22", "2026-11-24"), "22/11/2026");
   assert.equal(dayLabel("2026-11-25", "2026-11-24"), "25/11/2026");
+});
+
+test("a log time reads day/month/year hour:minute", () => {
+  assert.equal(auditTime("2026-11-24 20:31:05"), "24/11/2026 20:31");
+  assert.equal(auditTime("garbage"), "garbage");
+});
+
+test("a log row names who acted, and whose data when it was someone else's", () => {
+  assert.equal(auditWho({ actorName: "an", ownerName: "an", via: "api" }), "an");
+  assert.equal(auditWho({ actorName: "admin", ownerName: "binh", via: "api" }), "admin → binh");
+  assert.equal(auditWho({ actorName: "admin", ownerName: null, via: "api" }), "admin");
+  assert.equal(
+    auditWho({ actorName: "CLI (máy chủ)", ownerName: "boss", via: "cli" }),
+    "CLI (máy chủ) → boss",
+  );
 });

@@ -19,7 +19,8 @@ here.
   passwords), including the `create-user`, `reset-password` and `import-db`
   commands. Each row says when, who acted, whose data it was and what changed. The
   log can only grow: nobody, administrators included, can edit or delete it through
-  the app or its commands. Administrators read it at `GET /api/admin/audit`.
+  the app or its commands. Administrators read it in *Cài đặt → Nhật ký thay đổi*
+  (newest first, 100 at a time with *Xem thêm*), or at `GET /api/admin/audit`.
   The database moves to schema version 2 on first start; a server refuses a
   database written by a newer version.
 - **Suggestions for amounts you keep logging.** An amount saved at least 3 times in
