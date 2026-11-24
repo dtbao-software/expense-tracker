@@ -2,83 +2,83 @@
 title: Settings Key/Value Store
 category: data
 order: 3
-purpose: The keys the settings table actually holds, their formats and defaults.
+purpose: The per-account keys the server's settings table holds, their formats and read-time defaults, and the reminder marker that moved to the device.
 status: active
 updated: 2026-11-24
-source: src-tauri/src/reminder.rs:18-22, src-tauri/src/reminder.rs:42-50, src-tauri/src/reminder.rs:109-113, src-tauri/src/db.rs:352-385, src/components/Settings.tsx:72-114, src/lib/quick-entry.ts:8, src/components/ExpenseForm.tsx
+source: crates/expense-core/src/store.rs:18-20, crates/expense-core/src/store.rs:527-570, crates/expense-core/src/legacy.rs:13-15, src-tauri/src/reminder.rs:22-51, src-tauri/src/client.rs:20-30, src-tauri/src/client.rs:347-351, src/components/Settings.tsx:49-93, src/lib/quick-entry.ts:8, src/components/ExpenseForm.tsx:55-70, src/components/ExpenseForm.tsx:205-215
 confidence: confirmed
 verified_at: 2026-11-24
-keywords: reminder_time, reminder_enabled, reminder_last_fired, last_category_id, LAST_CATEGORY_KEY, ensure_defaults, KEY_TIME, KEY_ENABLED, KEY_LAST_FIRED, set_setting
+keywords: reminder_time, reminder_enabled, reminder_last_fired, last_category_id, LAST_CATEGORY_KEY, reminder_settings, KEY_TIME, KEY_ENABLED, DEFAULT_TIME, put_setting, SETTING_KEY_MAX, SETTING_VALUE_MAX, PUT /api/settings/{key}, DEVICE_SETTINGS
 ---
 
 # Settings Key/Value Store
 
-> Three string keys drive the reminder and one remembers the last-used category; the store itself is untyped and ungated, so the key strings are the contract.
+> Each account has an untyped string key/value map on the server; three keys are in use, defaults are applied at read time, and the reminder's "already fired today" marker now lives on each machine instead.
 
-## The keys
+## The account keys (server, `settings` table)
 
-| Key | Format | Default | Written by |
+| Key | Format | Read-time default | Written by |
 |---|---|---|---|
-| `reminder_time` | `"HH:MM"` | `"20:00"` (`DEFAULT_TIME`) | `ensure_defaults` at startup; the Settings screen via `setSetting` |
-| `reminder_enabled` | `"1"` / `"0"` as written; see the two readings below | `"1"` | same |
-| `reminder_last_fired` | `"YYYY-MM-DD"` | *absent* | the scheduler when it fires; cleared to `""` by the Settings screen |
-| `last_category_id` | a category id as a decimal string, e.g. `"4"` | *absent* | the entry form via `setSetting`, after each successful save |
+| `reminder_time` | `"HH:MM"` | `"20:00"` (`DEFAULT_TIME`) | Settings screen (desktop only) |
+| `reminder_enabled` | `"1"` / `"0"` | on (anything but `"0"`) | Settings screen (desktop only) |
+| `last_category_id` | decimal category id, e.g. `"4"` | absent → first category | entry form after each successful save |
 
-The first three are `KEY_TIME`, `KEY_ENABLED`, `KEY_LAST_FIRED` in
-`src-tauri/src/reminder.rs`.
+Written through `PUT /api/settings/{key}` with body `{ "value": "…" }`, read in bulk
+through `GET /api/settings` (a JSON object). See [rest-api](../interface/rest-api.md).
+
+## Limits on write
+
+`put_setting` is an upsert (`ON CONFLICT(user_id, key) DO UPDATE`) and validates
+only size: the key must be 1..=64 bytes (`SETTING_KEY_MAX`) → else *"Tên cài đặt
+không hợp lệ."*; the value at most 1024 bytes (`SETTING_VALUE_MAX`) → else *"Giá
+trị cài đặt quá dài."* There is no key allow-list and no format check, so a
+malformed `reminder_time` is stored and only handled defensively when read
+(`parse_hhmm` → `None` → never fires).
+
+## Defaults are read-time, not seeded
+
+v0.1.0 seeded `reminder_time` and `reminder_enabled` at startup
+(`ensure_defaults`, removed). A new account now has **no settings rows**, and both
+readers apply the same defaults:
+
+- `reminder::reminder_settings(&Value)` (desktop scheduler): enabled unless the
+  value is exactly `"0"`, time `"20:00"` when absent;
+- `Settings.tsx`: the switch is on unless `reminder_enabled === "0"`, the time
+  field starts at `"20:00"` and takes the stored value if present.
+
+The v0.1.0 discrepancy (scheduler fired only on exactly `"1"`, the switch showed
+on for anything but `"0"`) is **gone**: both now read "anything but `"0"` is on".
+
+## `reminder_last_fired` moved to the device
+
+It is no longer an account setting. The marker lives in the desktop app's
+`client.json` as `reminderLastFired` (see [client-config](client-config.md)), so
+each PC reminds once a day on its own. Consequences:
+
+- The importer skips it: `legacy.rs` `DEVICE_SETTINGS = ["reminder_last_fired"]`
+  stays behind when a v0.1.0 file is imported (see
+  [legacy-import](../behavior/legacy-import.md)).
+- Changing the reminder time clears it through the desktop command
+  `reset_reminder_today` instead of writing `""` to the server.
 
 ## `last_category_id`
 
-Written only by the frontend — Rust never reads or seeds it. The constant is
-`LAST_CATEGORY_KEY` in `src/lib/quick-entry.ts`; the entry form writes the saved
-expense's category id after every successful save and ignores a failed write. The
-key is absent until the first save. On load the form reads it through
-`getSettings()` and ignores it unless it parses as a positive integer **and** names
-a category that still exists — a deleted category falls back to the first one in
-the list (`defaultCategoryId`). See
-[expense-entry-form](../behavior/expense-entry-form.md). Deleting a category does
-not clear the key; the stale id is simply never matched.
+Frontend-only: the constant is `LAST_CATEGORY_KEY` in `src/lib/quick-entry.ts`.
+The entry form writes the saved expense's category id after every successful save
+and swallows a failed write; on mount it reads `getSettings()` and uses the id only
+if it parses as a positive integer and still names one of the account's categories.
+Being on the server, the remembered category now follows the account across
+devices. See [expense-entry-form](../behavior/expense-entry-form.md).
 
-## How the defaults are seeded
+## Couplings
 
-`reminder::ensure_defaults` runs once in `lib.rs` `run()`, immediately after
-`db::open` and **before** the Tauri builder, the tray or the scheduler exist. It
-inserts a key only when `db::setting` returns `None`, so it never overwrites a value
-the user has chosen. `reminder_last_fired` gets no seed — it is absent until the
-first fire, and the scheduler reads a missing value as an empty string, which can
-never equal a real date and therefore reads as "never fired".
-
-## `reminder_enabled` is read two different ways
-
-The Settings screen only ever writes `"1"` or `"0"`, but the two readers disagree
-on anything else:
-
-- the scheduler fires only when the value is exactly `"1"` (`as_deref() != Some("1")`
-  returns early) — anything else is off;
-- the Settings screen shows the switch **on** for anything that is not `"0"`.
-
-For a value such as `""` or `"true"` (never written by the app itself) the switch
-reads on while the reminder never fires.
-
-## The ungated write path
-
-There is **no** reminder-specific setter command. The frontend changes the reminder
-(and records `last_category_id`) by calling the generic `set_setting` with the
-literal key strings. Two consequences a rebuild must keep in mind:
-
-- The key strings are duplicated between `reminder.rs` (as consts) and
-  `Settings.tsx` (as string literals). Nothing checks they agree.
-- Nothing validates on write. A malformed `reminder_time` is accepted into the
-  table and only handled defensively at read time, where `parse_hhmm` returning
-  `None` means the reminder silently never fires. See
-  [reminder-scheduler](../behavior/reminder-scheduler.md).
-
-When the user changes the reminder time, the Settings screen also clears
-`reminder_last_fired` so the new time can still fire the same day — otherwise
-today's already-written stamp would suppress it.
+- The key strings are duplicated between `reminder.rs` (`KEY_TIME`,
+  `KEY_ENABLED`), `Settings.tsx` (literals) and `build-run-dev.py --remind-now`
+  (raw SQL). Nothing checks they agree.
+- Settings are per account: two people on one server have separate reminder times.
 
 ## See also
 
-- [reminder-scheduler](../behavior/reminder-scheduler.md) — how these keys are read
-- [settings-screen](../behavior/settings-screen.md) — how they are written
-- [ipc-contract](../interface/ipc-contract.md)
+- [reminder-scheduler](../behavior/reminder-scheduler.md)
+- [settings-screen](../behavior/settings-screen.md)
+- [sqlite-schema](sqlite-schema.md)

@@ -2,103 +2,83 @@
 title: Release Process
 category: rule
 order: 9
-purpose: Where the version lives, how to cut a release, and what the tag push triggers.
+purpose: Where the version lives, how to cut a release, and what the tag push builds and publishes for the three products.
 status: active
 updated: 2026-11-24
-source: src-tauri/Cargo.toml, src-tauri/tauri.conf.json, docs/scripts/bump-version.py:23-143, docs/scripts/release-notes.py, .github/workflows/release.yml, CHANGELOG.md
+source: Cargo.toml, src-tauri/Cargo.toml, crates/expense-core/Cargo.toml, crates/expense-server/Cargo.toml, src-tauri/tauri.conf.json, docs/scripts/bump-version.py, docs/scripts/release-notes.py, .github/workflows/release.yml, CHANGELOG.md
 confidence: confirmed
 verified_at: 2026-11-24
-keywords: bump-version.py, release-notes.py, release.yml, CHANGELOG.md, Cargo.toml, Cargo.lock, git tag, gh release create, pnpm tauri build, --allow-same
+keywords: bump-version.py, release-notes.py, release.yml, CHANGELOG.md, workspace.package, Cargo.lock, MEMBERS, git tag, gh release create, pnpm tauri build, expense-server archive, --allow-same, v0.2.0
 ---
 
 # Release Process
 
-> `src-tauri/Cargo.toml` owns the version; everything else either derives it or is checked against it. Pushing a tag `v*` is the only thing that publishes.
+> `[workspace.package] version` in the root `Cargo.toml` owns the version of all three products; pushing a tag `v*` is the only thing that publishes, and it builds the Windows app, the Linux app and the Linux and Windows server archives in one run.
 
 ## The single source of truth
 
 | Place | Holds the version? |
 |---|---|
-| `src-tauri/Cargo.toml` `[package]` | **yes — the only one** |
-| `src-tauri/Cargo.lock` | a copy of the package's own version; the bump script patches it in place |
-| `tauri.conf.json` | **no key at all** — Tauri falls back to the Cargo package version |
-| `package.json` | **no key** — the npm package is private |
+| root `Cargo.toml` `[workspace.package]` | **yes — the only one** (0.2.0) |
+| member manifests (`src-tauri`, `expense-core`, `expense-server`) | `version.workspace = true` |
+| root `Cargo.lock` | each member's own copy; the bump script patches them |
+| `tauri.conf.json`, `package.json` | no key (Tauri falls back to the Cargo version; npm package is private) |
 | README badge, `CHANGELOG.md` | display only, written by the bump script |
-| the git tag | checked against `Cargo.toml` by the release workflow, never a source |
+| the git tag | checked against `Cargo.toml` by the workflow, never a source |
 
-Tauri uses that one value for the installer filename
-(`Quản lý chi tiêu_<version>_x64-setup.exe`) and the exe version resource.
+The server reports it at `GET /api/health` and in its start line
+(`CARGO_PKG_VERSION`); Tauri uses it for installer names and the exe resource.
 
 ## Cutting a release
 
 ```bash
-python docs/scripts/bump-version.py 0.2.0     # add --allow-same to release the current version
-git commit -am "chore(release): v0.2.0"
-git tag v0.2.0 && git push origin v0.2.0
+python docs/scripts/bump-version.py 0.3.0     # --allow-same to release the current version
+git commit -am "chore(release): v0.3.0"
+git tag v0.3.0 && git push origin v0.3.0
 ```
 
-`bump-version.py` rewrites the version line inside `[package]` of `Cargo.toml`
-**with a regex scoped to that section** (a dependency's `version = …` must not
-match), patches the `quan-ly-chi-tieu` entry in `Cargo.lock` in place (no cargo
-call, so it works offline; if the entry is not found it prints a warning instead of
-failing), rewrites the README badge, and turns `## [Unreleased]` into
-`## [X.Y.Z] - <today>` with a fresh empty `Unreleased` above it. A dry run on a
-scratch copy (2026-11-24) updated all four files.
+`bump-version.py` finds the `[workspace.package]` table by its **header line** (a
+comment merely naming it cannot match), rewrites the first `version = "…"` inside
+it, patches the `[[package]]` entries of `quan-ly-chi-tieu`, `expense-core` and
+`expense-server` in `Cargo.lock` in place (no cargo call, works offline; warns if
+none is found), rewrites the README badge, and turns `## [Unreleased]` into
+`## [X.Y.Z] - <today>` under a fresh `Unreleased`. It never commits or tags.
 
-It refuses in two places, and they behave differently:
+It refuses before writing on a non-semver argument, a lower version, or the same
+version without `--allow-same`. 🟢 It refuses a duplicate or missing changelog
+section only at the last step, after `Cargo.toml`, `Cargo.lock` and the badge were
+already rewritten — check `git diff` after such a refusal.
 
-- **Before writing anything:** a non-semver argument, a version lower than the
-  current one, or the current version itself without `--allow-same`.
-- **Halfway through:** the writes run in the order `Cargo.toml` → `Cargo.lock` →
-  README badge → `CHANGELOG.md`, and the changelog step is where it refuses a
-  version that already has a `## [X.Y.Z]` section, or a changelog with no
-  `## [Unreleased]` heading. By then the first three files have **already been
-  rewritten**. After such a refusal, check `git diff` and revert them (or fix the
-  changelog and re-run with `--allow-same`).
+## What the tag triggers (`.github/workflows/release.yml`)
 
-It deliberately does **not** commit and does **not** tag: an edited file can be
-reviewed with `git diff`, a pushed tag cannot be taken back.
+| Job | Runner | Does |
+|---|---|---|
+| `verify` | ubuntu-22.04 | tag minus `v` must equal the `[workspace.package]` version (sed); `release-notes.py <v>` extracts the changelog section (fails when missing/empty) as an artifact |
+| `desktop-windows` | windows-latest | `pnpm build`, `pnpm test`, `cargo test --workspace`, `pnpm tauri build` → `target/release/bundle/nsis/*-setup.exe` |
+| `desktop-linux` | ubuntu-22.04 | WebKitGTK & co. via apt, same tests, `pnpm tauri build` → `.deb` + `.AppImage` |
+| `server` (matrix linux-x86_64, windows-x86_64) | needs both desktop jobs | `pnpm build` (embedded), `cargo build --release -p expense-server`, download both installer artifacts into `downloads/`, add `deploy/*` and `README-server.md`, archive `.tar.gz` (Linux, `chmod +x`) or `.zip` |
+| `publish` | ubuntu-22.04 | download everything; `gh release create <tag>` with every `.exe`, `.deb`, `.AppImage` and server archive (NUL-separated list, since the Windows name has spaces) and the extracted notes |
 
-## What the tag triggers
+`permissions: contents: write`. `gh` ships on the runner; no third-party release
+action. The frontend is built before `cargo test` in every job because the server
+tests serve the embedded web app.
 
-`.github/workflows/release.yml`, on `windows-latest`, `permissions: contents: write`:
-
-1. **Guard** — the tag with `v` stripped must equal the `[package]` version read
-   from `src-tauri/Cargo.toml` (by `sed`), otherwise the job fails before anything
-   is built.
-2. pnpm 10 + node 22 (`cache: pnpm`), the stable Rust toolchain, `rust-cache` on
-   `src-tauri`.
-3. `pnpm install --frozen-lockfile`, then `pnpm test` and `cargo test` — nothing
-   ships untested.
-4. `pnpm tauri build` → the NSIS setup under
-   `src-tauri/target/release/bundle/nsis/`. This is also the step that checks the
-   Tauri npm/crate minors agree — see [dependency-pinning](dependency-pinning.md).
-5. `release-notes.py <version>` extracts that version's changelog section, failing
-   if the section is missing or empty.
-6. `gh release create` publishes the release with the setup attached and those
-   notes. `gh` ships on the runner, so no third-party action is involved.
-
-`ci.yml` is scoped to `branches: ["**"]`, so a tag push does not also run the check
-workflow.
-
-History: this is the workflow that published `v0.1.0` (2026-08-15). During the
-Electron period it was replaced, and the Electron version never produced a release
-(its one run failed at the publish step); it was restored from `eee2131` on
-2026-11-24 with `pnpm test` added. It has not run since the restore.
+🔴 **Not yet run.** The 0.2.0 workflow has never executed: it needs the `v0.2.0` tag
+(the version and the `## [0.2.0] - 2026-11-24` changelog section are already in place,
+`c3a2f14`). The Linux bundles have only been built by CI on the branch.
 
 ## What is still missing
 
-⚠️ The installer is **unsigned**. Windows SmartScreen warns on first run. There is
-no signing configuration in `tauri.conf.json`.
+⚠️ No code signing: the Windows installer is unsigned (SmartScreen warns) and the
+Linux packages unsigned. No checksums are published.
 
 ## Changelog
 
-`CHANGELOG.md` follows Keep a Changelog. Write entries under `## [Unreleased]` as
-work lands; the bump script is what closes that section. An empty or missing
-section for the version being released fails the release, by design.
+`CHANGELOG.md` follows Keep a Changelog; write under `## [Unreleased]` as work
+lands. An empty or missing section for the released version fails `verify`.
 
 ## See also
 
 - [ci-pipeline](ci-pipeline.md)
+- [server-deployment](../architecture/server-deployment.md)
 - [dev-and-release-commands](dev-and-release-commands.md)
-- [git-commit-policy](git-commit-policy.md)

@@ -5,7 +5,7 @@ order: 7
 purpose: How an expense is entered and validated in the UI, and how the selected day is listed.
 status: active
 updated: 2026-11-24
-source: src/components/ExpenseForm.tsx, src/components/DayDetail.tsx, src/App.tsx, src/lib/quick-entry.ts, src/lib/format.ts, src/lib/api.ts:86-90, src-tauri/src/reminder.rs:198-206, src/index.css
+source: src/components/ExpenseForm.tsx, src/components/DayDetail.tsx, src/App.tsx, src/lib/quick-entry.ts, src/lib/format.ts, src/lib/api.ts:185-186, src/lib/api.ts:205-210, src-tauri/src/reminder.rs:208-216, src/index.css
 confidence: confirmed
 verified_at: 2026-11-24
 keywords: ExpenseForm, DayDetail, dayLabel, amountSize, justAddedId, enter-row, scroll-fade, QUICK_AMOUNTS, groupDigits, scaleAmount, MAX_AMOUNT, defaultCategoryId, categoryAtShortcut, LAST_CATEGORY_KEY, last_category_id, SAVED_MS, hideWindow, requestSubmit, aria-keyshortcuts, focusTick, radiogroup, onDelete
@@ -91,7 +91,8 @@ the calendar view:
   exactly like its X button. `hideWindow` invokes the `hide_window` command — see
   [tray-and-window-lifecycle](tray-and-window-lifecycle.md). The frontend never
   closes the window itself (a lesson from the Electron period, recorded in
-  [platform-conversion](../rule/platform-conversion.md)).
+  [platform-conversion](../rule/platform-conversion.md)). In a browser tab there is
+  no tray: `hideWindow` resolves without doing anything, so Esc stops at clearing.
 
 **Default category.** On mount the form reads `api.getSettings()` once and takes
 `last_category_id` (`LAST_CATEGORY_KEY`) as the remembered category when it parses
@@ -123,7 +124,8 @@ already a plain string, so `errorText` passes it through; the earlier `String(er
 path (which showed an `Error: ` prefix under Electron) is gone.
 
 **The saved line.** It shares one fixed-height (20px) slot under the submit button
-with the shortcut hint (`Enter` lưu · `Esc` đóng · `Ctrl+Alt+N` mở từ mọi nơi). The
+with the shortcut hint — desktop: `Enter` lưu · `Esc` đóng · `Ctrl+Alt+N` mở từ mọi
+nơi; web: `Enter` lưu · `Esc` xóa (no global shortcut, no window to hide). The
 two paragraphs are stacked, so the button never moves: the hint lifts 8px out as
 the confirmation rises 8px in, and back when it clears (opacity + translate on the
 spring, 440ms).

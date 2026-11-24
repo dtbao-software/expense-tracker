@@ -5,7 +5,7 @@ order: 10
 purpose: Why the app went Tauri to Electron and back, what the Electron period added that was carried back, and what it taught.
 status: active
 updated: 2026-11-24
-source: conversation, src-tauri/src/lib.rs, src-tauri/src/db.rs:128-146, src-tauri/src/db.rs:336-348, src-tauri/src/reminder.rs:198-206, src/lib/api.ts, src/lib/quick-entry.ts, CHANGELOG.md
+source: conversation, src-tauri/src/lib.rs, crates/expense-core/src/model.rs, crates/expense-core/src/store.rs, src-tauri/src/reminder.rs:208-216, src/lib/api.ts, src/lib/quick-entry.ts, CHANGELOG.md
 confidence: inferred
 verified_at: 2026-11-24
 keywords: Tauri, Electron, conversion, round trip, build/tauri-platform, window.close, installer size, node:sqlite, eee2131, 3eebf9e
@@ -49,7 +49,7 @@ the Electron build used.
 
 | Improvement | Tauri form | Where |
 |---|---|---|
-| Impossible dates (`2026-02-31`) refused | `chrono::NaiveDate::from_ymd_opt` in `valid_date` + test | [date-and-money-formats](../data/date-and-money-formats.md) |
+| Impossible dates (`2026-02-31`) refused | `chrono::NaiveDate::from_ymd_opt` in `valid_date` + test (now `expense-core` `model.rs`) | [date-and-money-formats](../data/date-and-money-formats.md) |
 | Duplicate category by SQLite extended code, not message text | `SqliteFailure` with `extended_code == SQLITE_CONSTRAINT_UNIQUE` + test | [expense-and-category-rules](../behavior/expense-and-category-rules.md) |
 | Fast keyboard entry (k/tr, Alt+digit, remembered category, saved line) | frontend unchanged | [expense-entry-form](../behavior/expense-entry-form.md) |
 | Esc hides the window | `hide_window` command | [ipc-contract](../interface/ipc-contract.md) |
@@ -76,7 +76,17 @@ there is no `base: "./"` / `file://` trap.
 - **The startup error dialog came back separately.** Electron showed a dialog when
   the database could not be opened; the restored Tauri `run()` panicked instead,
   invisibly in a windowless release build. Found during the move and fixed in
-  `da9c484` with a `MessageBoxW` (see [app-startup](../behavior/app-startup.md)).
+  `da9c484` with a `MessageBoxW`. That `fatal()` path (and `windows-sys`) was
+  removed again in 0.2.0, when the desktop app stopped owning a database (see
+  [app-startup](../behavior/app-startup.md)).
+
+## After the round trip — 0.2.0
+
+The Tauri app then became a client of a new server (`crates/expense-server`, same
+repo, one Cargo workspace) and gained a Linux build; the validation rules carried
+back from Electron (`valid_date` via chrono, duplicates by extended code 2067) now
+live in `crates/expense-core`. See
+[tech-stack-and-layout](../architecture/tech-stack-and-layout.md).
 
 ## Not done
 

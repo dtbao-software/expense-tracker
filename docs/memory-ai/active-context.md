@@ -9,64 +9,74 @@ updated: 2026-11-24
 
 ## Current focus
 
-UI redesign along `/apple-design` (plus `/ui-ux-pro-max`, per
-[rule/ui-design-skills.md](rule/ui-design-skills.md)), with the screens rebuilt on a
-shadcn/ui kit at the owner's request. Work is in the working tree on `developing`,
-**not committed**. `build/tauri-platform` is already merged into `developing`
-(`ecff40d`).
+The **server split (0.2.0)** on `feat/server-split`: the data moved from the desktop
+app's local SQLite to a standalone server with accounts; the same React app runs in
+the browser and in the desktop app (now also for Linux). Version bumped to 0.2.0
+(`c3a2f14`), changelog section written, **not tagged and not released**. A security
+hardening pass followed (`442a659`..`e63a586`). The UI redesign that was
+uncommitted at the last checkpoint is committed (`7701dbc`..`364162c`).
 
-## Recent changes (uncommitted)
+## Recent changes (`ecff40d`..`e63a586`)
 
-- **Kit:** `src/components/ui/` — Button, Input, Label, Card, Switch, Tabs
-  (segmented control), Kbd, Alert, Badge; `src/lib/utils.ts` (`cn`);
-  `components.json`; `@/` alias in `tsconfig.json` + `vite.config.ts`; new deps
-  `radix-ui`, `class-variance-authority`, `clsx`, `tailwind-merge`, `lucide-react`.
-  See [rule/ui-kit.md](rule/ui-kit.md) (includes the shadcn CLI's wrong `cn` import).
-- **Tokens:** Apple grouped palette, new `--surface-raised` / `--fill` /
-  `--fill-strong` / elevations, `--font-display`, size-specific tracking, spring
-  easing, `press` / `enter-month` / `enter-row` / `scroll-fade`, reduced-motion as
-  "no travel", `prefers-contrast`. See [rule/theme-tokens.md](rule/theme-tokens.md).
-- **Screens:** one header row (month + `‹ Hôm nay ›`, segmented view switch; the
-  in-app title removed); summary moved into the calendar card; amount field as the
-  hero; selected category chip filled with `--primary` (hue colours failed
-  contrast); date field reads "Hôm nay" / "Hôm qua" (`dayLabel`, tested);
-  just-saved row animates in; copyright footer moved to Settings; the day list keeps
-  11rem and the right column scrolls on short windows.
-- Behaviour, layout and verification details: [behavior/frontend-app-shell.md](behavior/frontend-app-shell.md),
-  [behavior/expense-entry-form.md](behavior/expense-entry-form.md),
-  [behavior/calendar-month-view.md](behavior/calendar-month-view.md),
+- Root Cargo workspace; version in `[workspace.package]` —
+  [rule/release-process.md](rule/release-process.md).
+- `crates/expense-core` (model, multi-user store, legacy import) —
+  [interface/core-store-api.md](interface/core-store-api.md),
+  [data/sqlite-schema.md](data/sqlite-schema.md),
+  [behavior/legacy-import.md](behavior/legacy-import.md).
+- `crates/expense-server` (REST, auth, embedded web, downloads, CLI) —
+  [interface/rest-api.md](interface/rest-api.md),
+  [behavior/auth-and-sessions.md](behavior/auth-and-sessions.md),
+  [behavior/server-http-surface.md](behavior/server-http-surface.md),
+  [interface/server-cli.md](interface/server-cli.md),
+  [architecture/server-deployment.md](architecture/server-deployment.md).
+- Hardening: attempts counted before the password check (also for password
+  change), argon2 concurrency cap, cookie renewal, JSON errors for framework
+  rejections, generic 5xx text, poisoned-mutex recovery, `MAX_AMOUNT` on the server,
+  atomic import check, proxy path allow-list, no redirects, 401 clears only the
+  sending token, `client.json` 0600.
+- Desktop: `db.rs` deleted; `client.rs` proxy + `client.json` —
+  [behavior/desktop-server-connection.md](behavior/desktop-server-connection.md),
+  [data/client-config.md](data/client-config.md); reminder reads the server.
+- Frontend: one REST path table with two transports, Login/Account/Users/Downloads,
+  phone layout, reload on focus —
+  [interface/ipc-contract.md](interface/ipc-contract.md),
+  [behavior/sign-in-and-accounts-ui.md](behavior/sign-in-and-accounts-ui.md).
+- Linux bundles, Linux CI job, three-product release workflow —
+  [rule/ci-pipeline.md](rule/ci-pipeline.md).
+
+## Open, recorded as state (not done)
+
+- `release.yml` has not run — needs the `v0.2.0` tag.
+- Linux CI is green on `a59939a`; the hardening commits (`e63a586`) were pushed for
+  their own CI run.
+- The Cloudflare quick-tunnel check was not run; the deployment guide is unexecuted.
+- `tauri-plugin-opener` crate, `@tauri-apps/plugin-opener` and `opener:default`
+  are unused by the frontend but left in place.
+- The web app and the desktop app were walked against a real local server; see
   [progress.md](progress.md).
 
 ## Next steps
 
-1. Walk the redesign in `tauri dev` (WebView2): `Ctrl+Alt+N` → `50k` → Enter → Esc,
-   the native date/time overlays, Alt badges, dark mode, the 960×640 minimum.
-2. Commit in logical groups (kit + deps, tokens, screens, docs); push only with the
-   owner's authorization.
-3. Before the next release: install the new setup over a real v0.1.0 install on a
-   test profile and confirm `data.db` is kept; then prove `release.yml` on the tag.
-4. Fix `compactVnd` and pin it in `src/lib/format.test.js`.
-5. Make `bump-version.py` validate the changelog before writing anything; bring
-   `main` up to date with `developing`.
-6. Decide on a frontend linter and on a schema-migration approach before adding a
-   column.
+1. Run the quick tunnel (owner's consent: it exposes the server publicly) and the
+   web app on a real phone.
+2. Import a copy of the real v0.1.0 `data.db` into a test account.
+3. Merge `feat/server-split` into `developing`; tag `v0.2.0` (owner's call) and
+   check the release assets.
+4. Decide on the opener plugin.
 
 ## Active decisions
 
-- **Tauri v2 is the platform**; Electron is history. See
-  [rule/platform-conversion.md](rule/platform-conversion.md).
-- **The Windows identity stays the released v0.1.0's** (`Quản lý chi tiêu`,
-  `quan-ly-chi-tieu.exe`, `com.dtbao.quanlychitieu`) so an upgrade keeps `data.db`.
+- **The server owns the data; clients hold only a session.** The desktop webview
+  never talks to the network; Rust proxies `/api` with a bearer token.
+- **Web sessions live in an `HttpOnly` cookie, never in page script.**
+- **One version for all three products** in `[workspace.package]`.
+- **Accounts only by an admin**; no sign-up, no self-service reset.
+- **Behind a Cloudflare Tunnel**, the server binds `127.0.0.1` and stays plain HTTP.
+- **The desktop identity stays v0.1.0's** (`com.dtbao.quanlychitieu`), now also
+  naming the `client.json` folder.
 - **Input time is the product metric** — [rule/fast-entry-goal.md](rule/fast-entry-goal.md).
-  The redesign kept the standard path at one chord plus five keys.
-- **UI design goes through two skills** — [rule/ui-design-skills.md](rule/ui-design-skills.md).
-- **Screens build on the shadcn/ui kit, rewritten onto the app's tokens** —
-  [rule/ui-kit.md](rule/ui-kit.md).
-- **Token values carry a contrast contract** (≥ 4.5:1 text, ≥ 3:1 rings, both
-  schemes) — [rule/theme-tokens.md](rule/theme-tokens.md).
-- **The frontend never closes the window**; it asks Rust to hide it (`hide_window`).
-- **The version lives only in `src-tauri/Cargo.toml`.**
-- **Tauri npm packages move with the crates, never alone** —
-  [rule/dependency-pinning.md](rule/dependency-pinning.md).
-- **SQL functions take `&Connection`; commands only lock and forward**, which is
-  what keeps `cargo test` free of Tauri state.
+- **UI work goes through the two design skills and the kit** —
+  [rule/ui-design-skills.md](rule/ui-design-skills.md), [rule/ui-kit.md](rule/ui-kit.md).
+- **Tauri npm packages move with the crates** — [rule/dependency-pinning.md](rule/dependency-pinning.md).
+- **Store functions take `&Connection` + user id; handlers only forward.**

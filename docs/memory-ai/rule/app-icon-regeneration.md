@@ -5,7 +5,7 @@ order: 8
 purpose: How to change the app icon, which generated files to keep, and how to confirm the exe picked it up.
 status: active
 updated: 2026-11-24
-source: app-icon.svg, src-tauri/tauri.conf.json, src-tauri/icons/icon.ico, src-tauri/src/reminder.rs:182-184
+source: app-icon.svg, src-tauri/tauri.conf.json, src-tauri/icons/icon.ico, src-tauri/src/reminder.rs:192-194
 confidence: inferred
 verified_at: 2026-11-24
 keywords: app-icon.svg, pnpm tauri icon, src-tauri/icons, icon.ico, default_window_icon, tray icon, cargo clean

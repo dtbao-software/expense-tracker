@@ -5,10 +5,10 @@ order: 4
 purpose: The date-string invariant and how amounts are stored and displayed, including the known compactVnd defect.
 status: active
 updated: 2026-11-24
-source: src-tauri/src/db.rs:128-146, src-tauri/src/db.rs:543-569, src-tauri/src/reminder.rs:90-93, src/lib/format.ts, src/components/Calendar.tsx:71
+source: crates/expense-core/src/model.rs, crates/expense-core/src/store.rs, src-tauri/src/reminder.rs:101-107, src/lib/quick-entry.ts, src/lib/format.ts, src/components/Calendar.tsx:71
 confidence: confirmed
 verified_at: 2026-11-24
-keywords: valid_date, NaiveDate, from_ymd_opt, dateKey, todayKey, dayLabel, formatVnd, compactVnd, groupDigits, parseDigits, WEEKDAYS
+keywords: valid_date, MAX_AMOUNT, NaiveDate, from_ymd_opt, dateKey, todayKey, dayLabel, formatVnd, compactVnd, groupDigits, parseDigits, WEEKDAYS
 ---
 
 # Date and Money Formats
@@ -18,22 +18,25 @@ keywords: valid_date, NaiveDate, from_ymd_opt, dateKey, todayKey, dayLabel, form
 ## Dates
 
 Every date crossing a boundary is a `YYYY-MM-DD` string — the SQL column, the
-`dayTotals` key, the `spentOn` field, and `reminder_last_fired` all use it.
+`dayTotals` key, the `spentOn` field, the `/api/days/{date}/total` path segment, and
+the desktop's `reminderLastFired` all use it.
 
-**Backend side.** `valid_date(s)` in `db.rs` is two steps: a shape check (exactly
+**Backend side.** `valid_date(s)` in `expense-core` `model.rs` (shared by the store's
+`insert_expense` and `day_total`) is two steps: a shape check (exactly
 10 bytes, `-` at positions 4 and 7, ASCII digits elsewhere), then
 `chrono::NaiveDate::from_ymd_opt(year, month, day)` must return a date. The second
 step rejects a day that does not exist — `2026-02-29`, `2026-02-31`, `2026-04-31`,
 month `00`, day `00` — while accepting `2028-02-29` (a leap year). Covered by the
-`rejects_dates_that_do_not_exist` test, and observed through the real UI bridge on
+`dates_must_exist` (model) and `rejects_dates_that_do_not_exist` (store) tests, and observed through the real UI bridge on
 2026-11-24 (`2026-02-31` refused with "Ngày … không hợp lệ (định dạng YYYY-MM-DD).").
 
 History: the v0.1.0 Rust check only tested month 1..=12 and day 1..=31, so it
 accepted `2026-02-31`; the Electron rewrite fixed that and the fix was carried back
 with chrono. `valid_date` is applied on insert only. Reads never re-validate.
 
-**Two "today" helpers, deliberately separate.** The scheduler computes today from
-`chrono::Local::now().naive_local()` formatted `%Y-%m-%d`; the UI uses `dateKey` /
+**Two "today" helpers, deliberately separate.** The desktop scheduler computes today
+from `chrono::Local::now().naive_local()` formatted `%Y-%m-%d` (the desktop
+machine's clock, not the server's); the UI uses `dateKey` /
 `todayKey` in `src/lib/format.ts`, which build the string from **local** date fields
 and avoid `toISOString()` on purpose — it converts to UTC first, which would put a
 late-evening expense on the wrong day in Vietnam (UTC+7). Both sides are local time,
@@ -53,6 +56,9 @@ consistently with Monday = 0.
 
 Amounts are **integer VND**. There is no decimal component anywhere — not in the
 column (`amount_vnd INTEGER`), not in the types (`i64` / number), not in the UI.
+The range is 1 ..= 999 999 999 999: `MAX_AMOUNT` in `src/lib/quick-entry.ts` caps a
+scaled entry in the form, and since `69bd878` the same `MAX_AMOUNT` in
+`expense-core` `model.rs` is enforced by `insert_expense` on the server.
 
 | Helper | Output | Used by |
 |---|---|---|

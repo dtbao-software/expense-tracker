@@ -2,124 +2,130 @@
 title: Build and Dev Environment
 category: architecture
 order: 2
-purpose: How the frontend is built and served, and which knobs the dev loop depends on.
+purpose: How the frontend is built and served, how the Cargo workspace builds, and which knobs the dev loop depends on.
 status: active
 updated: 2026-11-24
-source: package.json, vite.config.ts, tsconfig.json, tsconfig.node.json, src/vite-env.d.ts, index.html, .gitignore, src-tauri/.gitignore, src-tauri/tauri.conf.json, src-tauri/build.rs, src-tauri/src/db.rs:61-72
+source: package.json, vite.config.ts, tsconfig.json, tsconfig.node.json, src/vite-env.d.ts, index.html, .gitignore, src-tauri/.gitignore, src-tauri/tauri.conf.json, src-tauri/build.rs, Cargo.toml, crates/expense-server/src/web.rs:13-20, docs/scripts/build-run-dev.py:46-53
 confidence: confirmed
 verified_at: 2026-11-24
-keywords: port 1430, strictPort, devUrl, TAURI_DEV_HOST, beforeDevCommand, frontendDist, noEmit, type stripping, target/debug/data.db
+keywords: port 1430, strictPort, devUrl, TAURI_DEV_HOST, beforeDevCommand, frontendDist, proxy /api, 127.0.0.1:8787, rust-embed, allow_missing, target/, target/dev-server, noEmit, type stripping
 ---
 
 # Build and Dev Environment
 
-> Vite serves the UI on a fixed port 1430 that Tauri hard-codes, `tsc` runs as a pure type-check gate, and the Rust side is compiled separately by cargo.
+> Vite serves the UI on a fixed port 1430 that Tauri hard-codes and proxies `/api` and `/downloads` to a local server on 8787; `tsc` is a pure type-check gate; the Rust side is one Cargo workspace building into the root `target/`, and the server embeds whatever `dist/` holds at compile time.
 
 ## Environment requirements
 
-Rust stable + Visual Studio 2022 Build Tools (MSVC) + WebView2 (present on
-Windows 11); Node.js 22.18+ and pnpm 10+. Node 22.18 is the floor because
-`pnpm test` imports a `.ts` module and relies on Node's default type stripping.
-None of this is pinned by a file — there is no `rust-toolchain.toml`, no `.nvmrc`
-and no `engines` field. On the owner's machine Rust lives in `~/.cargo/bin`, which
-is not on the default PATH of every shell.
+Rust stable + Visual Studio 2022 Build Tools (MSVC) + WebView2 on Windows; Node.js
+22.18+ and pnpm 10+. Node 22.18 is the floor because `pnpm test` imports `.ts`
+modules through Node's default type stripping. Nothing pins these — no
+`rust-toolchain.toml`, no `.nvmrc`, no `engines`. On the owner's machine Rust lives
+in `~/.cargo/bin`, which is not on every shell's PATH. A Linux build needs the
+WebKitGTK packages listed in [ci-pipeline](../rule/ci-pipeline.md); no development
+machine builds Linux locally.
 
 ## npm scripts
 
 | Script | Runs | Note |
 |---|---|---|
-| `dev` | `vite` | frontend only; `tauri dev` starts it through `beforeDevCommand` |
-| `build` | `tsc && vite build` | `tsc` is a type-check gate (`noEmit`), Vite does the transpile |
+| `dev` | `vite` | frontend only; `tauri dev` starts it via `beforeDevCommand`; in a browser it needs a server on 8787 (proxy below) |
+| `build` | `tsc && vite build` | `tsc` is a type-check gate (`noEmit`), Vite writes `dist/` |
 | `preview` | `vite preview` | serves the built bundle standalone |
-| `test` | `node --test "src/lib/*.test.js"` | the pure frontend helpers; Rust tests run with `cargo test` |
+| `test` | `node --test "src/lib/*.test.js"` | the pure frontend helpers; Rust tests run with `cargo test --workspace` |
 | `tauri` | the `@tauri-apps/cli` binary | `pnpm tauri dev` / `build` / `icon` |
 
-**The test glob is quoted on purpose.** `node --test src/lib/` treats the
-directory as a module and fails with `MODULE_NOT_FOUND` (checked 2026-11-24); the
-quoted glob lets Node expand it, which also works when pnpm hands the script to
-`cmd.exe`.
+The test glob is quoted on purpose: `node --test src/lib/` treats the directory as
+a module and fails with `MODULE_NOT_FOUND`.
 
 ## The port contract
 
-`vite.config.ts` sets `port: 1430` with `strictPort: true`, and
-`src-tauri/tauri.conf.json` sets `devUrl` to `http://localhost:1430`. The two must
-stay in sync by hand. 1430 was chosen over Tauri's usual 1420 because 1420 was
-already taken on the dev machine. `strictPort` means Vite **fails** rather than
-silently moving to another port — which keeps Tauri from pointing at a dead URL,
-and is why `docs/scripts/build-run-dev.py` probes the port before starting.
+`vite.config.ts` sets `port: 1430` with `strictPort: true`, and `tauri.conf.json`
+sets `devUrl` to `http://localhost:1430`; the two must stay in sync by hand (1420
+was taken on the dev machine). `strictPort` makes Vite fail rather than drift, which
+is why `build-run-dev.py` probes the port first. `TAURI_DEV_HOST` binds that host and
+enables an explicit `ws` HMR channel on 1431.
 
-`TAURI_DEV_HOST` (env var) switches the dev server to bind that host and enables an
-explicit `ws` HMR channel on port 1431; unset, the server binds loopback with
-default HMR.
+Other Vite settings that matter:
 
-Three other Vite settings matter:
+- **`server.proxy`**: `/api` and `/downloads` → `http://127.0.0.1:8787`, the
+  default `expense-server serve` address. The browser dev page is then
+  same-origin with the API exactly as in production, so the `HttpOnly` session
+  cookie works. The desktop webview does not use it — its calls go through Rust.
+- `resolve.alias` maps `@/` to `/src/` (mirrors `paths` in `tsconfig.json`).
+- `clearScreen: false` so Rust errors stay visible.
+- the watcher ignores `**/src-tauri/**`, `**/crates/**` and `**/target/**` — Rust
+  is cargo's job, and the root `target/` (including the dev server's data) must
+  not trigger page reloads.
 
-- `resolve.alias` maps `@/` to `/src/` (a root-relative replacement, so the config
-  needs no Node import). It mirrors `paths: { "@/*": ["./src/*"] }` in
-  `tsconfig.json`; the shadcn/ui kit and the screens import through it. Change both
-  together.
+## The Cargo workspace
 
-- `clearScreen: false` — so Vite does not wipe Rust compiler errors from the same
-  terminal.
-- the watcher ignores `**/src-tauri/**` — Rust changes are `tauri dev`'s job (it
-  rebuilds and restarts the app on a `src-tauri` edit), and watching them from Vite
-  would only trigger pointless page reloads.
+The root `Cargo.toml` lists the three members and holds `[workspace.package]`
+(`version`, `authors`, `edition`), which every member inherits with
+`version.workspace = true`. Consequences:
+
+- **One `target/` at the repo root** (ignored by the root `.gitignore` `/target`).
+  Tauri bundles land under `target/release/bundle/…`, not
+  `src-tauri/target/…`; the dev exe is `target/debug/quan-ly-chi-tieu(.exe)`.
+  `src-tauri/.gitignore` still ignores `/target/` and `/gen/schemas`.
+- **One `Cargo.lock` at the root** (moved from `src-tauri/Cargo.lock`).
+- `cargo test --workspace`, `cargo clippy --workspace --all-targets` and
+  `cargo fmt --all` cover all three crates.
 
 ## Tauri build hooks
 
 `beforeDevCommand: pnpm dev`, `beforeBuildCommand: pnpm build`,
-`frontendDist: ../dist` (i.e. `<repo-root>/dist`). `src-tauri/build.rs` only calls
-`tauri_build::build()` — no custom codegen.
+`frontendDist: ../dist`. `src-tauri/build.rs` only calls `tauri_build::build()`.
 
-## Where the dev database lives
+## The server embeds `dist/`
 
-`db_path()` is `<folder of the running exe>/data.db` with no dev/prod switch. Under
-`tauri dev` the exe is `src-tauri/target/debug/quan-ly-chi-tieu.exe`, so a dev run
-uses `src-tauri/target/debug/data.db` — inside the ignored build output, never the
-installed copy's data. `cargo clean` therefore also wipes the dev database.
+`crates/expense-server/src/web.rs` embeds `../../dist/` with `rust-embed` and
+`#[allow_missing = true]`: a checkout with no frontend build still compiles (the
+API works) and the page answers 503 with *"Giao diện web chưa được build. Chạy
+`pnpm build` rồi build lại máy chủ."* So **`pnpm build` must run before building or
+testing the server** — the release workflow, CI and `build-release.py` all do it
+first, and `tests/web.rs` serves the embedded app. A stale `dist/` silently ships a
+stale web app.
+
+## Where dev data lives
+
+The desktop app keeps no data. `build-run-dev.py` starts `expense-server serve`
+with `--data target/dev-server/data` and `--downloads target/dev-server/downloads`
+and seeds the admin `dev` / `dev-password` on first run; the desktop dev run keeps
+its connection in the real per-user `client.json` (see
+[client-config](../data/client-config.md)). `cargo clean` wipes the dev server's
+database too. See [build-scripts](../behavior/build-scripts.md).
 
 ## TypeScript strictness
 
-`tsconfig.json` covers `src/` only: target ES2020, `module: ESNext` with
-`moduleResolution: bundler`, `jsx: react-jsx`, `isolatedModules`, `noEmit`,
-`allowImportingTsExtensions`. On top of `strict: true` it enables `noUnusedLocals`,
-`noUnusedParameters` and `noFallthroughCasesInSwitch` — an unused local is a build
-failure, so `pnpm build` in CI catches dead code. `allowJs` is off, so the
-`src/lib/*.test.js` files are invisible to `tsc`.
-
-`tsconfig.node.json` is a separate composite project governing `vite.config.ts`
-itself; it is deliberately **not** strict.
-
-`src/vite-env.d.ts` holds only the `vite/client` type reference. It declares no
-`Window` globals: the frontend reaches Rust through imported `@tauri-apps/api`
-functions, not a global bridge.
+`tsconfig.json` covers `src/` only: ES2020, `moduleResolution: bundler`,
+`jsx: react-jsx`, `isolatedModules`, `noEmit`, `allowImportingTsExtensions`, plus
+`strict`, `noUnusedLocals`, `noUnusedParameters`, `noFallthroughCasesInSwitch` — an
+unused local fails `pnpm build`. `allowJs` is off, so `src/lib/*.test.js` is
+invisible to `tsc`. `tsconfig.node.json` governs `vite.config.ts` and is not strict.
+`src/vite-env.d.ts` holds only the `vite/client` reference.
 
 ## Document shell
 
-`index.html` declares `lang="vi"`, `charset="UTF-8"` and a responsive viewport,
-titles the page "Quản lý chi tiêu", and contains exactly one mount node
-(`<div id="root">`) plus one module script pointing at `/src/main.tsx`. There is no
-CSP meta tag; `tauri.conf.json` sets `security.csp` to `null` — the page only ever
-runs the app's own bundle inside its own webview.
+`index.html`: `lang="vi"`, UTF-8, responsive viewport, title "Quản lý chi tiêu",
+one `<div id="root">`, one module script `/src/main.tsx`. No CSP meta tag: the
+desktop webview runs with `security.csp: null`, while the server sends its own CSP
+header on every response (see [server-http-surface](../behavior/server-http-surface.md)).
 
 ## Version
 
-Not here — `src-tauri/Cargo.toml` owns it; neither `tauri.conf.json` nor
-`package.json` carries a `version`. See [release-process](../rule/release-process.md).
+`[workspace.package] version` in the root `Cargo.toml`; neither `tauri.conf.json`
+nor `package.json` carries one. See [release-process](../rule/release-process.md).
 
 ## What is not tracked
 
-The root `.gitignore` covers logs, `node_modules`, `dist`/`dist-ssr`, `*.local`,
-editor and Visual Studio cruft, and the local `skill-support-commit` state
-(`.claude/gitconfig.yml`, `.claude/commit-backup.json`). The Rust build output is
-ignored by a **separate** `src-tauri/.gitignore` (`/target/` and `/gen/schemas`).
-
-⚠️ There is no `.gitattributes`. After a build, `src-tauri/Cargo.toml` and
-`Cargo.lock` can show line-ending-only (LF/CRLF) changes in `git status` with an
-empty content diff; they are noise, not edits.
+The root `.gitignore` covers logs, `node_modules`, `dist`/`dist-ssr`, `/target`,
+`*.local`, editor cruft and the local `skill-support-commit` state. There is no
+`.gitattributes`, so after a build `Cargo.toml` / `Cargo.lock` can show LF/CRLF-only
+changes with an empty content diff.
 
 ## See also
 
-- [dev-and-release-commands](../rule/dev-and-release-commands.md) — which command to run when
-- [build-scripts](../behavior/build-scripts.md) — what the Python helpers do
+- [dev-and-release-commands](../rule/dev-and-release-commands.md)
+- [build-scripts](../behavior/build-scripts.md)
 - [ci-pipeline](../rule/ci-pipeline.md)

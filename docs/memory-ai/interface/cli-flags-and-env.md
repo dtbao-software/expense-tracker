@@ -2,10 +2,10 @@
 title: CLI Flags and Environment Variables
 category: interface
 order: 4
-purpose: Every flag the app accepts and every env var that changes how it runs or builds.
+purpose: The desktop app's one flag and every env var that changes how the app runs or builds; the server's CLI is a separate doc.
 status: active
 updated: 2026-11-24
-source: src-tauri/src/lib.rs:41-43, src-tauri/src/lib.rs:93-96, src-tauri/src/reminder.rs:25-27, vite.config.ts:5-6, docs/scripts/build-run-dev.py:34, docs/scripts/build-run-dev.py:101-105, docs/scripts/build-run-dev.py:129-136
+source: src-tauri/src/lib.rs:40-42, src-tauri/src/lib.rs:58-61, src-tauri/src/reminder.rs:28-30, vite.config.ts:5-6, docs/scripts/build-run-dev.py:44, docs/scripts/build-run-dev.py:203-213
 confidence: confirmed
 verified_at: 2026-11-24
 keywords: --autostart, AUTOSTART_FLAG, TAURI_DEV_HOST, WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS, --remote-debugging-port, --cdp
@@ -13,7 +13,7 @@ keywords: --autostart, AUTOSTART_FLAG, TAURI_DEV_HOST, WEBVIEW2_ADDITIONAL_BROWS
 
 # CLI Flags and Environment Variables
 
-> The app understands exactly one flag, `--autostart`; everything else here belongs to the dev loop.
+> The desktop app understands exactly one flag, `--autostart`; everything else here belongs to the dev loop. The server's subcommands and flags are in [server-cli](server-cli.md).
 
 ## Application flags
 
@@ -22,7 +22,7 @@ keywords: --autostart, AUTOSTART_FLAG, TAURI_DEV_HOST, WEBVIEW2_ADDITIONAL_BROWS
 | `--autostart` | The window is **not** shown at startup — the app comes up hidden in the tray. |
 
 `run()` decides with `std::env::args().any(|a| a == AUTOSTART_FLAG)`. The autostart
-plugin is initialised with `Some(vec![AUTOSTART_FLAG])`, so the login entry Windows
+plugin is initialised with `Some(vec![AUTOSTART_FLAG])`, so the login entry the OS
 runs carries the flag: "started by the OS" and "started by the user" are
 distinguished by argv alone. No other flag is parsed anywhere in the binary.
 
@@ -40,6 +40,8 @@ cargo. `docs/scripts/build-run-dev.py --autostart` does this for you.
 Neither is read by Rust code — both act on layers underneath it.
 
 ## See also
+
+- [server-cli](server-cli.md) — `expense-server serve|create-user|reset-password|import-db`
 
 - [app-startup](../behavior/app-startup.md) — what `--autostart` changes
 - [build-scripts](../behavior/build-scripts.md)

@@ -5,7 +5,7 @@ order: 12
 purpose: Why the Tauri npm packages and the global-shortcut crate are held to specific minors, and how to upgrade them safely.
 status: active
 updated: 2026-11-24
-source: package.json, src-tauri/Cargo.toml, src-tauri/Cargo.lock
+source: package.json, src-tauri/Cargo.toml, Cargo.lock
 confidence: confirmed
 verified_at: 2026-11-24
 keywords: version mismatch, @tauri-apps/api, @tauri-apps/cli, @tauri-apps/plugin-opener, tauri-plugin-global-shortcut, tauri 2.11, Cargo.lock, tauri build
@@ -54,6 +54,14 @@ Move both sides together, in one change:
 
 When adding any new Tauri plugin, check `Cargo.lock` afterwards: if the `tauri`
 entry moved, pin the plugin to an older minor or do a full upgrade as above.
+
+Since 0.2.0 the lock file is the workspace's root `Cargo.lock` (moved from
+`src-tauri/`), shared with the server and core crates: a server dependency change
+can also re-resolve crates Tauri uses, so the same check applies to edits in
+`crates/*/Cargo.toml`. On Linux, the CI `linux` job's `tauri build` runs the same
+npm/crate check on every push. `@tauri-apps/plugin-opener` is still pinned although
+the frontend no longer imports it (see
+[packaging-and-install](../architecture/packaging-and-install.md)).
 
 ## See also
 

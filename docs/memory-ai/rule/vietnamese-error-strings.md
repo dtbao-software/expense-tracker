@@ -2,91 +2,81 @@
 title: Errors Are Vietnamese Sentences
 category: rule
 order: 1
-purpose: Every failure that can reach a user is a finished Vietnamese sentence, not a code.
+purpose: Every failure that can reach a user is a finished Vietnamese sentence, from the store through HTTP and the desktop proxy to the screen.
 status: active
 updated: 2026-11-24
-source: src-tauri/src/db.rs, src-tauri/src/reminder.rs:198-226, src-tauri/src/lib.rs:35-69, src/lib/api.ts:85-90, src/App.tsx, src/components/ExpenseForm.tsx:194-223, src/components/Settings.tsx:84-92
+source: crates/expense-core/src/store.rs, crates/expense-core/src/model.rs, crates/expense-server/src/error.rs, crates/expense-server/src/api.rs, crates/expense-server/src/cli.rs, src-tauri/src/client.rs, src-tauri/src/reminder.rs:208-237, src/lib/http.ts, src/lib/api.ts:205-210, src/App.tsx, src/components/ExpenseForm.tsx, src/components/Settings.tsx:62-70
 confidence: confirmed
 verified_at: 2026-11-24
-keywords: errorText, Result String, sql_err, with_conn, role alert, setSetting, hideWindow
+keywords: errorText, errorFromResponse, error_text, ApiError, from_store, json_errors, Result String, sql_err, role alert, NETWORK_ERROR, Lỗi máy chủ
 ---
 
 # Errors Are Vietnamese Sentences
 
-> Every Rust command returns `Result<_, String>` where the error is a finished Vietnamese sentence meant for direct display; anything else arriving at the webview is a bug.
+> The store returns `Result<_, String>` with a finished Vietnamese sentence; the server carries it as `{ "error": "…" }` with a matching status; both clients unwrap it back to the bare string; anything else reaching the screen is a bug.
 
-## The convention
+## The chain
 
-Every error `db.rs` and `reminder.rs` return to the webview is a `String` holding a
-complete sentence a user can act on — never an error code, never an enum, never
-English. Where it helps, the message names the offending value or path and
-suggests the fix (the database-open failure names the folder and suggests
-reinstalling somewhere writable).
+1. **Store / model** (`expense-core`): every user-facing failure is a complete
+   sentence, naming the value and the fix where useful (*"Không thể xóa: còn {n}
+   khoản chi thuộc loại này. Hãy xóa hoặc đổi loại …"*). Driver errors become
+   *"Lỗi cơ sở dữ liệu: …"* (`sql_err`).
+2. **Server** (`error.rs`): `ApiError::from_store` picks the status from stable
+   phrases (*Lỗi cơ sở dữ liệu* → 500, *Không tìm thấy* → 404, *đã tồn tại* → 409,
+   else 400) and renders `{ "error": message }`. **5xx detail is logged, never
+   shown:** the client gets *"Lỗi máy chủ. Hãy thử lại sau."* `json_errors` turns
+   axum's own non-JSON rejections into Vietnamese JSON too. See
+   [rest-api](../interface/rest-api.md).
+3. **Browser** (`src/lib/http.ts`): `errorFromResponse` returns the `error` string,
+   or a Vietnamese fallback by status (401, 502–504/530 "server down", otherwise
+   *"Máy chủ trả về lỗi {status}."*); a failed `fetch` is `NETWORK_ERROR`.
+4. **Desktop** (`client.rs`): `error_text` applies the same rules with the server
+   address in the sentence; network failures say *"Không kết nối được máy chủ
+   {base}…"*; the command rejects with the plain string.
+5. **Screen**: `api.errorText(e)` — a string passes through, an `Error` gives its
+   `message`, anything else a generic Vietnamese fallback.
 
-Internal failures are wrapped the same way: `sql_err` formats any rusqlite error as
-*"Lỗi cơ sở dữ liệu: {e}"*; a poisoned connection mutex becomes *"Cơ sở dữ liệu
-đang bị khóa."* (`with_conn!`); plugin failures in `hide_window`, `is_autostart`
-and `set_autostart` are prefixed with a Vietnamese sentence before the detail.
+A proxy's HTML error page (Cloudflare when the origin is down) must never reach
+the screen; both clients check for JSON first.
 
-## Carrying the message across IPC
+**The phrase vocabulary is load-bearing twice**: tests assert it with `contains`,
+and `from_store` maps it to HTTP statuses. Rewording *"Không tìm thấy…"* or *"…đã tồn
+tại"* changes an API status. Treat a message edit as a contract change.
 
-Tauri rejects the `invoke` promise with the command's `Err` value itself, so the
-webview receives the bare Vietnamese string — no wrapper, no `Error:` prefix.
-Observed on 2026-11-24 for a duplicate category name (`typeof e === "string"`).
-There is no envelope to maintain; see [ipc-contract](../interface/ipc-contract.md).
+## Desktop-only and CLI messages
 
-One failure never reaches the webview at all: a database that will not open (or
-settings that cannot be seeded) fails in `run()` before the builder exists. `fatal`
-shows that Vietnamese message in a native message box and exits — a release build
-has no console — see [app-startup](../behavior/app-startup.md).
+Plugin failures in `hide_window`, `is_autostart`, `set_autostart` are prefixed
+Vietnamese sentences (*"…khởi động cùng hệ thống: …"* since the Linux build — no
+longer "cùng Windows"). The server CLI prints *"Lỗi: {message}"* and exits 1.
 
 ## The frontend gate
 
-`api.errorText(e)` is the one place a rejection is turned into display text. A
-`string` rejection *is* the message; an `Error` object contributes its `.message`;
-anything else falls back to a generic Vietnamese "unknown error".
+`App.tsx` routes load and delete failures into its `error` state (`role="alert"`).
+`Settings.tsx` routes every failure through `report()` into a banner shared with
+`announce()`. `ExpenseForm.tsx` shows `api.errorText(err)` for a rejected save.
+`Login.tsx` shows the server's sentence for a failed sign-in.
 
-`App.tsx` routes its load and delete failures through it into an `error` string
-rendered with `role="alert"`. `Settings.tsx` routes every failure through a local
-`report()` helper that calls `errorText`, and renders the result in a shared
-error/notice line with `role="status"`. `ExpenseForm.tsx` keeps its own `error`
-string, rendered with `role="alert"`, and fills it with `api.errorText(err)` when a
-save is rejected.
-
-Do not format a backend error inside a component — add it in Rust, or route the
-rejection through `errorText`.
-
-**Exception: checks made before any call.** A component may set its own Vietnamese
-message when it refuses input without calling Rust at all: the amount and category
-checks in `ExpenseForm` and the blank-name check when adding a category in
-`Settings`. Those strings are written in the component.
+**Exception — checks made before any call:** a component may write its own
+Vietnamese message when it refuses input without calling the server (amount and
+category in the entry form, a blank category name, the login form's empty fields,
+the password form's length/mismatch hints).
 
 ## Deliberately silent
 
-Not violations, but worth knowing:
+- the remembered-category write after a save, and `hideWindow()` on Esc;
+- `takePendingInput()` on mount; the window-focus category refresh;
+- sign-out ignores a failed `logout` call (the session may already be gone);
+- the reminder thread logs failures to stderr in English (`reminder tick failed:
+  …`); a signed-out tick is not logged at all; a failed global-shortcut
+  registration is one stderr line.
 
-- after a successful save the form writes the remembered category with
-  `setSetting` and swallows a failure — a convenience write must not turn a saved
-  expense into an error; the same for `hideWindow()` on Esc. See
-  [expense-entry-form](../behavior/expense-entry-form.md);
-- `App.tsx` calls `takePendingInput()` on mount with an empty `catch`, so a failure
-  there shows nothing;
-- the reminder thread prints a failed tick to stderr in English
-  (`reminder tick failed: …`), and a global-shortcut registration failure likewise
-  — developer signals with no user-facing surface.
+## No i18n
 
-## Consequences to keep in mind
-
-- **Some messages are load-bearing for tests.** The Rust tests match substrings for
-  the delete guard (`"Không thể xóa"`) and duplicate names (`"đã tồn tại"`), so
-  rewording those fails `cargo test`. That is intentional — see
-  [testing-conventions](testing-conventions.md).
-- **Rewording is a user-visible change.** Treat a message edit as a UI change, not
-  a refactor.
-- **There is no i18n layer.** The app is Vietnamese-only; the NSIS installer offers
-  Vietnamese and English (`languages`), but the application itself does not.
+The app, the web app and the server CLI are Vietnamese-only. The NSIS installer
+offers Vietnamese and English, the application does not.
 
 ## See also
 
-- [ipc-contract](../interface/ipc-contract.md) — the exact strings per command
-- [expense-and-category-rules](../behavior/expense-and-category-rules.md)
+- [rest-api](../interface/rest-api.md)
+- [ipc-contract](../interface/ipc-contract.md)
+- [testing-conventions](testing-conventions.md)
