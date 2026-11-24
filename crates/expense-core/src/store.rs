@@ -13,7 +13,11 @@ use std::collections::BTreeMap;
 use std::path::Path;
 
 /// `PRAGMA user_version` of the multi-user schema. A v0.1.0 desktop `data.db` has 0.
-pub const SCHEMA_VERSION: i64 = 1;
+///
+/// - 1 (0.2.0): users, sessions, categories, expenses, settings.
+/// - 2: `audit_log`, the append-only change log. Purely additive: a version-1 file
+///   is upgraded by `init_schema` creating the table.
+pub const SCHEMA_VERSION: i64 = 2;
 
 /// Longest settings key / value the API accepts; settings are small preferences.
 pub const SETTING_KEY_MAX: usize = 64;
@@ -39,6 +43,17 @@ pub fn open(path: &Path) -> Result<Connection, String> {
         return Err(format!(
             "\"{}\" là dữ liệu của bản desktop 0.1.0, không phải dữ liệu server. \
              Hãy dùng lệnh import-db để nhập nó vào một tài khoản.",
+            path.display()
+        ));
+    }
+    // A newer server may have changed tables this one would misread or write wrongly.
+    let version: i64 = conn
+        .query_row("PRAGMA user_version", [], |r| r.get(0))
+        .map_err(sql_err)?;
+    if version > SCHEMA_VERSION {
+        return Err(format!(
+            "\"{}\" được tạo bởi một phiên bản mới hơn của máy chủ (lược đồ {version}, \
+             bản này hiểu tới {SCHEMA_VERSION}). Hãy dùng bản máy chủ mới hơn.",
             path.display()
         ));
     }
@@ -107,9 +122,67 @@ pub fn init_schema(conn: &Connection) -> rusqlite::Result<()> {
              key     TEXT    NOT NULL,
              value   TEXT    NOT NULL,
              PRIMARY KEY (user_id, key)
-         );",
+         );
+         -- No foreign keys: a row must outlive the account it names, so the names
+         -- are copied in rather than joined.
+         CREATE TABLE IF NOT EXISTS audit_log (
+             id         INTEGER PRIMARY KEY AUTOINCREMENT,
+             at         TEXT    NOT NULL DEFAULT (datetime('now','localtime')),
+             actor_id   INTEGER,
+             actor_name TEXT    NOT NULL,
+             owner_id   INTEGER,
+             owner_name TEXT,
+             action     TEXT    NOT NULL,
+             summary    TEXT    NOT NULL,
+             via        TEXT    NOT NULL
+         );
+         CREATE TRIGGER IF NOT EXISTS audit_log_no_update BEFORE UPDATE ON audit_log
+         BEGIN
+             SELECT RAISE(ABORT, 'Nhật ký thay đổi chỉ được ghi thêm, không sửa được.');
+         END;
+         CREATE TRIGGER IF NOT EXISTS audit_log_no_delete BEFORE DELETE ON audit_log
+         BEGIN
+             SELECT RAISE(ABORT, 'Nhật ký thay đổi chỉ được ghi thêm, không xóa được.');
+         END;",
     )?;
     conn.pragma_update(None, "user_version", SCHEMA_VERSION)
+}
+
+/// Run `f` as one all-or-nothing unit. Built on a SQLite savepoint, so units nest:
+/// the outermost one is a transaction, an inner one rolls back only its own part.
+/// A change and its change-log row go through this together.
+pub fn atomic<T>(
+    conn: &Connection,
+    f: impl FnOnce(&Connection) -> Result<T, String>,
+) -> Result<T, String> {
+    /// Rolls the savepoint back unless it was released, also when `f` panics, so a
+    /// failed request never leaves the shared connection inside a transaction.
+    struct Unit<'c> {
+        conn: &'c Connection,
+        released: bool,
+    }
+    impl Drop for Unit<'_> {
+        fn drop(&mut self) {
+            if !self.released {
+                let _ = self
+                    .conn
+                    .execute_batch("ROLLBACK TO atomic_unit; RELEASE atomic_unit;");
+            }
+        }
+    }
+
+    conn.execute_batch("SAVEPOINT atomic_unit")
+        .map_err(sql_err)?;
+    let mut unit = Unit {
+        conn,
+        released: false,
+    };
+    let value = f(conn)?;
+    // Releasing the outermost savepoint commits; if that fails (SQLITE_BUSY), the
+    // guard rolls the whole unit back.
+    conn.execute_batch("RELEASE atomic_unit").map_err(sql_err)?;
+    unit.released = true;
+    Ok(value)
 }
 
 // --- users ------------------------------------------------------------------
@@ -130,22 +203,22 @@ pub fn create_user(
     is_admin: bool,
 ) -> Result<i64, String> {
     let username = normalize_username(username)?;
-    let tx = conn.unchecked_transaction().map_err(sql_err)?;
-    tx.execute(
-        "INSERT INTO users (username, password_hash, is_admin) VALUES (?1, ?2, ?3)",
-        params![username, password_hash, is_admin],
-    )
-    .map_err(|e| unique_or_sql_err(e, format!("Tài khoản \"{username}\" đã tồn tại.")))?;
-    let user_id = tx.last_insert_rowid();
-    for (order, (name, icon)) in SEED_CATEGORIES.iter().enumerate() {
+    atomic(conn, |tx| {
         tx.execute(
-            "INSERT INTO categories (user_id, name, icon, sort_order) VALUES (?1, ?2, ?3, ?4)",
-            params![user_id, name, icon, order as i64],
+            "INSERT INTO users (username, password_hash, is_admin) VALUES (?1, ?2, ?3)",
+            params![username, password_hash, is_admin],
         )
-        .map_err(sql_err)?;
-    }
-    tx.commit().map_err(sql_err)?;
-    Ok(user_id)
+        .map_err(|e| unique_or_sql_err(e, format!("Tài khoản \"{username}\" đã tồn tại.")))?;
+        let user_id = tx.last_insert_rowid();
+        for (order, (name, icon)) in SEED_CATEGORIES.iter().enumerate() {
+            tx.execute(
+                "INSERT INTO categories (user_id, name, icon, sort_order) VALUES (?1, ?2, ?3, ?4)",
+                params![user_id, name, icon, order as i64],
+            )
+            .map_err(sql_err)?;
+        }
+        Ok(user_id)
+    })
 }
 
 fn user_from_row(r: &rusqlite::Row<'_>) -> rusqlite::Result<UserRecord> {
@@ -202,19 +275,20 @@ pub fn set_password_hash(
     user_id: i64,
     password_hash: &str,
 ) -> Result<(), String> {
-    let tx = conn.unchecked_transaction().map_err(sql_err)?;
-    let n = tx
-        .execute(
-            "UPDATE users SET password_hash = ?1 WHERE id = ?2",
-            params![password_hash, user_id],
-        )
-        .map_err(sql_err)?;
-    if n == 0 {
-        return Err("Không tìm thấy tài khoản.".to_string());
-    }
-    tx.execute("DELETE FROM sessions WHERE user_id = ?1", params![user_id])
-        .map_err(sql_err)?;
-    tx.commit().map_err(sql_err)
+    atomic(conn, |tx| {
+        let n = tx
+            .execute(
+                "UPDATE users SET password_hash = ?1 WHERE id = ?2",
+                params![password_hash, user_id],
+            )
+            .map_err(sql_err)?;
+        if n == 0 {
+            return Err("Không tìm thấy tài khoản.".to_string());
+        }
+        tx.execute("DELETE FROM sessions WHERE user_id = ?1", params![user_id])
+            .map_err(sql_err)?;
+        Ok(())
+    })
 }
 
 // --- sessions ---------------------------------------------------------------
@@ -320,6 +394,29 @@ pub fn insert_expense(
     )
     .map_err(sql_err)?;
     Ok(conn.last_insert_rowid())
+}
+
+/// One expense of `user_id` with its category; another user's id reads as absent.
+pub fn expense_by_id(conn: &Connection, user_id: i64, id: i64) -> Result<Option<Expense>, String> {
+    conn.query_row(
+        "SELECT e.id, e.amount_vnd, e.category_id, c.name, c.icon, e.spent_on, e.note
+         FROM expenses e JOIN categories c ON c.id = e.category_id
+         WHERE e.id = ?1 AND e.user_id = ?2",
+        params![id, user_id],
+        |r| {
+            Ok(Expense {
+                id: r.get(0)?,
+                amount: r.get(1)?,
+                category_id: r.get(2)?,
+                category_name: r.get(3)?,
+                category_icon: r.get(4)?,
+                spent_on: r.get(5)?,
+                note: r.get(6)?,
+            })
+        },
+    )
+    .optional()
+    .map_err(sql_err)
 }
 
 pub fn remove_expense(conn: &Connection, user_id: i64, id: i64) -> Result<(), String> {
@@ -430,6 +527,28 @@ pub fn all_categories(conn: &Connection, user_id: i64) -> Result<Vec<Category>, 
         })
         .map_err(sql_err)?;
     rows.collect::<rusqlite::Result<Vec<_>>>().map_err(sql_err)
+}
+
+/// One category of `user_id`; another user's id reads as absent.
+pub fn category_by_id(
+    conn: &Connection,
+    user_id: i64,
+    id: i64,
+) -> Result<Option<Category>, String> {
+    conn.query_row(
+        "SELECT id, name, icon, sort_order FROM categories WHERE id = ?1 AND user_id = ?2",
+        params![id, user_id],
+        |r| {
+            Ok(Category {
+                id: r.get(0)?,
+                name: r.get(1)?,
+                icon: r.get(2)?,
+                sort_order: r.get(3)?,
+            })
+        },
+    )
+    .optional()
+    .map_err(sql_err)
 }
 
 pub fn insert_category(
@@ -820,6 +939,100 @@ pub(crate) mod tests {
         set_password_hash(&conn, u, "new").unwrap();
         assert_eq!(session_user(&conn, "live", 1_600, 3_000).unwrap(), None);
         assert_eq!(user_by_id(&conn, u).unwrap().unwrap().password_hash, "new");
+    }
+
+    fn temp_db(tag: &str) -> std::path::PathBuf {
+        let path = std::env::temp_dir().join(format!(
+            "expense-core-store-{tag}-{}.db",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_file(&path);
+        path
+    }
+
+    #[test]
+    fn a_version_1_file_gains_the_log_and_is_stamped_2() {
+        let path = temp_db("v1");
+        {
+            let conn = open(&path).unwrap();
+            user(&conn, "an");
+            // What a 0.2.0 server left behind: no log table, version 1.
+            conn.execute_batch(
+                "DROP TRIGGER audit_log_no_update; DROP TRIGGER audit_log_no_delete;
+                 DROP TABLE audit_log; PRAGMA user_version = 1;",
+            )
+            .unwrap();
+        }
+        let conn = open(&path).unwrap();
+        let version: i64 = conn
+            .query_row("PRAGMA user_version", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(version, SCHEMA_VERSION);
+        assert_eq!(SCHEMA_VERSION, 2);
+        let rows: i64 = conn
+            .query_row("SELECT COUNT(*) FROM audit_log", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(rows, 0);
+        assert_eq!(count_users(&conn).unwrap(), 1);
+        drop(conn);
+        let _ = std::fs::remove_file(&path);
+    }
+
+    #[test]
+    fn open_refuses_a_file_from_a_newer_server() {
+        let path = temp_db("v3");
+        {
+            let conn = open(&path).unwrap();
+            conn.pragma_update(None, "user_version", SCHEMA_VERSION + 1)
+                .unwrap();
+        }
+        let err = open(&path).unwrap_err();
+        assert!(
+            err.contains("phiên bản mới hơn"),
+            "unexpected message: {err}"
+        );
+        let _ = std::fs::remove_file(&path);
+    }
+
+    #[test]
+    fn atomic_nests_and_rolls_back_only_its_own_part() {
+        let conn = mem();
+        let u = user(&conn, "an");
+        let result: Result<(), String> = atomic(&conn, |c| {
+            put_setting(c, u, "outer", "1")?;
+            let inner: Result<(), String> = atomic(c, |c| {
+                put_setting(c, u, "inner", "1")?;
+                Err("stop".to_string())
+            });
+            assert!(inner.is_err());
+            Ok(())
+        });
+        result.unwrap();
+        assert_eq!(setting(&conn, u, "outer").unwrap().as_deref(), Some("1"));
+        assert_eq!(setting(&conn, u, "inner").unwrap(), None);
+
+        // A failure of the outer unit undoes everything inside it.
+        let _ = atomic(&conn, |c| -> Result<(), String> {
+            put_setting(c, u, "gone", "1")?;
+            atomic(c, |c| put_setting(c, u, "gone-too", "1"))?;
+            Err("stop".to_string())
+        });
+        assert_eq!(setting(&conn, u, "gone").unwrap(), None);
+        assert_eq!(setting(&conn, u, "gone-too").unwrap(), None);
+        assert!(conn.is_autocommit(), "no savepoint may stay open");
+    }
+
+    #[test]
+    fn create_user_and_password_reset_work_inside_an_outer_unit() {
+        let conn = mem();
+        let id = atomic(&conn, |c| {
+            let id = create_user(c, "an", "h", false)?;
+            set_password_hash(c, id, "h2")?;
+            Ok(id)
+        })
+        .unwrap();
+        assert_eq!(user_by_id(&conn, id).unwrap().unwrap().password_hash, "h2");
+        assert!(conn.is_autocommit());
     }
 
     #[test]

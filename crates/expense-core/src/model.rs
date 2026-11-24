@@ -43,6 +43,24 @@ pub struct User {
     pub is_admin: bool,
 }
 
+/// One row of the change log, as the admin view shows it.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct AuditEntry {
+    pub id: i64,
+    /// Server local time, `YYYY-MM-DD HH:MM:SS`.
+    pub at: String,
+    pub actor_name: String,
+    /// The account whose data changed; absent for a change that belongs to no account.
+    pub owner_name: Option<String>,
+    /// Machine-readable kind, e.g. `expense.add` (see `audit.rs`).
+    pub action: String,
+    /// One Vietnamese line saying what changed.
+    pub summary: String,
+    /// `api` or `cli`.
+    pub via: String,
+}
+
 /// Default categories, seeded once for every new account.
 pub const SEED_CATEGORIES: [(&str, &str); 8] = [
     ("Ăn uống", "🍜"),

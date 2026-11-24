@@ -5,7 +5,7 @@
 //! by name against the account's own (the seeded defaults have the same names), so
 //! re-mapped ids keep every expense on the right category.
 
-use crate::store::{all_categories, count_expenses, is_legacy, put_setting, sql_err};
+use crate::store::{all_categories, atomic, count_expenses, is_legacy, put_setting, sql_err};
 use rusqlite::{params, Connection, OpenFlags};
 use std::collections::HashMap;
 use std::path::Path;
@@ -82,78 +82,78 @@ pub fn import_legacy(
     };
     drop(src);
 
-    let tx = conn.unchecked_transaction().map_err(sql_err)?;
-    // Checked inside the transaction: a running server (WAL) could otherwise add an
-    // expense between the check and the inserts. If it writes after this read, the
-    // commit fails with SQLITE_BUSY instead of mixing the two.
-    if count_expenses(&tx, user_id)? > 0 {
-        return Err(
+    atomic(conn, |tx| {
+        // Checked inside the transaction: a running server (WAL) could otherwise add an
+        // expense between the check and the inserts. If it writes after this read, the
+        // commit fails with SQLITE_BUSY instead of mixing the two.
+        if count_expenses(tx, user_id)? > 0 {
+            return Err(
             "Tài khoản này đã có dữ liệu chi tiêu; chỉ nhập được vào tài khoản chưa có khoản chi nào."
                 .to_string(),
         );
-    }
-    let mut report = ImportReport {
-        categories_added: 0,
-        categories_matched: 0,
-        expenses: 0,
-        settings: 0,
-    };
+        }
+        let mut report = ImportReport {
+            categories_added: 0,
+            categories_matched: 0,
+            expenses: 0,
+            settings: 0,
+        };
 
-    // Old category id -> the account's category id.
-    let existing: HashMap<String, i64> = all_categories(&tx, user_id)?
-        .into_iter()
-        .map(|c| (c.name, c.id))
-        .collect();
-    let mut next_order: i64 = tx
-        .query_row(
-            "SELECT COALESCE(MAX(sort_order), -1) + 1 FROM categories WHERE user_id = ?1",
-            params![user_id],
-            |r| r.get(0),
-        )
-        .map_err(sql_err)?;
-    let mut id_map: HashMap<i64, i64> = HashMap::new();
-    for (old_id, name, icon, _order) in &legacy_categories {
-        let new_id = if let Some(&id) = existing.get(name) {
-            report.categories_matched += 1;
-            id
-        } else {
-            tx.execute(
+        // Old category id -> the account's category id.
+        let existing: HashMap<String, i64> = all_categories(tx, user_id)?
+            .into_iter()
+            .map(|c| (c.name, c.id))
+            .collect();
+        let mut next_order: i64 = tx
+            .query_row(
+                "SELECT COALESCE(MAX(sort_order), -1) + 1 FROM categories WHERE user_id = ?1",
+                params![user_id],
+                |r| r.get(0),
+            )
+            .map_err(sql_err)?;
+        let mut id_map: HashMap<i64, i64> = HashMap::new();
+        for (old_id, name, icon, _order) in &legacy_categories {
+            let new_id = if let Some(&id) = existing.get(name) {
+                report.categories_matched += 1;
+                id
+            } else {
+                tx.execute(
                 "INSERT INTO categories (user_id, name, icon, sort_order) VALUES (?1, ?2, ?3, ?4)",
                 params![user_id, name, icon, next_order],
             )
             .map_err(sql_err)?;
-            next_order += 1;
-            report.categories_added += 1;
-            tx.last_insert_rowid()
-        };
-        id_map.insert(*old_id, new_id);
-    }
+                next_order += 1;
+                report.categories_added += 1;
+                tx.last_insert_rowid()
+            };
+            id_map.insert(*old_id, new_id);
+        }
 
-    for (amount, old_category, spent_on, note, created_at) in &legacy_expenses {
-        let category_id = *id_map.get(old_category).ok_or_else(|| {
-            format!(
+        for (amount, old_category, spent_on, note, created_at) in &legacy_expenses {
+            let category_id = *id_map.get(old_category).ok_or_else(|| {
+                format!(
                 "Tệp nguồn có khoản chi trỏ tới loại chi tiêu không tồn tại (id {old_category})."
             )
-        })?;
-        tx.execute(
+            })?;
+            tx.execute(
             "INSERT INTO expenses (user_id, amount_vnd, category_id, spent_on, note, created_at)
              VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
             params![user_id, amount, category_id, spent_on, note, created_at],
         )
         .map_err(sql_err)?;
-        report.expenses += 1;
-    }
-
-    for (key, value) in &legacy_settings {
-        if DEVICE_SETTINGS.contains(&key.as_str()) {
-            continue;
+            report.expenses += 1;
         }
-        put_setting(&tx, user_id, key, value)?;
-        report.settings += 1;
-    }
 
-    tx.commit().map_err(sql_err)?;
-    Ok(report)
+        for (key, value) in &legacy_settings {
+            if DEVICE_SETTINGS.contains(&key.as_str()) {
+                continue;
+            }
+            put_setting(tx, user_id, key, value)?;
+            report.settings += 1;
+        }
+
+        Ok(report)
+    })
 }
 
 #[cfg(test)]
