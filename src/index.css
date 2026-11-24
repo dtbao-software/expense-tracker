@@ -119,6 +119,18 @@ body {
   overflow: hidden;
 }
 
+/* Below the desktop window's minimum width only a phone browser remains: the page
+   scrolls as one column instead of fitting a fixed-height window. */
+@media (max-width: 899.98px) {
+  body {
+    overflow: auto;
+  }
+  #root {
+    height: auto;
+    min-height: 100%;
+  }
+}
+
 /* Money always lines up column to column. */
 .money {
   font-variant-numeric: tabular-nums;

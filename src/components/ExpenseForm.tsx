@@ -98,7 +98,8 @@ export default function ExpenseForm({
   }, [saved]);
 
   // Alt+1..9 picks a category from anywhere on this view; Esc clears the form, and
-  // on an empty form puts the window away to the tray, like its X button.
+  // on an empty form puts the desktop window away to the tray, like its X button
+  // (a browser tab has no tray, so there it stops at clearing).
   useEffect(() => {
     const dirty = amountText !== "" || note !== "" || error !== "";
     const onKeyDown = (e: KeyboardEvent) => {
@@ -382,7 +383,15 @@ export default function ExpenseForm({
               saved ? "-translate-y-2 opacity-0" : "translate-y-0 opacity-100",
             )}
           >
-            <Kbd>Enter</Kbd> lưu · <Kbd>Esc</Kbd> đóng · <Kbd>Ctrl+Alt+N</Kbd> mở từ mọi nơi
+            {api.inDesktopApp ? (
+              <>
+                <Kbd>Enter</Kbd> lưu · <Kbd>Esc</Kbd> đóng · <Kbd>Ctrl+Alt+N</Kbd> mở từ mọi nơi
+              </>
+            ) : (
+              <>
+                <Kbd>Enter</Kbd> lưu · <Kbd>Esc</Kbd> xóa
+              </>
+            )}
           </p>
           <p
             role="status"

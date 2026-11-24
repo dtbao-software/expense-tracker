@@ -1,0 +1,56 @@
+import { useEffect, useState } from "react";
+import { Download } from "lucide-react";
+import * as api from "@/lib/api";
+import type { DownloadEntry } from "@/lib/api";
+import { PLATFORM_LABEL, fileSize, platformOf, sortForPlatform } from "@/lib/downloads";
+import { Button } from "@/components/ui/button";
+
+/**
+ * The desktop installers the server offers. The visitor's own platform is listed
+ * first; each row is a plain link so the browser handles the download itself.
+ */
+export default function Downloads() {
+  const [files, setFiles] = useState<DownloadEntry[] | null>(null);
+  const [error, setError] = useState("");
+
+  useEffect(() => {
+    api
+      .listDownloads()
+      .then((list) => setFiles(sortForPlatform(list, navigator.userAgent)))
+      .catch((e) => setError(api.errorText(e)));
+  }, []);
+
+  if (error) return <p className="text-sm text-danger">{error}</p>;
+  if (files === null) return <p className="text-sm text-ink-muted">Đang tải danh sách…</p>;
+  if (files.length === 0) {
+    return (
+      <p className="text-sm text-ink-muted">
+        Máy chủ chưa có bộ cài nào. Người quản trị đặt bộ cài vào thư mục <code>downloads</code>{" "}
+        cạnh máy chủ.
+      </p>
+    );
+  }
+
+  return (
+    <ul className="-mx-2 space-y-0.5">
+      {files.map((f) => (
+        <li key={f.name} className="flex items-center gap-3 rounded-xl px-2 py-1.5">
+          <div className="min-w-0 flex-1">
+            <p className="truncate text-sm font-medium" title={f.name}>
+              {PLATFORM_LABEL[platformOf(f.name)]}
+            </p>
+            <p className="truncate text-xs text-ink-muted">
+              {f.name} · <span className="money">{fileSize(f.size)}</span>
+            </p>
+          </div>
+          <Button asChild variant="secondary" size="sm">
+            <a href={api.downloadUrl(f.name)} download aria-label={`Tải ${f.name}`}>
+              <Download />
+              Tải về
+            </a>
+          </Button>
+        </li>
+      ))}
+    </ul>
+  );
+}

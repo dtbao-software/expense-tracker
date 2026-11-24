@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useState } from "react";
 import { ChevronLeft, ChevronRight, CircleAlert } from "lucide-react";
 import * as api from "@/lib/api";
-import type { Category, MonthData } from "@/lib/api";
+import type { Category, MonthData, User } from "@/lib/api";
 import { addMonths, monthLabel, todayKey } from "@/lib/format";
 import Calendar from "@/components/Calendar";
 import DayDetail from "@/components/DayDetail";
 import ExpenseForm from "@/components/ExpenseForm";
+import Login from "@/components/Login";
 import MonthSummary from "@/components/MonthSummary";
 import Settings from "@/components/Settings";
 import { Alert, AlertDescription } from "@/components/ui/alert";
@@ -51,7 +52,31 @@ function MonthNav({
   );
 }
 
+/**
+ * The web app signs in first; the desktop app goes straight to its screens. A 401
+ * from any call (session expired, password changed elsewhere) returns to sign-in.
+ */
 export default function App() {
+  const [user, setUser] = useState<User | null | undefined>(api.inDesktopApp ? null : undefined);
+
+  useEffect(() => {
+    if (api.inDesktopApp) return;
+    api
+      .currentUser()
+      .then(setUser)
+      .catch(() => setUser(null));
+    return api.onAuthRequired(() => setUser(null));
+  }, []);
+
+  if (api.inDesktopApp) return <Shell />;
+  // Checking the session: render nothing rather than flash the login form.
+  if (user === undefined) return null;
+  if (user === null) return <Login onLoggedIn={setUser} />;
+  // Keyed by account, so a different user never sees the previous one's state.
+  return <Shell key={user.id} user={user} onLoggedOut={() => setUser(null)} />;
+}
+
+function Shell({ user, onLoggedOut }: { user?: User; onLoggedOut?: () => void }) {
   const now = new Date();
   const [year, setYear] = useState(now.getFullYear());
   const [month, setMonth] = useState(now.getMonth() + 1);
@@ -92,6 +117,22 @@ export default function App() {
   useEffect(() => {
     api.listCategories().then(setCategories).catch((e) => setError(api.errorText(e)));
   }, []);
+
+  // The same account is edited from other places (web, phone, another PC); coming
+  // back to this window or tab picks up what changed there.
+  useEffect(() => {
+    const refresh = () => {
+      if (document.visibilityState !== "visible") return;
+      void reload();
+      api.listCategories().then(setCategories).catch(() => {});
+    };
+    window.addEventListener("focus", refresh);
+    document.addEventListener("visibilitychange", refresh);
+    return () => {
+      window.removeEventListener("focus", refresh);
+      document.removeEventListener("visibilitychange", refresh);
+    };
+  }, [reload]);
 
   /** Entering a view starts the calendar still: only a month change slides it. */
   function showView(next: View) {
@@ -183,11 +224,11 @@ export default function App() {
     <Tabs
       value={view}
       onValueChange={(v) => showView(v as View)}
-      className="h-full gap-4 p-5"
+      className="gap-4 p-4 min-[900px]:h-full min-[900px]:p-5"
     >
       {/* One header row: where you are on the left, where you can go on the right.
           The app name already sits in the window's title bar. */}
-      <header className="flex h-9 shrink-0 items-center justify-between gap-4">
+      <header className="flex min-h-9 shrink-0 flex-wrap items-center justify-between gap-x-4 gap-y-2">
         {view === "calendar" ? (
           <MonthNav year={year} month={month} onShift={shiftMonth} onToday={goToday} />
         ) : (
@@ -206,14 +247,15 @@ export default function App() {
         </Alert>
       )}
 
-      {/* The window cannot get narrower than 960px (tauri.conf.json minWidth), so
-          the two columns never need a stacked fallback. */}
+      {/* The desktop window cannot get narrower than 960px (tauri.conf.json
+          minWidth), so it always gets two columns; a phone browser gets one, with
+          the entry form first and the page scrolling as a whole. */}
       <TabsContent
         value="calendar"
         tabIndex={-1}
-        className="grid min-h-0 flex-1 grid-cols-[minmax(0,1fr)_minmax(340px,380px)] gap-4"
+        className="grid grid-cols-1 gap-4 min-[900px]:min-h-0 min-[900px]:flex-1 min-[900px]:grid-cols-[minmax(0,1fr)_minmax(340px,380px)]"
       >
-        <Card className="min-h-0 gap-4">
+        <Card className="order-2 gap-4 min-[900px]:order-none min-[900px]:min-h-0">
           <MonthSummary
             monthTotal={data.monthTotal}
             previousTotal={previousTotal}
@@ -232,7 +274,7 @@ export default function App() {
         {/* The day list keeps at least 11rem; on a short window (minHeight 640) the
             whole column scrolls instead of crushing the list to nothing. The
             negative margin + padding pair keeps the cards' shadows unclipped. */}
-        <aside className="-mx-4 -mt-1 -mb-4 grid min-h-0 grid-rows-[auto_minmax(11rem,1fr)] gap-4 overflow-y-auto px-4 pt-1 pb-4">
+        <aside className="order-1 grid gap-4 min-[900px]:order-none min-[900px]:-mx-4 min-[900px]:-mt-1 min-[900px]:-mb-4 min-[900px]:min-h-0 min-[900px]:grid-rows-[auto_minmax(11rem,1fr)] min-[900px]:overflow-y-auto min-[900px]:px-4 min-[900px]:pt-1 min-[900px]:pb-4">
           <ExpenseForm
             categories={categories}
             spentOn={selected}
@@ -249,8 +291,13 @@ export default function App() {
         </aside>
       </TabsContent>
 
-      <TabsContent value="settings" tabIndex={-1} className="flex min-h-0 flex-1 flex-col">
-        <Settings categories={categories} onCategoriesChanged={reloadCategories} />
+      <TabsContent value="settings" tabIndex={-1} className="flex flex-col min-[900px]:min-h-0 min-[900px]:flex-1">
+        <Settings
+          categories={categories}
+          onCategoriesChanged={reloadCategories}
+          user={user}
+          onLoggedOut={onLoggedOut}
+        />
       </TabsContent>
     </Tabs>
   );
