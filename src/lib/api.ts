@@ -1,6 +1,5 @@
 import { invoke, isTauri } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
-import { revealItemInDir } from "@tauri-apps/plugin-opener";
 import { NETWORK_ERROR, apiPath, errorFromResponse } from "./http";
 
 export type Category = {
@@ -36,35 +35,35 @@ export type User = {
 export type DownloadEntry = { name: string; size: number };
 
 /**
- * True inside the Tauri desktop app, false in a browser talking to the server.
- * Desktop-only features (tray, autostart, the global shortcut, the reminder) key
- * off this.
+ * True inside the Tauri desktop app, false in a browser. Both talk to the same
+ * server; desktop-only features (tray, autostart, the global shortcut, the
+ * reminder) key off this.
  */
 export const inDesktopApp = isTauri();
 
-// --- browser transport --------------------------------------------------------
+type Method = "GET" | "POST" | "PUT" | "DELETE";
+
+// --- transport ----------------------------------------------------------------
 
 const authListeners = new Set<() => void>();
 
 /** Called whenever the server says the session is gone (401). */
 export function onAuthRequired(handler: () => void): () => void {
   authListeners.add(handler);
-  return () => authListeners.delete(handler);
+  // The desktop app's Rust side reports a lost session (also from the reminder)
+  // with an event rather than through a call this page made.
+  const stop = inDesktopApp ? listen("auth-required", () => handler()) : null;
+  return () => {
+    authListeners.delete(handler);
+    void stop?.then((unlisten) => unlisten());
+  };
 }
 
-type Method = "GET" | "POST" | "PUT" | "DELETE";
-
 /**
- * One call to the server's REST API. The session rides in the HttpOnly cookie the
- * server set at login; page script never sees the token. Rejects with a plain
- * Vietnamese string, the same contract the desktop commands have.
+ * Browser: `fetch` on the same origin; the session rides in the HttpOnly cookie the
+ * server set at login, so page script never sees the token.
  */
-async function http<T>(
-  method: Method,
-  path: string,
-  body?: unknown,
-  options: { quietUnauthorized?: boolean } = {},
-): Promise<T> {
+async function http<T>(method: Method, path: string, body?: unknown, quietUnauthorized = false): Promise<T> {
   let res: Response;
   try {
     res = await fetch(path, {
@@ -78,78 +77,75 @@ async function http<T>(
   }
   const text = await res.text();
   if (!res.ok) {
-    if (res.status === 401 && !options.quietUnauthorized) {
-      authListeners.forEach((listener) => listener());
-    }
+    if (res.status === 401 && !quietUnauthorized) authListeners.forEach((listener) => listener());
     throw errorFromResponse(res.status, text);
   }
   return (text ? JSON.parse(text) : undefined) as T;
 }
 
-// --- data (both apps) -----------------------------------------------------------
-// Desktop: a `#[tauri::command]` in src-tauri/src; Tauri maps the camelCase argument
-// keys onto the Rust snake_case parameters. Browser: the server's REST API.
+/**
+ * One call to the server's REST API. Desktop: the Rust side forwards it with the
+ * stored bearer token (src-tauri/src/client.rs). Browser: `fetch`. Either way it
+ * rejects with a plain Vietnamese string.
+ */
+function request<T>(method: Method, path: string, body?: unknown): Promise<T> {
+  return inDesktopApp
+    ? invoke<T>("api_request", { method, path, body: body ?? null })
+    : http<T>(method, path, body);
+}
+
+// --- data ---------------------------------------------------------------------
 
 export const listMonth = (year: number, month: number) =>
-  inDesktopApp
-    ? invoke<MonthData>("list_month", { year, month })
-    : http<MonthData>("GET", apiPath("months", year, month));
+  request<MonthData>("GET", apiPath("months", year, month));
 
 export const addExpense = async (args: {
   amount: number;
   categoryId: number;
   spentOn: string;
   note?: string;
-}) =>
-  inDesktopApp
-    ? invoke<number>("add_expense", args)
-    : (await http<{ id: number }>("POST", apiPath("expenses"), args)).id;
+}) => (await request<{ id: number }>("POST", apiPath("expenses"), args)).id;
 
-export const deleteExpense = (id: number) =>
-  inDesktopApp
-    ? invoke<void>("delete_expense", { id })
-    : http<void>("DELETE", apiPath("expenses", id));
+export const deleteExpense = (id: number) => request<void>("DELETE", apiPath("expenses", id));
 
-export const listCategories = () =>
-  inDesktopApp
-    ? invoke<Category[]>("list_categories")
-    : http<Category[]>("GET", apiPath("categories"));
+export const listCategories = () => request<Category[]>("GET", apiPath("categories"));
 
 export const addCategory = async (name: string, icon?: string) =>
-  inDesktopApp
-    ? invoke<number>("add_category", { name, icon })
-    : (await http<{ id: number }>("POST", apiPath("categories"), { name, icon })).id;
+  (await request<{ id: number }>("POST", apiPath("categories"), { name, icon })).id;
 
 export const updateCategory = (id: number, name: string, icon?: string) =>
-  inDesktopApp
-    ? invoke<void>("update_category", { id, name, icon })
-    : http<void>("PUT", apiPath("categories", id), { name, icon });
+  request<void>("PUT", apiPath("categories", id), { name, icon });
 
-export const deleteCategory = (id: number) =>
-  inDesktopApp
-    ? invoke<void>("delete_category", { id })
-    : http<void>("DELETE", apiPath("categories", id));
+export const deleteCategory = (id: number) => request<void>("DELETE", apiPath("categories", id));
 
-export const getSettings = () =>
-  inDesktopApp
-    ? invoke<Record<string, string>>("get_settings")
-    : http<Record<string, string>>("GET", apiPath("settings"));
+export const getSettings = () => request<Record<string, string>>("GET", apiPath("settings"));
 
 export const setSetting = (key: string, value: string) =>
+  request<void>("PUT", apiPath("settings", key), { value });
+
+// --- accounts -------------------------------------------------------------------
+
+/** Where the desktop app connects; empty until the first sign-in. */
+export type Connection = { serverUrl: string; user: User | null };
+
+/**
+ * Sign in. The desktop app also names the server (and remembers it); the web app
+ * is already on it.
+ */
+export const login = async (username: string, password: string, serverUrl?: string) =>
   inDesktopApp
-    ? invoke<void>("set_setting", { key, value })
-    : http<void>("PUT", apiPath("settings", key), { value });
+    ? invoke<User>("server_login", { serverUrl: serverUrl ?? "", username, password })
+    : (await http<{ user: User }>("POST", apiPath("auth", "login"), { username, password }, true)).user;
 
-// --- accounts (server) ---------------------------------------------------------
+export const logout = () =>
+  inDesktopApp ? invoke<void>("server_logout") : http<void>("POST", apiPath("auth", "logout"), undefined, true);
 
-export const login = async (username: string, password: string) =>
-  (await http<{ user: User }>("POST", apiPath("auth", "login"), { username, password }, { quietUnauthorized: true }))
-    .user;
-
-export const logout = () => http<void>("POST", apiPath("auth", "logout"), undefined, { quietUnauthorized: true });
+/** The desktop app's stored server and session. */
+export const connection = () => invoke<Connection>("connection_info");
 
 /** The signed-in user, or null when there is no live session. */
 export async function currentUser(): Promise<User | null> {
+  if (inDesktopApp) return (await connection()).user;
   let res: Response;
   try {
     res = await fetch(apiPath("auth", "me"), { credentials: "same-origin" });
@@ -163,15 +159,15 @@ export async function currentUser(): Promise<User | null> {
 }
 
 export const changePassword = (current: string, next: string) =>
-  http<void>("POST", apiPath("auth", "password"), { current, new: next });
+  request<void>("POST", apiPath("auth", "password"), { current, new: next });
 
-export const listUsers = () => http<User[]>("GET", apiPath("admin", "users"));
+export const listUsers = () => request<User[]>("GET", apiPath("admin", "users"));
 
 export const createUser = async (username: string, password: string, isAdmin: boolean) =>
-  (await http<{ id: number }>("POST", apiPath("admin", "users"), { username, password, isAdmin })).id;
+  (await request<{ id: number }>("POST", apiPath("admin", "users"), { username, password, isAdmin })).id;
 
 export const resetUserPassword = (id: number, password: string) =>
-  http<void>("POST", apiPath("admin", "users", id, "password"), { password });
+  request<void>("POST", apiPath("admin", "users", id, "password"), { password });
 
 export const listDownloads = () => http<DownloadEntry[]>("GET", apiPath("downloads"));
 
@@ -179,10 +175,8 @@ export const downloadUrl = (name: string) => `/downloads/${encodeURIComponent(na
 
 // --- desktop only ----------------------------------------------------------------
 
-export const dataFilePath = () => invoke<string>("data_file_path");
-
-/** Open Explorer on the data file. */
-export const revealDataFile = async () => revealItemInDir(await dataFilePath());
+/** Let a new reminder time fire today even if the old one already did. */
+export const resetReminderToday = () => invoke<void>("reset_reminder_today");
 
 /** True once, right after the reminder asked for the input form. */
 export const takePendingInput = () =>

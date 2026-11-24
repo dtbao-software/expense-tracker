@@ -28,6 +28,16 @@ export function AccountSection({
   const [next, setNext] = useState("");
   const [repeat, setRepeat] = useState("");
   const [busy, setBusy] = useState(false);
+  /** Desktop only: which server this app is connected to. */
+  const [serverUrl, setServerUrl] = useState("");
+
+  useEffect(() => {
+    if (!api.inDesktopApp) return;
+    api
+      .connection()
+      .then((c) => setServerUrl(c.serverUrl))
+      .catch(() => {});
+  }, []);
 
   const tooShort = next !== "" && next.length < PASSWORD_MIN;
   const mismatch = repeat !== "" && repeat !== next;
@@ -70,6 +80,11 @@ export function AccountSection({
           Đăng xuất
         </Button>
       </div>
+      {serverUrl && (
+        <p className="mt-2 truncate text-xs text-ink-muted" title={serverUrl}>
+          Máy chủ: {serverUrl}
+        </p>
+      )}
 
       <form onSubmit={submit} className="mt-5 space-y-3">
         {/* Lets a password manager tie the new password to the right account. */}

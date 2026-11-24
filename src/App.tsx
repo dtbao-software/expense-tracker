@@ -53,14 +53,14 @@ function MonthNav({
 }
 
 /**
- * The web app signs in first; the desktop app goes straight to its screens. A 401
- * from any call (session expired, password changed elsewhere) returns to sign-in.
+ * Both apps sign in to the server first (the desktop app remembers its session
+ * across restarts). A 401 from any call (session expired, password changed
+ * elsewhere) returns to sign-in.
  */
 export default function App() {
-  const [user, setUser] = useState<User | null | undefined>(api.inDesktopApp ? null : undefined);
+  const [user, setUser] = useState<User | null | undefined>(undefined);
 
   useEffect(() => {
-    if (api.inDesktopApp) return;
     api
       .currentUser()
       .then(setUser)
@@ -68,7 +68,6 @@ export default function App() {
     return api.onAuthRequired(() => setUser(null));
   }, []);
 
-  if (api.inDesktopApp) return <Shell />;
   // Checking the session: render nothing rather than flash the login form.
   if (user === undefined) return null;
   if (user === null) return <Login onLoggedIn={setUser} />;
@@ -76,7 +75,7 @@ export default function App() {
   return <Shell key={user.id} user={user} onLoggedOut={() => setUser(null)} />;
 }
 
-function Shell({ user, onLoggedOut }: { user?: User; onLoggedOut?: () => void }) {
+function Shell({ user, onLoggedOut }: { user: User; onLoggedOut: () => void }) {
   const now = new Date();
   const [year, setYear] = useState(now.getFullYear());
   const [month, setMonth] = useState(now.getMonth() + 1);

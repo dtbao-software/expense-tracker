@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { CircleAlert } from "lucide-react";
 import * as api from "@/lib/api";
 import type { User } from "@/lib/api";
@@ -11,18 +11,35 @@ import { Field } from "./Section";
 import Footer from "./Footer";
 
 /**
- * Sign-in for the web app. Visible labels and the standard autocomplete tokens so
- * a password manager fills both fields; paste is never blocked. The installers sit
- * underneath because a first-time visitor often came here to get the desktop app.
+ * Sign-in. Visible labels and the standard autocomplete tokens so a password
+ * manager fills the fields; paste is never blocked.
+ *
+ * - Web: the page is already on the server; the installers sit underneath because
+ *   a first-time visitor often came here to get the desktop app.
+ * - Desktop: the app also needs the server's address, prefilled from the last
+ *   connection so signing in again only needs the account.
  */
 export default function Login({ onLoggedIn }: { onLoggedIn: (user: User) => void }) {
+  const [serverUrl, setServerUrl] = useState("");
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
 
+  useEffect(() => {
+    if (!api.inDesktopApp) return;
+    api
+      .connection()
+      .then((c) => setServerUrl(c.serverUrl))
+      .catch(() => {});
+  }, []);
+
   async function submit(e: React.FormEvent) {
     e.preventDefault();
+    if (api.inDesktopApp && !serverUrl.trim()) {
+      setError("Hãy nhập địa chỉ máy chủ.");
+      return;
+    }
     if (!username.trim() || !password) {
       setError("Hãy nhập tên tài khoản và mật khẩu.");
       return;
@@ -30,7 +47,7 @@ export default function Login({ onLoggedIn }: { onLoggedIn: (user: User) => void
     setBusy(true);
     setError("");
     try {
-      onLoggedIn(await api.login(username, password));
+      onLoggedIn(await api.login(username, password, serverUrl));
     } catch (err) {
       setError(api.errorText(err));
       setPassword("");
@@ -47,10 +64,31 @@ export default function Login({ onLoggedIn }: { onLoggedIn: (user: User) => void
         <Card className="w-full max-w-sm">
           <CardHeader>
             <CardTitle className="font-display text-xl">Quản lý chi tiêu</CardTitle>
-            <CardDescription>Đăng nhập để xem sổ chi tiêu của bạn.</CardDescription>
+            <CardDescription>
+              {api.inDesktopApp
+                ? "Kết nối tới máy chủ chi tiêu của bạn."
+                : "Đăng nhập để xem sổ chi tiêu của bạn."}
+            </CardDescription>
           </CardHeader>
           <CardContent>
             <form onSubmit={submit} className="space-y-4" noValidate>
+              {api.inDesktopApp && (
+                <Field id="login-server" label="Địa chỉ máy chủ" hint="Ví dụ: https://chitieu.example.com">
+                  <Input
+                    id="login-server"
+                    name="server"
+                    type="url"
+                    inputMode="url"
+                    autoComplete="url"
+                    autoCapitalize="none"
+                    spellCheck={false}
+                    aria-describedby="login-server-hint"
+                    placeholder="https://"
+                    value={serverUrl}
+                    onChange={(e) => setServerUrl(e.target.value)}
+                  />
+                </Field>
+              )}
               <Field id="login-username" label="Tên tài khoản">
                 <Input
                   id="login-username"
@@ -58,6 +96,7 @@ export default function Login({ onLoggedIn }: { onLoggedIn: (user: User) => void
                   autoComplete="username"
                   autoCapitalize="none"
                   spellCheck={false}
+                  // The desktop form usually has the server prefilled already.
                   autoFocus
                   value={username}
                   onChange={(e) => setUsername(e.target.value)}
@@ -89,17 +128,19 @@ export default function Login({ onLoggedIn }: { onLoggedIn: (user: User) => void
           </CardContent>
         </Card>
 
-        <Card className="w-full max-w-sm">
-          <CardHeader>
-            <CardTitle>Ứng dụng cho máy tính</CardTitle>
-            <CardDescription>
-              Nhập nhanh bằng Ctrl+Alt+N, nhắc khi chưa ghi khoản nào. Dùng chung tài khoản này.
-            </CardDescription>
-          </CardHeader>
-          <CardContent>
-            <Downloads />
-          </CardContent>
-        </Card>
+        {!api.inDesktopApp && (
+          <Card className="w-full max-w-sm">
+            <CardHeader>
+              <CardTitle>Ứng dụng cho máy tính</CardTitle>
+              <CardDescription>
+                Nhập nhanh bằng Ctrl+Alt+N, nhắc khi chưa ghi khoản nào. Dùng chung tài khoản này.
+              </CardDescription>
+            </CardHeader>
+            <CardContent>
+              <Downloads />
+            </CardContent>
+          </Card>
+        )}
 
         <Footer />
       </div>

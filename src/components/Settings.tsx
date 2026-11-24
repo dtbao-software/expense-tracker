@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { CircleAlert, CircleCheck, Clock, FolderOpen } from "lucide-react";
+import { CircleAlert, CircleCheck, Clock } from "lucide-react";
 import * as api from "@/lib/api";
 import type { Category, User } from "@/lib/api";
 import { categoryHue } from "@/lib/format";
@@ -17,9 +17,9 @@ type Props = {
   categories: Category[];
   /** Ask the app shell to reload categories after a change. */
   onCategoriesChanged: () => Promise<void>;
-  /** The signed-in account (web app); absent in the desktop app. */
-  user?: User | null;
-  onLoggedOut?: () => void;
+  /** The signed-in account. */
+  user: User;
+  onLoggedOut: () => void;
 };
 
 export default function Settings({ categories, onCategoriesChanged, user, onLoggedOut }: Props) {
@@ -31,7 +31,6 @@ export default function Settings({ categories, onCategoriesChanged, user, onLogg
   const [reminderTime, setReminderTime] = useState("20:00");
   const [reminderOn, setReminderOn] = useState(true);
   const [autostart, setAutostart] = useState(false);
-  const [dataPath, setDataPath] = useState("");
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const bannerRef = useRef<HTMLDivElement>(null);
@@ -52,10 +51,9 @@ export default function Settings({ categories, onCategoriesChanged, user, onLogg
         setReminderOn(s.reminder_enabled !== "0");
       })
       .catch((e) => setError(api.errorText(e)));
-    // Tray, autostart and the data file exist only in the desktop app.
+    // Tray and autostart exist only in the desktop app.
     if (!api.inDesktopApp) return;
     api.isAutostart().then(setAutostart).catch((e) => setError(api.errorText(e)));
-    api.dataFilePath().then(setDataPath).catch((e) => setError(api.errorText(e)));
   }, []);
 
   function report(e: unknown) {
@@ -72,8 +70,9 @@ export default function Settings({ categories, onCategoriesChanged, user, onLogg
     setReminderTime(value);
     try {
       await api.setSetting("reminder_time", value);
-      // Let the new time fire today even if the old one already did.
-      await api.setSetting("reminder_last_fired", "");
+      // Let the new time fire today even if the old one already did. The marker is
+      // this machine's, kept by the desktop app beside its server connection.
+      await api.resetReminderToday();
       announce(`Đã đặt giờ nhắc lúc ${value}.`);
     } catch (e) {
       report(e);
@@ -237,10 +236,8 @@ export default function Settings({ categories, onCategoriesChanged, user, onLogg
         </Section>
 
         <div className="space-y-4">
-          {user && onLoggedOut && (
-            <AccountSection user={user} onLoggedOut={onLoggedOut} announce={announce} report={report} />
-          )}
-          {user?.isAdmin && <UsersSection self={user} announce={announce} report={report} />}
+          <AccountSection user={user} onLoggedOut={onLoggedOut} announce={announce} report={report} />
+          {user.isAdmin && <UsersSection self={user} announce={announce} report={report} />}
           {!api.inDesktopApp && (
             <Section title="Tải ứng dụng" hint="Bản cho máy tính: nhập nhanh bằng Ctrl+Alt+N và nhắc khi chưa ghi khoản nào.">
               <Downloads />
@@ -288,18 +285,6 @@ export default function Settings({ categories, onCategoriesChanged, user, onLogg
                 />
               </Section>
 
-              <Section title="Dữ liệu" hint="Tệp dữ liệu nằm trong thư mục cài đặt ứng dụng; sao lưu bằng cách copy tệp này.">
-                <p className="rounded-xl bg-surface-2 px-3 py-2 text-xs break-all">{dataPath || "…"}</p>
-                <Button
-                  variant="secondary"
-                  onClick={() => api.revealDataFile().catch(report)}
-                  disabled={!dataPath}
-                  className="mt-2 w-full"
-                >
-                  <FolderOpen />
-                  Mở thư mục chứa dữ liệu
-                </Button>
-              </Section>
             </>
           )}
         </div>
