@@ -1229,7 +1229,7 @@ dependencies = [
 
 [[package]]
 name = "expense-core"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "chrono",
  "rusqlite",
@@ -1239,7 +1239,7 @@ dependencies = [
 
 [[package]]
 name = "expense-server"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "argon2",
  "axum",
@@ -3158,7 +3158,7 @@ dependencies = [
 
 [[package]]
 name = "quan-ly-chi-tieu"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "chrono",
  "dirs 6.0.0",

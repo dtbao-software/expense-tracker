@@ -10,6 +10,8 @@ The version lives in `package.json` and nowhere else; run
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-11-24
+
 ### Added
 
 - **Keyboard-first entry, built around input time.** Logging a typical expense needs
