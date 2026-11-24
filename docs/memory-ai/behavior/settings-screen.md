@@ -4,9 +4,10 @@ category: behavior
 order: 8
 purpose: The single admin surface — categories, reminder, autostart, and the data folder.
 status: active
-updated: 2026-08-16
-source: src/components/Settings.tsx
-confidence: confirmed
+updated: 2026-11-24
+source: src/components/Settings.tsx, electron/main.js:148-155
+confidence: inferred
+verified_at: 2026-11-24
 keywords: Settings, Switch, revealDataFile, reminder_time, reminder_enabled, isAutostart, dataFilePath
 ---
 
@@ -35,13 +36,19 @@ See [settings-store](../data/settings-store.md).
 ## Autostart
 
 The "Khởi động cùng Windows" `Switch` calls `setAutostart`, then **re-reads**
-`isAutostart` and renders that result rather than the optimistic local value. This
-is defensive: the underlying registry write can fail silently, and showing the
-toggle as on when the OS disagrees would be worse than showing it off. It matters
-more now than it did under Tauri, because `app.setLoginItemSettings` reports no
-error at all — the re-read is the *only* feedback.
+`isAutostart` and renders that result rather than the optimistic local value.
+🟡 *Inferred:* this is defensive — the underlying registry write can fail
+silently, and showing the toggle as on when the OS disagrees would be worse than
+showing it off. It matters more now than it did under Tauri, because
+`app.setLoginItemSettings` returns nothing and reports no error — the re-read is the
+*only* feedback.
 
-🟡 In an unpackaged run this registers `electron.exe` from `node_modules`, not the
+The success notice does **not** follow the re-read: it is chosen from the value the
+user *requested*, so after a write the OS ignored, the switch can show off while
+the notice still says *"Ứng dụng sẽ khởi động cùng Windows."* Trust the switch,
+not the notice.
+
+🟡 *Inferred (Electron behaviour, not in the code):* in an unpackaged run this registers `electron.exe` from `node_modules`, not the
 app. Harmless in dev, but the toggle's state there says nothing about a real
 install.
 

@@ -4,9 +4,10 @@ category: behavior
 order: 2
 purpose: The polling loop that decides whether to nag the user, and why it needs no lock.
 status: active
-updated: 2026-08-16
-source: electron/main.js:141-180, electron/reminder.js:48-68
+updated: 2026-11-24
+source: electron/main.js:159-203, electron/reminder.js:7-63, src/components/Settings.tsx:94-104
 confidence: confirmed
+verified_at: 2026-11-24
 keywords: startScheduler, tick, shouldRemind, parseHhmm, POLL_MS, setInterval, reminder_last_fired, Notification
 ---
 
@@ -60,10 +61,12 @@ stamp does not block today — only an exact match on today's date does.
 Note the last row: once the time has passed, the condition stays true for the rest
 of the day. It is `reminder_last_fired` alone that stops a second notification.
 
-🟡 `parseHhmm` is marginally stricter than the Rust `parse_hhmm` it replaces: it
-requires two digits for the minutes, so `"7:5"` is rejected where Rust accepted it.
-Nothing writes that shape — the UI writes an `<input type="time">` value — so this
-is a tightening, not a regression.
+🟢 `parseHhmm` is marginally stricter than the Rust `parse_hhmm` it replaces: it
+requires two digits for the minutes, so `"7:5"` is rejected where Rust accepted it
+(the Rust version split on `:` and parsed each side as a number — checked in the
+Tauri-era source in git history, `src-tauri/src/reminder.rs`). Nothing writes that
+shape — the UI writes an `<input type="time">` value and `build-run-dev.py` writes
+`"00:01"` — so this is a tightening, not a regression.
 
 ## No lock, and why that is correct now
 
@@ -82,8 +85,11 @@ between the read and the `putSetting`, re-opens the double-fire window that the
 
 ## Edge cases
 
-- **Missing `reminder_last_fired`.** Read as an empty string, which never equals a
-  date, so it reads as "never fired". It is absent until the first fire.
+- **Missing or empty `reminder_last_fired`.** A missing row is read as an empty
+  string, which never equals a date, so it reads as "never fired". The row is
+  absent until the first fire — but it can also exist holding `""`, because the
+  Settings screen writes an empty string to it every time the reminder time
+  changes. Both read the same way.
 - **Malformed `reminder_time`.** The reminder silently never fires. Nothing
   validates on write — see [settings-store](../data/settings-store.md).
 - **Clock across midnight.** The date string is recomputed every tick, so the

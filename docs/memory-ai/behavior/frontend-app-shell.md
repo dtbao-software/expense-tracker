@@ -4,15 +4,16 @@ category: behavior
 order: 5
 purpose: The state App.tsx owns, when it refetches, and the two shortcuts into the input form.
 status: active
-updated: 2026-08-16
-source: src/App.tsx, src/components/Footer.tsx
+updated: 2026-11-24
+source: src/App.tsx, src/components/Footer.tsx, src/components/ExpenseForm.tsx:51-73, src/components/Settings.tsx:60-82
 confidence: confirmed
-keywords: View, reload, focusTick, selectDay, addMonths, previousTotal, Ctrl+N, EMPTY
+verified_at: 2026-11-24
+keywords: View, reload, focusTick, selectDay, addMonths, previousTotal, Ctrl+N, Ctrl+Alt+N, EMPTY
 ---
 
 # Frontend App Shell
 
-> `App.tsx` is the only stateful component: two views, one month at a time, and every child fully controlled by props.
+> `App.tsx` owns the app-level state — two views, one month at a time, the category list — while `ExpenseForm` and `Settings` keep their own local state.
 
 ## State it owns
 
@@ -21,15 +22,24 @@ keywords: View, reload, focusTick, selectDay, addMonths, previousTotal, Ctrl+N, 
 | `view` | `"calendar"` \| `"settings"` — no router, no URL |
 | `year` / `month` | the month being shown |
 | `selected` | the selected day key, `YYYY-MM-DD` |
+| `categories` | the category list, loaded once on mount; `reloadCategories` is handed to `Settings` as `onCategoriesChanged` |
 | `data` | the current `MonthData`, starting at the `EMPTY` sentinel |
 | `previousTotal` | last month's total, for the delta line |
-| `error` | one Vietnamese string, rendered with `role="alert"` |
+| `error` | one Vietnamese string, rendered with `role="alert"`; a successful `reload()` clears it |
 | `focusTick` | a counter — bumping it focuses the amount field |
 
 `TopBar` is defined inline in `App.tsx` and renders the two nav buttons that set
 `view`. When `view === "settings"` the whole calendar side is replaced by
 `<Settings>`; the error banner and `Footer` render in both. `Footer` is a static
 copyright line with no props and no logic.
+
+Not every child is controlled by props. `Calendar`, `MonthSummary` and `DayDetail`
+are; `ExpenseForm` keeps its own form state (amount text, chosen category, note,
+inline error, saving flag, the "saved" line, the remembered category, the Alt-held
+flag) and reads `getSettings()` itself on mount for the remembered category; and
+`Settings` keeps its own reminder, autostart, data-path, edit and notice state and
+fetches those settings itself over IPC on mount. Both mount and unmount with the
+view, so their local state resets when the user switches views.
 
 ## Reload
 
@@ -43,16 +53,26 @@ funnelled through `api.errorText` into the `error` state.
 
 ## Two ways into the input form
 
-Both end the same way — switch to the calendar view, reset `selected` to today,
-bump `focusTick`:
+Both switch to the calendar view and bump `focusTick`, but only the first one
+moves the selection:
 
 - the `open-input` message from the main process, subscribed with
   `api.onOpenInput(openInput)` — the effect returns that call directly, because it
   hands back its own unsubscribe (see
   [renderer-events](../interface/renderer-events.md)) — plus the one-shot
-  `api.takePendingInput()` poll on mount;
-- **Ctrl+N**, a `window` keydown listener (case-insensitive, preventDefault). The
-  shortcut is advertised in the `ExpenseForm` footer.
+  `api.takePendingInput()` poll on mount. This path also **resets `selected` to
+  today**, so a reminder always lands on today's entry;
+- **Ctrl+N**, a `window` keydown listener (case-insensitive, preventDefault). It
+  does **not** touch `selected`: the form keeps whatever day is selected, so an
+  expense entered after Ctrl+N goes to that day, not necessarily today. It is no
+  longer advertised: the form's hint line now shows `Enter` lưu · `Esc` đóng ·
+  `Ctrl+Alt+N` mở từ mọi nơi, and since the amount field is focused on mount,
+  Ctrl+N mostly matters after focus has moved elsewhere.
+
+The system-wide **Ctrl+Alt+N** is not a renderer listener: the main process
+registers it and runs `openInput()`, so it arrives here as the first path above —
+`open-input`, selection reset to today. See
+[tray-and-window-lifecycle](tray-and-window-lifecycle.md).
 
 `focusTick` is a counter rather than a boolean so that repeating the same action
 still triggers the effect.

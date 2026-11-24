@@ -4,9 +4,10 @@ category: interface
 order: 2
 purpose: The one message the main process pushes, and why the same intent is delivered twice.
 status: active
-updated: 2026-08-16
-source: electron/main.js:96-102, electron/preload.cjs:40-45, src/App.tsx:74-84
+updated: 2026-11-24
+source: electron/main.js:118-123, electron/main.js:241-245, electron/preload.cjs:40-45, src/App.tsx:75-86, src/main.tsx:7
 confidence: confirmed
+verified_at: 2026-11-24
 keywords: open-input, take-pending-input, pendingInput, webContents.send, onOpenInput, ipcRenderer.on
 ---
 
@@ -46,18 +47,31 @@ sequenceDiagram
     M->>M: pendingInput = true
     M-->>R: webContents.send("open-input")
     Note over R: listener may not exist yet — message lost
-    R->>M: takePendingInput()  (once, on mount)
+    R->>M: takePendingInput()  (on mount)
     M-->>R: true (and the flag is cleared)
 ```
 
-`takePendingInput` is called exactly once when `App` mounts. Because the handler
-reads and clears in the same synchronous step, a message that *was* received plus
-the mount-time poll cannot open the form twice — whichever arrives second sees
-`false`.
+The two paths are not symmetric:
+
+- **Only `take-pending-input` clears the flag.** Its handler reads and resets
+  `pendingInput` in one synchronous step. The `open-input` listener in `App.tsx`
+  opens the form directly and never touches the flag.
+- **So a live delivery leaves the flag latched.** When the window is already up,
+  the message opens the form and `pendingInput` stays `true`. Nothing polls again
+  until `App` mounts again — a renderer reload, for instance — and that mount
+  reads `true` and opens the form a second time for a reminder already handled.
+- **The poll runs once per mount, not once per process.** `src/main.tsx` wraps
+  `App` in `<React.StrictMode>`, so in a dev run the effect runs twice on the first
+  mount: the first poll clears the flag and the second sees `false`. A packaged
+  build polls once.
+
+A repeated open is harmless in practice — the handler only switches to the
+calendar, selects today and pulses the amount field — but "the flag and the
+message can never both fire" is not a guarantee the code makes.
 
 This is intentional dual delivery, not a redundancy to clean up.
 
-🟡 One case is now looser than it was under Tauri: the flag was an
+⚠️ One case is now looser than it was under Tauri: the flag was an
 `AtomicBool::swap`, and is a plain read-then-write on a `let` binding. It stays
 correct because the main process is single-threaded and the handler is
 synchronous — but only for that reason.

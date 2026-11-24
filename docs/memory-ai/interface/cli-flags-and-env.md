@@ -4,9 +4,10 @@ category: interface
 order: 4
 purpose: Every flag the app accepts and every env var that changes how it runs or builds.
 status: active
-updated: 2026-08-16
-source: electron/main.js:28, electron/main.js:232, electron/reminder.js:22, vite.config.ts, docs/scripts/build-run-dev.py
+updated: 2026-11-24
+source: electron/main.js:41, electron/main.js:266, electron/reminder.js:20, vite.config.ts, docs/scripts/build-run-dev.py:37, docs/scripts/build-run-dev.py:120, docs/scripts/build-run-dev.py:149, docs/scripts/build-run-dev.py:152
 confidence: confirmed
+verified_at: 2026-11-24
 keywords: --autostart, AUTOSTART_FLAG, ELECTRON_RENDERER_URL, --remote-debugging-port
 ---
 

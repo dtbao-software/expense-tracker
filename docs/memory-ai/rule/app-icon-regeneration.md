@@ -4,9 +4,10 @@ category: rule
 order: 8
 purpose: How to change the app icon without breaking the tray, and which three files must move together.
 status: active
-updated: 2026-08-16
-source: app-icon.svg, README.md, electron-builder.yml, electron/main.js:60, electron/main.js:113
+updated: 2026-11-24
+source: app-icon.svg, README.md, electron-builder.yml, electron/main.js:73, electron/main.js:126-127
 confidence: confirmed
+verified_at: 2026-11-24
 keywords: app-icon.svg, build/icon.ico, electron/icons/icon.png, electron/icons/tray.png, nativeImage, Tray
 ---
 
@@ -30,14 +31,21 @@ only `build/icon.ico` leaves a stale tray icon with no error anywhere.
 The split between `build/` and `electron/icons/` is not cosmetic either. Anything
 the *running app* loads must be inside `files:` in `electron-builder.yml`;
 `build/` is consumed by the packager and never copied into `app.asar`. An icon put
-only in `build/` and referenced from `main.js` throws at runtime in the packaged
-app while working perfectly in dev.
+only in `build/` and referenced from `main.js` works in dev, where `build/` is on
+disk, and breaks in the packaged app. How it breaks depends on the consumer:
+`new Tray(...)` throws *"Failed to load image from path …"*, while a
+`BrowserWindow` `icon` with a bad path is silently ignored (both checked against
+Electron 43.4.0).
 
 ## The procedure
 
 1. Edit `app-icon.svg`.
 2. Rasterise it to the three files above. The repo carries no rasteriser — use
    Inkscape, `npx svgexport`, or any tool that produces a multi-size `.ico`.
+   **Ignore the header comment in `app-icon.svg`:** it still says to regenerate
+   `src-tauri/icons/` with `pnpm tauri icon app-icon.svg`. That is a known stale
+   instruction from the Tauri era — there is no `src-tauri/` and no Tauri CLI any
+   more.
 3. Check `electron/icons/tray.png` at 100 % before committing. It is the smallest
    and the one most likely to turn to mud.
 4. Commit all three together with the SVG.

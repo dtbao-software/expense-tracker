@@ -4,15 +4,16 @@ category: architecture
 order: 1
 purpose: What the product is, which stack it runs on, and how the tree is layered.
 status: active
-updated: 2026-08-16
-source: package.json, README.md, electron/main.js, electron/db.js, electron/reminder.js, electron/preload.cjs, src/main.tsx, src/App.tsx
+updated: 2026-11-24
+source: package.json, README.md, electron/main.js, electron/db.js, electron/reminder.js, electron/preload.cjs, src/main.tsx, src/App.tsx, src/lib/quick-entry.ts
 confidence: confirmed
-keywords: expense-tracker, Electron, React 19, node:sqlite, preload, contextBridge, window.api, pnpm
+verified_at: 2026-11-24
+keywords: expense-tracker, Electron, React 19, node:sqlite, preload, contextBridge, window.api, quick-entry.ts, pnpm
 ---
 
 # Tech Stack and Module Layout
 
-> A Windows-only desktop expense tracker: a React 19 renderer talking to an Electron main process over ~15 IPC channels, with SQLite as the only store.
+> A Windows-only desktop expense tracker: a React 19 renderer talking to an Electron main process over 15 invoke channels plus one push event, with SQLite as the only store.
 
 ## The product
 
@@ -47,8 +48,10 @@ component library, no ORM — plain hooks, hand-written components, hand-written
 **`node:sqlite` is the load-bearing choice.** It removes the one thing that makes
 Electron + SQLite painful: a native module (`better-sqlite3`, `node-sqlite3`) that
 must be rebuilt against Electron's ABI and unpacked from the asar. Verified working
-under Electron 43 / Node 24.18. It is still flagged experimental by Node, which is
-the risk that choice carries.
+under Electron 43.4.0, whose bundled Node is 24.18.1: the whole `electron/*.test.js`
+suite passes on it. Node does not yet mark the module Stable — its docs list it as
+Stability 1.2, release candidate (since v24.15.0) — which is the risk that choice
+carries.
 
 ## Tree
 
@@ -58,15 +61,19 @@ index.html                document shell, mounts #root
 electron-builder.yml      packaging: NSIS, per-user, what ships
 src/
   main.tsx                React root, imports index.css
-  App.tsx                 the only stateful shell; owns view/month/selection state
-  components/             presentational, fully controlled by props
+  App.tsx                 the shell; owns view/month/selection and the category list
+  components/             UI; ExpenseForm and Settings keep local state and call api.ts
   lib/api.ts              the ONLY IPC boundary; wraps window.api
   lib/format.ts           money + date pure helpers
+  lib/quick-entry.ts      entry-form pure helpers (k/tr scaling, default category,
+                          Alt+digit); no imports, so node --test runs it directly
+  lib/quick-entry.test.js its node:test suite (plain JS importing the .ts file)
   lib/picker.ts           native date/time picker workaround
   vite-env.d.ts           declares window.api for TypeScript
   index.css               theme tokens + Tailwind v4 entry
 electron/
-  main.js                 composition root: window, tray, autostart, scheduler, IPC
+  main.js                 composition root: window, tray, global shortcut, autostart,
+                          scheduler, IPC
   preload.cjs             contextBridge; the whole renderer-visible surface
   db.js                   SQLite: schema, queries, validation, Vietnamese errors
   reminder.js             pure reminder decision + the settings keys
@@ -98,9 +105,13 @@ Rules the layering enforces:
   process only through `preload.cjs` — `contextIsolation` and `sandbox` are both
   on, `nodeIntegration` is off. See [ipc-contract](../interface/ipc-contract.md).
 - **`db.js` and `reminder.js` never import `electron`.** That is what lets
-  `node --test` run them with no Electron binary and no display. `main.js` is the
-  only module allowed to import `electron`. See
+  `node --test` run them with no Electron binary and no display. `main.js` and
+  `preload.cjs` are the only modules that import `electron`. See
   [db-module-api](../interface/db-module-api.md).
+- **`src/lib/quick-entry.ts` imports nothing.** It holds the entry form's pure
+  decisions so `node --test` can load it through type stripping; anything needing
+  React, the DOM or `api.ts` stays in the component. See
+  [testing-conventions](../rule/testing-conventions.md).
 - **`main.js` holds the wiring and the scheduler, not the SQL.** See
   [app-startup](../behavior/app-startup.md).
 

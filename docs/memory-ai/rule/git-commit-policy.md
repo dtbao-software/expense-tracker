@@ -4,33 +4,62 @@ category: rule
 order: 6
 purpose: Branch flow, commit message style, and what automation may and may not push.
 status: active
-updated: 2026-08-15
-source: .claude/gitconfig.yml, git log
-confidence: confirmed
-keywords: auto_push, protected_branches, push_set_upstream, Conventional Commits, developing
+updated: 2026-11-24
+source: .claude/gitconfig.yml, .gitignore, conversation
+confidence: inferred
+verified_at: 2026-11-24
+keywords: auto_push, protected_branches, push_set_upstream, Conventional Commits, developing, v0.1.0
 ---
 
 # Git and Commit Policy
 
 > Conventional Commits in English, one logical change per commit, and no automated push to `main` / `master` / `developing`.
 
-## Branch flow
+## Branch flow — the policy
 
-`main` is the release branch; `developing` is where work lands. Feature work goes on
-a topic branch named with its Conventional Commit type — `feat/`, `fix/`, `chore/`,
-`ci/`, `docs/` — and merges into `developing` with `--no-ff`, so the merge commit
-records the branch. Topic branches are kept after merging, not deleted.
+`developing` is where work lands. Feature work goes on a topic branch named with its
+Conventional Commit type and merges into `developing` with `--no-ff`, so the merge
+commit records the branch. Topic branches are kept after merging, not deleted.
+
+- 🟡 inferred: `main` is meant to be the release branch. No history supports this
+  yet (see below).
+- 🟡 inferred: the prefixes `fix/`, `ci/` and `docs/` follow the same naming. Only
+  `feat/` and `chore/` branches have ever existed.
+
+## Branch flow — what history shows
+
+As of 2026-11-24:
+
+- Three topic branches exist — `feat/expense-tracker-app`, `chore/app-icon-and-ci`,
+  `chore/release-process` — each merged into `developing` with a merge commit and
+  still present locally.
+- **The only release tag, `v0.1.0`, sits on `developing`**, on the merge commit of
+  `chore/release-process`. `main` is behind: it stops at the merge of
+  `feat/expense-tracker-app` and does not contain the release commit
+  `chore(release): v0.1.0`. `main` has not moved since it reached that first
+  merge commit.
+- **The Electron conversion went straight onto `developing`** as three commits
+  (`build(electron)`, `ci(build)`, `docs(memory)`), with no topic branch and no
+  merge commit — an exception to the topic-branch flow above.
 
 ## Commit messages
 
 `type(scope): summary`, imperative, lowercase after the colon, no trailing period,
-**in English** even though the product UI is Vietnamese. Types in use: `feat`,
-`fix`, `chore`, `build`, `ci`, `style`, `refactor`, `docs`, `test`. Scopes seen:
-`ui`, `settings`, `reminder`, `icon`, `installer`, `scripts`, `dev`, `electron`
-(formerly `src-tauri`).
+**in English** even though the product UI is Vietnamese.
+
+Types actually used so far: `feat`, `fix`, `chore`, `build`, `ci`, `style`,
+`docs`. `refactor` and `test` are valid Conventional Commit types but have not been
+used yet.
+
+Scopes actually used so far: `ui`, `db`, `reminder`, `settings`, `icon`,
+`installer`, `scripts`, `dev`, `app`, `release`, `memory`, `build`, `src-tauri`
+(the Rust crate, now removed) and `electron` (the main process that replaced it).
+Two commits carry no scope (`chore: initialize repository` and the first `ci:`
+commit).
 
 Never mix a functional change with a formatting-only change in one commit — that is
-what the `style(...)` type is for.
+what the `style(...)` type is for (the one example is `style(src-tauri): apply
+rustfmt`).
 
 **One documented exception:** a release commit, `chore(release): vX.Y.Z`, bundles
 everything the release needs — the version, the changelog section, the README badge
@@ -57,3 +86,4 @@ gets to run on it.
 
 - [ci-pipeline](ci-pipeline.md)
 - [dev-and-release-commands](dev-and-release-commands.md)
+- [release-process](release-process.md)

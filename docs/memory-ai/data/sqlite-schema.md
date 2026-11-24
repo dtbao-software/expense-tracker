@@ -5,8 +5,9 @@ order: 1
 purpose: Every table, constraint, index and seed row the database is created with.
 status: active
 updated: 2026-08-16
-source: electron/db.js:66-98, electron/main.js:52-58
+source: electron/db.js:66-98, electron/main.js:65-71
 confidence: confirmed
+verified_at: 2026-11-24
 keywords: categories, expenses, settings, amount_vnd, spent_on, idx_expenses_spent_on, initSchema, data.db, dev-data.db, node:sqlite
 ---
 

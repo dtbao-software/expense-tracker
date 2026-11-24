@@ -4,9 +4,10 @@ category: architecture
 order: 2
 purpose: How the frontend is built and served, and which knobs the dev loop depends on.
 status: active
-updated: 2026-08-16
+updated: 2026-11-24
 source: package.json, vite.config.ts, tsconfig.json, tsconfig.node.json, index.html, .gitignore, electron/main.js
 confidence: confirmed
+verified_at: 2026-11-24
 keywords: port 1430, strictPort, ELECTRON_RENDERER_URL, base ./, isPackaged, dev-data.db, noEmit
 ---
 
@@ -52,7 +53,7 @@ on the dev machine. `strictPort` means Vite **fails** rather than silently movin
 to another port — which is what keeps Electron from loading a dead URL, and why
 `docs/scripts/build-run-dev.py` probes the port before starting and again after.
 
-Two other Vite settings matter:
+Three other Vite settings matter:
 
 - **`base: "./"`** — the packaged app loads `dist/index.html` over `file://`, where
   an absolute `/assets/…` path resolves against the drive root and every asset
@@ -86,7 +87,7 @@ so `pnpm build` in CI catches dead code.
 `tsconfig.node.json` is a separate composite project governing `vite.config.ts`
 itself; it is deliberately **not** strict.
 
-🟡 `electron/` is **not** type-checked. It is plain ESM JavaScript with JSDoc
+⚠️ `electron/` is **not** type-checked. It is plain ESM JavaScript with JSDoc
 annotations, outside every tsconfig include. The `window.api` surface is typed once
 in `src/lib/api.ts` (`ExpenseApi`) and declared on `Window` in `src/vite-env.d.ts`,
 so the renderer side is checked — but nothing verifies that `preload.cjs` actually

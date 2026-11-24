@@ -1,6 +1,6 @@
 ---
 title: Active Context
-updated: 2026-08-16
+updated: 2026-11-24
 ---
 
 # Active Context
@@ -9,63 +9,86 @@ updated: 2026-08-16
 
 ## Current focus
 
-The platform conversion from Tauri v2 (Rust) to Electron, done in the working tree
-and not yet committed. The app is feature-complete and verified; no feature work is
-in flight.
+Fast keyboard entry, shipped in the working tree on 2026-11-24 and not yet
+committed: the new product goal [rule/fast-entry-goal.md](rule/fast-entry-goal.md)
+("fast and clean, optimise input time", also in `CLAUDE.md`) and the code that
+meets it. Earlier the same day the memory bank was re-verified against the source
+and the first sync baseline was recorded at `5f71680`.
 
 ## Recent changes
 
-Uncommitted, on `developing`:
+- **Fast entry.** New `src/lib/quick-entry.ts` (+12 tests in
+  `src/lib/quick-entry.test.js`, wired into `pnpm test`); `ExpenseForm.tsx`
+  rewritten for the keyboard path (see
+  [behavior/expense-entry-form.md](behavior/expense-entry-form.md)); `main.js`
+  registers the global `Control+Alt+N` and a new `hide-window` channel
+  (preload + `api.ts`). The save error now goes through `api.errorText`, fixing the
+  `Error: ` prefix. Design guidance from `/ui-ux-pro-max` and `/apple-design`
+  applied per [rule/ui-design-skills.md](rule/ui-design-skills.md).
+- **Found while testing:** `window.close()` from the renderer destroys the page
+  instead of hiding the window — hence `hide-window`. Recorded in
+  [interface/ipc-contract.md](interface/ipc-contract.md).
+- **Environment:** `node_modules` had to be rebuilt (`CI=true pnpm install
+  --frozen-lockfile`) because the repo moved from
+  `E:\Baotd\source_code\software\expense-tracker` and pnpm's symlinks still pointed
+  there; `tsc` and Electron were unreachable until then. The lockfile is unchanged.
+- New rule [rule/ui-design-skills.md](rule/ui-design-skills.md) (project owner's
+  decision, 2026-11-24): any UI design work loads `/ui-ux-pro-max:ui-ux-pro-max`
+  and `/apple-design` first; project tokens and conventions still win. Pointer
+  added to `CLAUDE.md`.
+- `CLAUDE.md`'s Project Memory block replaced with the current skill block:
+  sessions start from `context` / state files, not the full `memory.md`.
+- Bootstrap review of all 30 pre-existing durable docs: factual fixes (14 IPC
+  channels not 15; the FK does refuse a category delete; Ctrl+N keeps the
+  selected day; the open-input dedupe flow; `openPicker` takes the event; the real
+  `src/` diff of the conversion; commit types and branches actually used), stale
+  line ranges re-derived with `grep -n`, `verified_at` added. Warning notes inside
+  confirmed docs now use ⚠️ so 🟡 only ever means inferred.
+- The review found ten confirmed defects in code, scripts and repo state; they
+  are listed in [progress.md](progress.md) under Known issues. No application
+  source was changed. (The bank's old signing advice was also wrong — electron-builder
+  26 keeps certificate options under `win.signtoolOptions` — and is corrected in
+  [rule/release-process.md](rule/release-process.md).)
 
-- `src-tauri/` deleted. New `electron/` holds `main.js` (window, tray, autostart,
-  scheduler, 15 IPC handlers), `preload.cjs` (the `window.api` bridge), `db.js`
-  (`node:sqlite`), `reminder.js` (pure decision), and two `node:test` suites.
-- `src/` touched in three places only: `App.tsx` uses `api.onOpenInput`,
-  `Settings.tsx` uses `api.revealDataFile`, and `lib/api.ts` calls `window.api`
-  instead of `invoke`. `vite-env.d.ts` declares that global.
-- `vite.config.ts` gained `base: "./"` and dropped the Tauri env handling.
-- `electron-builder.yml` replaces `tauri.conf.json`; icons split into
-  `build/icon.ico` (installer) and `electron/icons/` (window + tray).
-- The Windows-facing name is now `expense-tracker` (`package.json` `name`,
-  `productName`, `executableName`, `shortcutName`). `appId` deliberately stays
-  `com.dtbao.quanlychitieu`, and the in-app Vietnamese strings are untouched.
-- Version moved from `src-tauri/Cargo.toml` to `package.json`; `bump-version.py`,
-  `build-release.py`, `build-run-dev.py`, both workflows, README, CHANGELOG and
-  CLAUDE.md updated to match.
-- The whole memory bank rewritten for the new platform, plus a new
-  `rule/platform-conversion.md`.
+Verification actually run on 2026-11-24 for fast entry: `pnpm build` clean,
+`pnpm test` 28/28, and a dev run driven over CDP with real key events — autofocus,
+`50k`/`2tr`, Enter save + saved line, `Alt+3`, Alt-held badges, Tab into the
+group, arrows, Enter-on-chip save, the category remembered across an app restart,
+Esc clear, Esc hide (page still alive), then a real OS-level Ctrl+Alt+N bringing
+the window back with the amount focused. The test dev database was deleted
+afterwards.
 
-Verification actually run: `pnpm build` clean, 16/16 tests pass, dev run and
-packaged run both driven over CDP through the full `window.api` surface, and the
-reminder observed firing once and then not re-firing on the next tick. The NSIS
-installer builds (`release/expense-tracker-0.1.0-setup.exe`, ~100 MB).
+Verification for the earlier bank review: `pnpm test` 16/16; `compactVnd` executed
+for 1.25M–100M; an in-memory SQLite raw `DELETE` of a used category fails with
+`FOREIGN KEY constraint failed`; Electron 43.4.0 reports Node 24.18.1; every
+`file:line` in the bank checked to be within its file, and a sample checked to
+point at the described code. Session record:
+[sessions/4739417468984676989aa3d9.md](sessions/4739417468984676989aa3d9.md).
 
 ## Next steps
 
-1. Commit the conversion, then run the installer once on a clean profile to confirm
-   the per-user install path and the Windows toast attribution.
-2. Add the first frontend tests around `src/lib/format.ts` — pure functions.
-3. Decide whether to add a linter to replace the dropped `cargo fmt` / clippy gate.
-4. Decide on a schema-migration approach before any column is added.
+1. Commit the fast-entry work and walk the standard path once in the packaged
+   build (the global shortcut and `hide-window` were tested only in a dev run).
+2. Fix `compactVnd` and add `src/lib/format.ts` tests that pin it.
+3. Give the day-detail list room at the default window size (the category chips
+   take three rows).
+4. Fix `bump-version.py` to validate the changelog before writing anything, and
+   prove `release.yml` on a throwaway tag before the next real release.
+5. Bring `main` up to date with `developing` (the release flow assumes it).
+6. Decide on a linter and on a schema-migration approach before adding a column.
 
 ## Active decisions
 
-- **`node:sqlite` over `better-sqlite3`.** Chosen so there is no native module to
-  rebuild against Electron's ABI and nothing to unpack from the asar; verified
-  working on Electron 43 / Node 24.18. Accepted risk: Node still marks it
-  experimental.
-- **The version lives only in `package.json`**, which electron-builder reads
-  directly. `pnpm-lock.yaml` does not record the root package's version, so unlike
-  the Cargo arrangement there is no lockfile to patch alongside it.
-- **`db.js` and `reminder.js` must never import `electron`.** That rule is what
-  lets `pnpm test` run on plain Node in CI with no display.
-- **Preload is `.cjs`** because `sandbox: true` forbids an ESM preload; the package
-  is otherwise `"type": "module"`.
-- The reminder's `FireLock` and the `AtomicBool` pending flag were dropped, not
-  ported — correctness now rests on the main process being single-threaded and
-  `tick` being fully synchronous. Recorded in
-  [rule/platform-conversion.md](rule/platform-conversion.md) as an invariant to
-  protect.
-- `src-tauri/target/` and `src-tauri/gen/` still sit on disk untracked (several GB
-  of Rust build output). Safe to delete; left alone rather than removed silently.
-- CI still does not bundle the installer on a normal push; only a tag does.
+- **Input time is the product metric** — see [rule/fast-entry-goal.md](rule/fast-entry-goal.md).
+- **UI design goes through two skills** — see [rule/ui-design-skills.md](rule/ui-design-skills.md).
+- **The renderer never closes the window**; it asks the main process to hide it
+  (`hide-window`).
+- **`node:sqlite` over `better-sqlite3`**: no native module to rebuild, nothing to
+  unpack from the asar. Accepted risk: not yet stable in Node 24.
+- **The version lives only in `package.json`.**
+- **`db.js` and `reminder.js` never import `electron`**, so `pnpm test` runs on
+  plain Node in CI.
+- **Preload is `.cjs`** because `sandbox: true` forbids an ESM preload.
+- The reminder relies on the single-threaded main process and a fully synchronous
+  `tick` instead of the old Rust `FireLock` — an invariant to protect. See
+  [rule/platform-conversion.md](rule/platform-conversion.md).

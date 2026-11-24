@@ -4,9 +4,10 @@ category: rule
 order: 10
 purpose: Where every Tauri concept landed in Electron, and which invariants the move quietly changed.
 status: active
-updated: 2026-08-16
-source: electron/, electron-builder.yml, CHANGELOG.md
-confidence: confirmed
+updated: 2026-11-24
+source: electron/, electron-builder.yml, CHANGELOG.md, vite.config.ts, src/lib/api.ts
+confidence: inferred
+verified_at: 2026-11-24
 keywords: Tauri, Electron, conversion, migration, invoke, listen, plugin, node:sqlite, rusqlite, FireLock
 ---
 
@@ -14,8 +15,19 @@ keywords: Tauri, Electron, conversion, migration, invoke, listen, plugin, node:s
 
 > Feature parity, unchanged UI, unchanged database file. What moved is the host; what changed underneath is a handful of concurrency and packaging assumptions worth knowing before editing.
 
-The React code was touched in exactly three places: two imports removed and one
-call renamed. Everything else in `src/` is byte-identical.
+The conversion changed four files under `src/`; every other file there is
+byte-identical to the last Tauri commit (`eee2131`):
+
+- `src/App.tsx` — the `listen` import from `@tauri-apps/api/event` is gone, and the
+  `listen("open-input", …)` subscription became `api.onOpenInput(…)`.
+- `src/components/Settings.tsx` — the `revealItemInDir` import from
+  `@tauri-apps/plugin-opener` is gone, and the call became
+  `api.revealDataFile()`.
+- `src/lib/api.ts` — rewritten: the `invoke` wrappers became forwarders onto
+  `window.api`, and the file now declares the `ExpenseApi` type for the bridge.
+- `src/vite-env.d.ts` — gained the global `Window.api: ExpenseApi` declaration.
+
+No other component changed, and no layout or styling changed.
 
 ## Concept map
 
@@ -33,7 +45,7 @@ call renamed. Everything else in `src/` is byte-identical.
 | `tauri-plugin-opener` `revealItemInDir` | `shell.showItemInFolder` | now argument-free; main supplies the path |
 | `TrayIconBuilder` | `new Tray(...)` | needs its own PNG, and must be kept referenced |
 | `on_window_event` `CloseRequested` | `win.on("close")` + `quitting` flag | plus `before-quit`, which Tauri did not need |
-| Tauri bundler (`nsis`) | electron-builder (`nsis`) | ~3 MB → ~100 MB installer |
+| Tauri bundler (`nsis`) | electron-builder (`nsis`) | a few MB → ~100 MB installer (see the cost below) |
 | `beforeDevCommand` | `build-run-dev.py` starts Vite itself | `pnpm dev:app` alone is not a dev run |
 | `src-tauri/Cargo.toml` version | `package.json` version | see [release-process](release-process.md) |
 
@@ -70,12 +82,17 @@ the old code was. Each is a thing a future edit can silently break.
 
 ## What the move cost
 
-- The installer went from a few MB to ≈100 MB, and the unpacked app to ≈356 MB.
+- The installer grew from a few MB to roughly 100 MB. 🟡 inferred (measured at the
+  2026-08-16 build): the commit history records about 2.8 MB for the Tauri setup
+  and about 96 MB for the Electron one, and the unpacked app at ≈356 MB. There is
+  no `release/` build in the tree to re-measure.
 - `cargo fmt --check` and `clippy -D warnings` had no replacement configured, so
   the project now has no linter. See [ci-pipeline](ci-pipeline.md).
-- `node:sqlite` is still marked experimental by Node, verified working on Electron
-  43 / Node 24.18. A future Electron that drops or changes it is the standing risk
-  this choice carries.
+- `node:sqlite` is the standing risk. The installed Electron is 43.4.0, which
+  bundles Node 24.18.1; under it `node:sqlite` loads and runs a query without
+  printing an `ExperimentalWarning` (checked 2026-11-24). 🟡 inferred: Node still
+  does not list the module as stable, so a future Electron that changes or drops
+  it would break the data layer.
 
 ## See also
 

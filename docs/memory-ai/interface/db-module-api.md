@@ -7,6 +7,7 @@ status: active
 updated: 2026-08-16
 source: electron/db.js, electron/reminder.js
 confidence: confirmed
+verified_at: 2026-11-24
 keywords: open, initSchema, insertExpense, removeExpense, monthData, dayTotal, allCategories, insertCategory, renameCategory, removeCategory, allSettings, setting, putSetting, validDate, sqlErr, shouldRemind, parseHhmm, dateKey, DatabaseSync
 ---
 

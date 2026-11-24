@@ -4,9 +4,10 @@ category: behavior
 order: 6
 purpose: How the month grid is laid out and shaded, and what the summary header computes.
 status: active
-updated: 2026-08-15
-source: src/components/Calendar.tsx, src/components/MonthSummary.tsx
-confidence: confirmed
+updated: 2026-11-24
+source: src/components/Calendar.tsx, src/components/MonthSummary.tsx, src/lib/format.ts, src/index.css
+confidence: inferred
+verified_at: 2026-11-24
 keywords: Calendar, MonthSummary, leadingBlanks, compactVnd, heat, intensity, onShift, onToday
 ---
 
@@ -36,7 +37,8 @@ background = rgba(var(--heat), intensity)
 ```
 
 The `0.1` floor matters: without it a small amount next to one huge day would be
-invisible. The ceiling is 0.55, so text stays readable. `--heat` is stored as an
+invisible (the code comment says as much). The ceiling is 0.55; 🟡 *inferred:* it
+is kept that low so the text stays readable. `--heat` is stored as an
 `"R, G, B"` triple rather than a hex value precisely so it can be dropped into
 `rgba()`.
 
@@ -64,10 +66,12 @@ It computes:
 The summary line reads *"{n} ngày có chi tiêu · trung bình {formatVnd(average)}/ngày"*,
 or a zero-state sentence. The delta line renders **only when `previousTotal > 0`**,
 with an up/down glyph coloured `--danger` when spending rose and `--accent` when it
-fell, plus the percentage when it can be computed.
+fell (an unchanged total also gets the down glyph and `--accent`), plus the
+percentage when it can be computed.
 
-Note the average divides by days that had spending, not by days in the month — a
-deliberate choice that keeps a sparse month from reading as artificially cheap.
+Note the average divides by days that had spending, not by days in the month, so
+a sparse month does not read as artificially cheap. 🟡 *Inferred:* that this is a
+deliberate choice — no comment in the code states the intent.
 
 ## See also
 

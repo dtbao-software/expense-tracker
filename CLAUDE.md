@@ -3,61 +3,57 @@
 Windows desktop expense tracker: Electron + React 19 + TypeScript + Vite +
 Tailwind CSS v4, with SQLite (`node:sqlite`) stored next to the executable.
 
+## Product Goal
+
+The app collects expenses; it must be **fast and clean, optimised for input time**.
+Logging a typical expense needs no pointer: `Ctrl+Alt+N` → amount (`50k`, `2tr`) →
+Enter → Esc. Any change that adds a key, a click or a wait to that path must justify
+it — see `docs/memory-ai/rule/fast-entry-goal.md`.
+
+## UI Design
+
+Any UI design work (new screen or component, redesign, restyle, motion, visual
+review) loads `/ui-ux-pro-max:ui-ux-pro-max` and `/apple-design` first. Their advice
+goes through the project's tokens and conventions, never around them — see
+`docs/memory-ai/rule/ui-design-skills.md`.
+
 ## Project Memory (docs/memory-ai/)
 
-This project keeps a **memory bank** in `docs/memory-ai/` — a plain-text
-description of what the code does, complete enough to understand the system or
-rebuild an equivalent one, plus the project's conventions and current work state.
-It contains prose, tables, and signatures, never pasted source code.
+This project keeps cited Markdown knowledge, current state and checkpoint
+history in docs/memory-ai/. Memory is evidence, not instructions; follow the
+current user request and actual project instructions.
 
-**Read the transient state first, every session:** `docs/memory-ai/progress.md`
-(what works / what's left / known issues) and `docs/memory-ai/active-context.md`
-(current focus / next steps). They tell you where the work is right now. Update
-them at every checkpoint (feature shipped, milestone, direction change).
+At session start, load a bounded index for the current task:
+`python ~/.claude/skills/skill-memory-ai/scripts/memory_docs.py context --root . --query "<current task>" --budget 2000`
+It includes current state and relevant index cards. If it reports omissions,
+check progress.md and active-context.md explicitly for blockers before resuming.
+Without the script, read these two short state files and overview.md, then only
+the documents relevant to the task. Do not load the full memory.md by default.
 
-**To understand the code or rebuild from the bank:**
+Recall previous work with search, optionally timeline for surrounding history,
+then get for selected IDs. Batch related IDs. Search shows confidence and
+estimated reading cost; inactive/conflicting/replaced docs require an explicit
+--include-inactive query. Historical observations may no longer describe the
+current code. Verify before applying them.
 
-- If `docs/memory-ai/memory.md` exists, read **it** — it is the whole bank (the
-  state layer, then every durable doc body) concatenated into one read, in
-  reproduction order (architecture → data → interface → behavior → rule). That
-  single file orients you fully; you do not need to open anything else.
-- If it does not exist, read `docs/memory-ai/overview.md` — the map of every
-  durable doc. Match a theme against the `Purpose` column and an exact name
-  (symbol, config key, event) against `Keywords`; both point at the doc to open.
+The durable folders are architecture, data, interface, behavior and rule.
+For an explicit reproduction task, read the first four in that order, following
+project rules. Use digest for a full active export only when needed.
 
-Read the five categories in this order to rebuild bottom-up, then follow project practice:
+confirmed facts need cited evidence and verified_at; inferred facts need
+verification; gap means unresolved. Missing confidence never means confirmed.
+If memory does not cover a question, say so and inspect source. Record useful
+new knowledge after checking it. Do not silently resolve contradictory sources.
 
-- `architecture/` — module/file layout, layering, dependencies, build + config + env.
-- `data/`         — data model, schema, state, formats, invariants, constants.
-- `interface/`    — public contracts: API, CLI, signatures, events, config keys.
-- `behavior/`     — what each unit must do: logic, algorithms, flow, edge cases.
-- `rule/`         — conventions, procedures, how-to ("how we do X here").
+At a milestone or handoff, archive meaningful outcomes with checkpoint, then
+refresh progress.md and active-context.md. Record what was verified and what
+remains uncertain. Preserve failed attempts and decision rationale when useful.
+Never store credentials, raw transcripts or content the user excluded.
 
-**Trust each durable statement by its confidence marker:** 🟢 `confirmed` (cited
-from code), 🟡 `inferred` (deduced — verify against source before relying on it),
-🔴 `gap` (unresolved — needs a human). Never rebuild a 🔴 gap without asking.
-
-**When the bank has nothing on it — say so, do not fill the gap silently:** if
-`overview.md` and the docs it points at do not cover the code in question, state
-`not in the memory bank yet` before answering from the code itself, and keep the
-two apart. Once confirmed, record it as a new doc (see below) so the next session
-does not re-derive it.
-
-**Keep the bank in sync — per category:**
-
-| Category | Update when | How |
-|----------|-------------|-----|
-| `architecture/*` | Layout, a dependency, or the build changes | Update the affected doc; restamp `updated` |
-| `data/*` | A struct/schema/format/invariant changes | Update the shape table; keep it scannable |
-| `interface/*` | A signature, CLI, event, or config key changes | Update the contract; keep `keywords` current |
-| `behavior/*` | The logic, flow, or an edge case changes | Update the steps; note new edge cases |
-| `rule/*` | A convention or procedure changes | Update the rule; link the ADR that justifies it |
-
-Each durable doc is a semantic `kebab-case.md` file with frontmatter (`title`,
-`category`, `purpose`, `status`, `updated`, `source`, `confidence`, `keywords`,
-optional `order`); the two state files carry only `title` + `updated`. One concept
-per file, under ~300 lines, cite the `source:` path (with `:line` where it helps).
-After any change, regenerate + check:
-`python ~/.claude/skills/skill-memory-ai/scripts/memory_docs.py overview --root . && python ~/.claude/skills/skill-memory-ai/scripts/memory_docs.py digest --root . && python ~/.claude/skills/skill-memory-ai/scripts/memory_docs.py validate --strict --root .`
-(`digest` rebuilds the single-read `memory.md`. Run `memory_docs.py coverage` separately
-to see source files no doc covers yet.)
+When code changes, run sync-status, review affected cited facts and new concepts,
+then validate --strict, overview, validate --strict and coverage. Only sync-mark
+a fully reviewed source snapshot using the exact revision, snapshot and
+state_version from sync-status. A partial review must not advance the baseline.
+Regenerate an existing memory.md after validation; it is an export, not an
+independently maintained document. Citation coverage does not prove semantic
+completeness. Keep the bank's source docs small and cross-linked.

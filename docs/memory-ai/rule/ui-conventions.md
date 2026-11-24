@@ -4,10 +4,11 @@ category: rule
 order: 3
 purpose: Three cross-component conventions: category colour, the native picker overlay, and money display.
 status: active
-updated: 2026-08-15
-source: src/lib/format.ts:89-93, src/lib/picker.ts, src/components/ExpenseForm.tsx, src/components/Settings.tsx
+updated: 2026-11-24
+source: src/lib/format.ts:89-93, src/lib/picker.ts:10-28, src/components/ExpenseForm.tsx, src/components/Settings.tsx
 confidence: confirmed
-keywords: categoryHue, CATEGORY_HUES, openPicker, showPicker, formatVnd, compactVnd
+verified_at: 2026-11-24
+keywords: categoryHue, CATEGORY_HUES, openPicker, openPickerOnKey, showPicker, formatVnd, compactVnd
 ---
 
 # UI Conventions
@@ -18,7 +19,9 @@ keywords: categoryHue, CATEGORY_HUES, openPicker, showPicker, formatVnd, compact
 
 There is no colour column on `categories`. `categoryHue(id)` indexes a fixed hue
 palette — `[214, 152, 25, 340, 265, 190, 45, 0]` — with `abs(id - 1) % 8`, and every
-chip renders as `hsl(hue 65% 42% / α)`.
+use renders it as `hsl(hue 65% 42%)`: with an alpha (`/ 0.18`) for the tinted icon
+backgrounds in the day list and Settings, and opaque for the selected chip in the
+entry form.
 
 The effect: a category keeps the same accent everywhere (day list, form chips,
 settings) with nothing persisted, and the eight seeded categories each get a
@@ -27,15 +30,21 @@ would reshuffle every colour. Use `categoryHue` — never pick a colour locally.
 
 ## Native date/time pickers are overlaid, not styled
 
-Chromium renders `<input type="date">` in the browser locale, which does not match
-the Vietnamese formatting used everywhere else. The workaround, in `src/lib/picker.ts`:
+Chromium renders `<input type="date">` / `type="time"` in the webview locale
+(`08/14/2026`, `8:00 PM`), which does not match the Vietnamese formatting used
+everywhere else. The workaround, in `src/lib/picker.ts`:
 
-1. show a custom `<span>` with the Vietnamese-formatted label;
+1. show a custom `<span>` with the label the app wants (the date field shows
+   `dd/mm/yyyy`; the reminder field shows the stored `HH:MM`);
 2. position a real `<input type="date">` / `type="time"` on top of it with
    `opacity-0`;
-3. call `openPicker(el)` → `el.showPicker()` from the click or keydown (Enter /
-   Space) handler, because the invisible calendar/clock icon cannot be clicked
-   directly.
+3. wire `onClick={openPicker}` and `onKeyDown={openPickerOnKey}` on that input.
+   Both take the **event**, not the element: `openPicker` reads
+   `event.currentTarget`, returns early when `showPicker` does not exist, calls
+   `preventDefault()`, then `showPicker()`. `openPickerOnKey` forwards only Enter
+   and Space to `openPicker`. This is needed because Chromium opens a time picker
+   only from its clock icon, which is invisible here, so without it the field
+   looked dead.
 
 `showPicker()` throws when there is no user gesture or the picker is already open;
 those exceptions are swallowed on purpose. Used by the date field in `ExpenseForm`
@@ -51,5 +60,6 @@ amount also carries the `.money` class for tabular figures.
 ## See also
 
 - [theme-tokens](theme-tokens.md)
+- [ui-design-skills](ui-design-skills.md)
 - [date-and-money-formats](../data/date-and-money-formats.md)
 - [expense-entry-form](../behavior/expense-entry-form.md)

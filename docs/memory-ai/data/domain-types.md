@@ -4,9 +4,10 @@ category: data
 order: 2
 purpose: The three payload shapes crossing the IPC boundary, and where camelCase comes from.
 status: active
-updated: 2026-08-16
-source: electron/db.js:20-25, electron/db.js:180-240, src/lib/api.ts:1-23, src/vite-env.d.ts, src/App.tsx:12
+updated: 2026-11-24
+source: electron/db.js:18-23, electron/db.js:172-242, electron/db.js:246-266, src/lib/api.ts:1-23, src/vite-env.d.ts, src/App.tsx:12
 confidence: confirmed
+verified_at: 2026-11-24
 keywords: Category, Expense, MonthData, sortOrder, categoryId, spentOn, dayTotals, monthTotal, camelCase, SQL alias
 ---
 
@@ -52,10 +53,11 @@ never has to look a category up while rendering a list.
 `dayTotals` and `monthTotal` are accumulated in the same pass that builds
 `expenses`, so the calendar renders per-day totals without re-summing.
 
-🟡 Ordering note: `dayTotals` was a Rust `BTreeMap` (sorted by key) and is now a
-plain object built in query order. Nothing depends on it — every consumer does a
-key lookup or counts `Object.keys` — but a rebuild that starts iterating it must
-sort explicitly.
+⚠️ Ordering note: `dayTotals` was a Rust `BTreeMap` (sorted by key) and is now a
+plain object built in query order. Nothing depends on the order — consumers do a
+key lookup, count `Object.keys`, or take an order-free maximum over
+`Object.entries` (the calendar's colour scale) — but a rebuild that starts
+iterating it for display must sort explicitly.
 
 ## Where the rename happens
 
@@ -65,10 +67,11 @@ Serde's `rename_all = "camelCase"` is gone. Its job is now done in two places in
 1. the SQL `SELECT … AS categoryId` aliases, and
 2. an explicit `.map()` over each row.
 
-The map is not redundant. `node:sqlite` returns rows as **null-prototype** objects
-and returns INTEGER columns as `number` or `bigint` depending on magnitude; the map
-rebuilds a plain object and forces every numeric field through `Number()`, so what
-crosses the structured-clone boundary is predictable.
+The map is not redundant. `node:sqlite` returns rows as **null-prototype** objects,
+and the map rebuilds each one as a plain object. INTEGER columns already come back
+as `number` (the code never turns on `setReadBigInts`); a value beyond 2^53 makes
+the read throw rather than return a `bigint`. The `Number()` around every numeric
+field is therefore defensive, not a conversion the current driver settings need.
 
 ## Frontend mirror
 

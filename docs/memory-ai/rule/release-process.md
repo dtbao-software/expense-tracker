@@ -4,9 +4,10 @@ category: rule
 order: 9
 purpose: Where the version lives, how to cut a release, and what the tag push triggers.
 status: active
-updated: 2026-08-16
-source: package.json, docs/scripts/bump-version.py, docs/scripts/release-notes.py, .github/workflows/release.yml, CHANGELOG.md
+updated: 2026-11-24
+source: package.json, docs/scripts/bump-version.py:55-90, docs/scripts/bump-version.py:105-116, docs/scripts/release-notes.py, .github/workflows/release.yml, electron-builder.yml, CHANGELOG.md
 confidence: confirmed
+verified_at: 2026-11-24
 keywords: bump-version.py, release-notes.py, release.yml, CHANGELOG.md, git tag, gh release create, electron-builder
 ---
 
@@ -44,9 +45,18 @@ git tag v0.2.0 && git push origin v0.2.0
 `bump-version.py` rewrites the `"version"` key in `package.json` **with a regex,
 not `json.dump`** — reformatting the whole manifest for a three-character change
 would bury the diff. It also rewrites the README badge and turns `## [Unreleased]`
-into `## [X.Y.Z] - <today>` with a fresh empty `Unreleased` above it. It refuses to
-go backwards, refuses a version that already has a changelog section, and refuses
-to reuse the current version unless `--allow-same` is given.
+into `## [X.Y.Z] - <today>` with a fresh empty `Unreleased` above it.
+
+It refuses in two places, and they behave differently:
+
+- **Before writing anything:** a version lower than the current one, or the current
+  version itself without `--allow-same`. Nothing is touched.
+- **Halfway through:** the writes run in the order `package.json` → README badge →
+  `CHANGELOG.md`, and the changelog step is where it refuses a version that
+  already has a `## [X.Y.Z]` section, or a changelog with no `## [Unreleased]`
+  heading. By then `package.json` and the README badge have **already been
+  rewritten**. After such a refusal, check `git diff` and revert those two files
+  (or fix the changelog and re-run with `--allow-same`).
 
 It deliberately does **not** commit and does **not** tag: an edited file can be
 reviewed with `git diff`, a pushed tag cannot be taken back.
@@ -76,9 +86,16 @@ workflow — the release job runs the same gates itself.
 
 ## What is still missing
 
-🟡 The installer is **unsigned**. Windows SmartScreen warns on first run. This was
-true of the Tauri build too and the conversion did not change it; electron-builder
-supports `win.certificateFile` / `certificateSubjectName` when a certificate exists.
+⚠️ The installer is **unsigned**. Windows SmartScreen warns on first run. This was
+true of the Tauri build too and the conversion did not change it. In the installed
+electron-builder 26 the certificate options live under `win.signtoolOptions`
+(`certificateFile`, `certificateSubjectName`), not directly under `win`.
+
+**The Electron release workflow has never run.** The only published release,
+`v0.1.0`, was built by the Tauri-era workflow (its guard step compared the tag
+against `Cargo.toml`). A second run on the same tag, on 2026-08-16, rebuilt
+successfully and then failed at the publish step. The current `release.yml` will
+run for the first time on the next tag push.
 
 ## Changelog
 

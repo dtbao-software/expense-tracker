@@ -4,9 +4,10 @@ category: architecture
 order: 3
 purpose: How the app is bundled, where it installs, and what the renderer is allowed to reach.
 status: active
-updated: 2026-08-16
+updated: 2026-11-24
 source: electron-builder.yml, electron/main.js, electron/preload.cjs, electron/icons/, build/icon.ico, README.md
 confidence: confirmed
+verified_at: 2026-11-24
 keywords: electron-builder, nsis, expense-tracker, com.dtbao.quanlychitieu, productName, perMachine false, asar, contextIsolation, sandbox, executableName
 ---
 
@@ -42,9 +43,12 @@ NSIS options: `oneClick: false`, `perMachine: false` (no UAC prompt),
 `installerLanguages: [vi_VN, en_US]` with `displayLanguageSelector: true`,
 `artifactName: ${name}-${version}-setup.${ext}`.
 
-The installer lands at `release/expense-tracker-<version>-setup.exe` and defaults
-to installing under `%LOCALAPPDATA%\Programs\expense-tracker`, with a page letting
-the user choose elsewhere.
+The installer lands at `release/expense-tracker-<version>-setup.exe`. The suggested
+install folder is not set in this repo: it is electron-builder's per-user NSIS
+default — the previous install location if the registry has one, otherwise the
+user's per-user Programs folder (normally `%LOCALAPPDATA%\Programs`) plus the app
+name. `allowToChangeInstallationDirectory` adds the page that lets the user choose
+elsewhere.
 
 **The Windows-facing name and the in-app name differ on purpose.** Windows sees
 `expense-tracker` everywhere — shortcut, uninstall entry, folder, `.exe`. The
@@ -59,9 +63,6 @@ none of them is derived from `productName`. Renaming one does not rename the oth
 `.exe`, so an install into an admin-only folder such as `C:\Program Files` leaves
 the app unable to write its data — reported as a Vietnamese dialog at startup, not
 a silent crash. See [sqlite-schema](../data/sqlite-schema.md).
-
-**Size.** The installer is ≈100 MB and the unpacked app ≈356 MB, against a few MB
-for the Tauri build. That is Chromium, and it is the price the conversion paid.
 
 ## Window
 
@@ -103,7 +104,7 @@ though the package is `"type": "module"` — a sandboxed preload cannot be an ES
 module.
 
 The renderer's whole reachable surface is what `contextBridge.exposeInMainWorld`
-puts on `window.api`: fifteen functions and nothing else. Notifications, autostart
+puts on `window.api`: sixteen functions and nothing else. Notifications, autostart
 and Explorer are all driven from the main process, exactly as they were driven from
 Rust before; `revealDataFile` is the single channel that reaches the shell, and it
 takes no argument — the main process supplies the path itself, so the renderer

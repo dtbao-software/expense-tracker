@@ -4,10 +4,11 @@ category: rule
 order: 1
 purpose: Every failure that can reach a user is a finished Vietnamese sentence, not a code.
 status: active
-updated: 2026-08-16
-source: electron/db.js, electron/main.js:186-200, electron/preload.cjs:13-17, src/lib/api.ts
+updated: 2026-11-24
+source: electron/db.js, electron/main.js:193-223, electron/main.js:268-278, electron/preload.cjs:13-17, src/lib/api.ts:103-108, src/App.tsx, src/components/ExpenseForm.tsx:194-223, src/components/Settings.tsx:84-92
 confidence: confirmed
-keywords: errorText, ok error envelope, sqlErr, showErrorBox
+verified_at: 2026-11-24
+keywords: errorText, ok error envelope, sqlErr, showErrorBox, role alert, setSetting
 ---
 
 # Errors Are Vietnamese Sentences
@@ -16,7 +17,7 @@ keywords: errorText, ok error envelope, sqlErr, showErrorBox
 
 ## The convention
 
-Every function in `electron/db.js` throws `new Error(<Vietnamese sentence>)` — a
+Every error `electron/db.js` throws is `new Error(<Vietnamese sentence>)` — a
 complete sentence a user can act on, never an error code, never an enum, never
 English. Where it helps, the message names the offending value or path and suggests
 the fix (the database-open failure names the path and suggests reinstalling
@@ -43,34 +44,60 @@ away. See [ipc-contract](../interface/ipc-contract.md).
 
 One failure never reaches the renderer at all: a database that will not open
 happens before any window exists, so it goes to `dialog.showErrorBox` and the app
-exits.
+exits with code 1.
 
-## The single renderer gate
+## The renderer gate
 
-`api.errorText(e)` is the only place a rejection is turned into display text. Its
-documented invariant is exactly the rule above: a `string` rejection *is* the
+`api.errorText(e)` is the one place a rejection is turned into display text.
+Its documented invariant is exactly the rule above: a `string` rejection *is* the
 message; an `Error` object contributes its `.message`; anything else falls back to a
-generic Vietnamese "unknown error". Every `catch` in `App.tsx` and `Settings.tsx`
-funnels through it into one `error` state string rendered with `role="alert"`.
+generic Vietnamese "unknown error".
 
-Do not format an error message inside a component — add it in `electron/db.js`, or
-route it through `errorText`.
+`App.tsx` routes its load and delete failures through it into an `error` string
+rendered with `role="alert"`. `Settings.tsx` routes every failure through a local
+`report()` helper that calls `errorText`, and renders the result in a shared
+error/notice line with `role="status"`. `ExpenseForm.tsx` keeps its own `error`
+string, rendered with `role="alert"`, and fills it with `api.errorText(err)` when a
+save is rejected.
+
+Do not format a main-process error inside a component — add it in `electron/db.js`,
+or route the rejection through `errorText`.
+
+**Exception: checks made before any call.** A component may set its own Vietnamese
+message when it refuses input without calling the main process at all: the amount
+and category checks in `ExpenseForm` and the blank-name check when adding a category
+in `Settings`. Those strings are written in the component.
+
+## Known violations
+
+Fixed on 2026-11-24: `ExpenseForm` used to store `String(err)`, which rendered as
+`"Error: <message>"`; it now goes through `errorText`.
+
+Deliberately silent, not a violation: after a successful save the form writes the
+remembered category with `setSetting` and swallows a failure — a convenience write
+must not turn a saved expense into an error. The same goes for `hideWindow()` on
+Esc. See [expense-entry-form](../behavior/expense-entry-form.md).
+
+- 🟢 **The pending-input check is swallowed.** `App.tsx` calls `takePendingInput()`
+  on mount with an empty `catch`, so a failure there shows nothing at all.
+- 🟢 **Autostart reports no error of its own.** `setAutostart` / `isAutostart`
+  surface no Vietnamese message on failure, because `app.setLoginItemSettings`
+  reports none; the Settings screen's re-read is the only feedback.
+- 🟢 **The reminder tick logs in English.** `safeTick` writes a failed tick to
+  `console.error` — deliberately, since it is a developer signal with no
+  user-facing surface.
 
 ## Consequences to keep in mind
 
-- **The messages are load-bearing for tests.** `electron/db.test.js` asserts on
-  message substrings (e.g. `assert.throws(fn, /đã tồn tại/)`), so rewording a
-  message can fail a test. That is intentional — see
+- **Some messages are load-bearing for tests.** `electron/db.test.js` matches
+  message substrings for the delete guard, missing rows and duplicate names (e.g.
+  `/đã tồn tại/`), so rewording those can fail a test. That is intentional — see
   [testing-conventions](testing-conventions.md).
 - **Rewording is a user-visible change.** Treat a message edit as a UI change, not a
   refactor.
 - **There is no i18n layer.** The app is Vietnamese-only; the NSIS installer offers
-  an English option, but the application itself does not.
-- 🟡 **Two paths break the rule.** `setAutostart` / `isAutostart` surface no
-  Vietnamese message on failure, because `app.setLoginItemSettings` reports none;
-  the Settings screen's re-read is the only feedback. And `safeTick` logs a failed
-  reminder tick to `console.error` in English — deliberately, since it is a
-  developer signal with no user-facing surface.
+  an English option (`installerLanguages` includes `en_US`), but the application
+  itself does not.
 
 ## See also
 

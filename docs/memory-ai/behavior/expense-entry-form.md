@@ -4,15 +4,16 @@ category: behavior
 order: 7
 purpose: How an expense is entered and validated in the UI, and how the selected day is listed.
 status: active
-updated: 2026-08-15
-source: src/components/ExpenseForm.tsx, src/components/DayDetail.tsx
+updated: 2026-11-24
+source: src/components/ExpenseForm.tsx, src/components/DayDetail.tsx, src/lib/quick-entry.ts, src/lib/format.ts, src/lib/api.ts, electron/preload.cjs:13-17
 confidence: confirmed
-keywords: ExpenseForm, DayDetail, QUICK_AMOUNTS, groupDigits, focusTick, radiogroup, onDelete
+verified_at: 2026-11-24
+keywords: ExpenseForm, DayDetail, QUICK_AMOUNTS, groupDigits, scaleAmount, MAX_AMOUNT, defaultCategoryId, categoryAtShortcut, LAST_CATEGORY_KEY, last_category_id, SAVED_MS, hideWindow, requestSubmit, aria-keyshortcuts, focusTick, radiogroup, onDelete
 ---
 
 # Expense Entry Form and Day Detail
 
-> The amount field re-groups its digits on every keystroke so a non-digit can never get in, and the day list re-sums its own total rather than trusting the month aggregate.
+> A keyboard-first form: the caret starts in the amount field, `k`/`tr` scale the amount, Enter saves with the remembered category, Esc clears or hides the window; the day list re-sums its own total rather than trusting the month aggregate.
 
 ## ExpenseForm
 
@@ -24,23 +25,102 @@ ExpenseForm({ categories: Category[], spentOn: string,
               focusTick: number })
 ```
 
-Renders: the amount input with a ₫ suffix and quick-add chips; a `radiogroup` of
-category chips, each tinted by `categoryHue`; a date field using the native picker
-overlay; an optional note (`maxLength=120`); inline error text; and a submit button
-whose label toggles "Lưu khoản chi" / "Đang lưu…" from local `saving` state.
+Renders, top to bottom: a label row "Số tiền" with a muted hint (`k` nghìn · `tr`
+triệu); the amount input with a ₫ suffix; quick-add chips; a label row "Loại chi
+tiêu" with the hint `Alt` + số; a `radiogroup` of category chips, where only the
+**selected** chip is filled with its `categoryHue` colour (the others are outlined);
+a date field using the native picker overlay; an optional note (`maxLength=120`);
+inline error text; a submit button whose label toggles "Lưu khoản chi" /
+"Đang lưu…" from local `saving` state; and a fixed-height line under it that shows
+either the shortcut hint or the "saved" status. The layout serves
+[fast-entry-goal](../rule/fast-entry-goal.md): the keyboard path is amount → Enter.
 
-**The amount field.** Every keystroke runs `parseDigits` then `groupDigits`, so the
-displayed value is always `vi-VN`-grouped and always digits only. `QUICK_AMOUNTS`
-is `[20000, 50000, 100000, 200000]`; a chip **adds** to the current parsed value
-rather than replacing it, then re-groups.
+**Focus.** An effect keyed on `spentOn` focuses the amount input (with
+`preventScroll`). It runs on mount, so the caret is in the amount field as soon as
+the calendar view appears, and again whenever the day changes through a calendar
+click or the date picker. A separate effect on `focusTick` focuses it and pulses
+the `.call-attention` ring; that is what Ctrl+N, the reminder and the global
+Ctrl+Alt+N shortcut trigger (`ExpenseForm.tsx:83-98`).
 
-**Validation on submit.** Requires `amount > 0` and a chosen `categoryId`;
-otherwise it sets a Vietnamese inline error and refocuses the amount field. The
-server re-validates the same things — see
-[expense-and-category-rules](expense-and-category-rules.md).
+**The amount field.** Every keystroke runs `groupDigits` alone — it strips every
+non-digit and leading zeros itself — so the displayed value is always
+`vi-VN`-grouped and digits only; typing also clears the "saved" line. A `keydown`
+handler runs first: for a single-character key with no Ctrl/Alt/Meta it calls
+`scaleAmount(parseDigits(current), key)` from `src/lib/quick-entry.ts`. `k`
+multiplies by 1.000, `t` or `m` by 1.000.000 (case-insensitive); on a non-null
+result the key is swallowed and the field set to the scaled, re-grouped value. So
+`50k` shows `50.000` and `2tr` shows `2.000.000` (the `r` is a non-digit the field
+drops). `scaleAmount` returns `null` for any other key, for an empty amount, and
+for a result above `MAX_AMOUNT` (999.999.999.999); the key then falls through to
+normal handling. There is no decimal form: 1,5 triệu is typed `1500k`.
 
-**Focus.** An effect on `focusTick` focuses the amount input and pulses the
-`.call-attention` ring, which is what Ctrl+N and the reminder both trigger.
+**Quick-add chips.** `QUICK_AMOUNTS` is `[20000, 50000, 100000, 200000]`; a chip
+**adds** to the current parsed value rather than replacing it, then re-groups. The
+chips have `tabIndex=-1`: they are a pointer convenience, and keeping them out of
+the tab order puts the category group one Tab away from the amount.
+
+**Category group.** A roving tabindex makes the whole group one tab stop: only the
+selected chip has `tabIndex=0` (or the first chip while nothing is selected).
+Inside the group, ArrowRight/ArrowDown and ArrowLeft/ArrowUp move the selection
+with wrap-around, Home/End jump to the ends, and focus follows the selected chip.
+Enter on a chip calls `form.requestSubmit()` instead of the button's own click, so
+the expense saves straight from the group. Each of the first nine chips carries
+`aria-keyshortcuts` `Alt+1` … `Alt+9`.
+
+**Window-level keys** — one listener set while the form is mounted, i.e. only on
+the calendar view:
+
+- `Alt+1` … `Alt+9` (no Ctrl/Meta) select the category at that position via
+  `categoryAtShortcut`; other digits, or positions past the list, do nothing.
+- Number badges on the first nine chips show only while **Alt alone** is held: an
+  Alt keydown sets the flag only when Ctrl and Meta are up; a Ctrl or Meta keydown,
+  an Alt keyup, any keyup without Alt, and window blur all clear it. That keeps the
+  badges from flashing when Ctrl+Alt+N brings the window up (verified 2026-11-24).
+  The badges sit absolutely positioned on the chip corner, so showing them causes
+  no layout shift.
+- `Escape` (not already handled, no modifiers): when the form is dirty (amount,
+  note or error non-empty) it clears amount, note and error and refocuses the
+  amount; otherwise it calls `api.hideWindow()`, which puts the window in the tray
+  exactly like its X button. See
+  [tray-and-window-lifecycle](tray-and-window-lifecycle.md) for why this is an IPC
+  call and not `window.close()`.
+
+**Default category.** On mount the form reads `api.getSettings()` once and takes
+`last_category_id` (`LAST_CATEGORY_KEY`) as the remembered category when it parses
+as a positive integer, else `null`; a failed read also gives `null`. No default is
+applied until that read finishes. From then an effect keeps
+`categoryId = defaultCategoryId(categories, categoryId, remembered)`: the current
+selection while it still exists, else the remembered one if it still exists, else
+the first category. That also recovers when the selected category is deleted in
+Settings. Saving never needs a category click, and the category of the last saved
+expense survives a restart.
+
+**Validation on submit.** Requires `amount > 0` — otherwise *"Nhập số tiền lớn hơn
+0."* and the amount field is refocused — and a `categoryId` present in the current
+list — otherwise *"Chọn một loại chi tiêu."*, with no refocus. Because of the
+default above, the second branch is reached only while the list or the
+remembered-category read is still pending. The server re-validates the same things
+— see [expense-and-category-rules](expense-and-category-rules.md).
+
+**On success** the amount and note are cleared (category and date stay), the amount
+field is refocused, and the "saved" line reads *"Đã lưu 50.000 ₫ · 🍜 Ăn uống"*
+(amount via `formatVnd`, the category's icon and name, plus `· dd/mm/yyyy` when the
+day is not today). The form then writes the category id to `last_category_id` with
+`api.setSetting`; a failure there is swallowed on purpose — remembering the
+category is a convenience and must not turn a successful save into an error.
+
+**On failure** the form shows `api.errorText(err)`, the bare Vietnamese sentence
+from the main process (`ExpenseForm.tsx:194-223`). This replaced the earlier
+`String(err)` path that showed an `Error: ` prefix.
+
+**The saved line.** It shares one fixed-height (20px) slot under the submit button
+with the shortcut hint (`Enter` lưu · `Esc` đóng · `Ctrl+Alt+N` mở từ mọi nơi). The
+two paragraphs are stacked and cross-fade by opacity, so the button never moves.
+The status paragraph has `role="status"` and is always in the DOM; the hint is
+`aria-hidden` while the status shows. The text uses the `ink` colour for contrast;
+only the check icon uses `accent`. A timer clears the line after 3 s (`SAVED_MS`).
+Motion is opacity only, and the global reduced-motion rule in `src/index.css`
+shortens it.
 
 ## DayDetail
 

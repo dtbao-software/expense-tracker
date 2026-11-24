@@ -4,15 +4,16 @@ category: behavior
 order: 4
 purpose: What the write paths validate, refuse, and how they detect a duplicate.
 status: active
-updated: 2026-08-16
-source: electron/db.js:118-320
+updated: 2026-11-24
+source: electron/db.js:37-38, electron/db.js:66-170, electron/db.js:268-362, electron/main.js:227-229, electron/db.test.js
 confidence: confirmed
+verified_at: 2026-11-24
 keywords: insertExpense, removeCategory, duplicateOrSqlErr, errcode, SQLITE_CONSTRAINT_UNIQUE, sort_order
 ---
 
 # Expense and Category Rules
 
-> Validation lives in `db.js`, not in the schema: the amount check is the only rule SQLite enforces on its own.
+> Every readable rule lives in `db.js`. The schema enforces several rules too — the amount `CHECK`, `NOT NULL`, the `UNIQUE` category name and, with `foreign_keys = ON`, the category foreign key — but only as raw driver errors, so `db.js` checks first wherever the user needs a sentence.
 
 ## Adding an expense
 
@@ -27,8 +28,10 @@ keywords: insertExpense, removeCategory, duplicateOrSqlErr, errcode, SQLITE_CONS
    the Rust version accepted;
 3. the category exists → *"Loại chi tiêu không tồn tại."*
 
-The note is trimmed and defaults to an empty string. On success the new row id is
-returned, forced through `Number()` because `node:sqlite` may hand back a `bigint`.
+The note is trimmed by `insertExpense`; the empty-string default is applied one
+layer up, in the `add-expense` IPC handler in `main.js` (`insertExpense` itself has
+no default). On success the new row id is returned, forced through `Number()`
+because `node:sqlite` may hand back a `bigint`.
 
 ## Deleting
 
@@ -37,15 +40,24 @@ affected — a delete of a missing id is an error, not a silent no-op.
 
 `removeCategory` **counts referencing expenses first** and refuses while any
 remain: *"Không thể xóa: còn {n} khoản chi thuộc loại này…"*. This is the guard
-that protects spending history, and it lives entirely in `db.js` — the FK has no
-`ON DELETE` clause, so the database would happily allow the delete on its own.
-The Settings screen surfaces this as a hint before the user tries.
+that produces the readable message. The database would refuse too: `initSchema`
+turns on `PRAGMA foreign_keys = ON` and `category_id` references `categories(id)`
+with no `ON DELETE` clause (so `NO ACTION`). A raw `DELETE` of a referenced
+category fails with `FOREIGN KEY constraint failed` (extended code 787) — checked
+against an in-memory database on 2026-11-24 — but that driver error carries no
+count and no Vietnamese sentence. The Settings screen surfaces the rule as a hint
+before the user tries.
+
+A category id that matches no row is also an error: *"Không tìm thấy loại chi tiêu
+cần xóa."*
 
 ## Category names
 
-`insertCategory` and `renameCategory` both trim the name and reject an empty one
-(*"Tên loại chi tiêu không được để trống."*). A new category gets
-`sort_order = max + 1`, so it lands at the end of the list.
+`insertCategory` and `renameCategory` both trim the name (and the icon) and reject
+an empty name (*"Tên loại chi tiêu không được để trống."*). A new category gets
+`sort_order = max + 1` (0 on an empty table), so it lands at the end of the list.
+`renameCategory` on an id that matches no row reports *"Không tìm thấy loại chi
+tiêu cần sửa."*
 
 ## Duplicate detection
 
@@ -59,8 +71,8 @@ and searching it for `"UNIQUE"`, which would have broken on any reword of the
 driver's English message. `node:sqlite` exposes `errcode` on its errors, so the
 check is now on a number that is part of SQLite's public API.
 
-Both `db.test.js` and the packaged smoke path assert on the Vietnamese message, so
-a regression here is caught — see
+`db.test.js` asserts on the Vietnamese message for both a duplicate insert and a
+rename onto an existing name, so a regression here is caught — see
 [testing-conventions](../rule/testing-conventions.md).
 
 ## Telling a deliberate error from a driver error
