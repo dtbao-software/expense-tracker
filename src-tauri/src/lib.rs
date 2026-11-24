@@ -32,11 +32,45 @@ fn register_quick_entry(app: &tauri::AppHandle) {
     }
 }
 
+/// Opens the database and seeds the reminder defaults - nothing works without them.
+fn open_database() -> Result<rusqlite::Connection, String> {
+    let path = db::db_path()?;
+    let conn = db::open(&path)?;
+    reminder::ensure_defaults(&conn)?;
+    Ok(conn)
+}
+
+/// Startup cannot continue. A release build has no console, and there is no window
+/// yet, so a message box is the only place the user will ever read why - e.g. the
+/// app was installed into a folder it cannot write, such as C:\Program Files.
+fn fatal(message: &str) -> ! {
+    eprintln!("{message}");
+    #[cfg(windows)]
+    {
+        use windows_sys::Win32::UI::WindowsAndMessaging::{MessageBoxW, MB_ICONERROR, MB_OK};
+        let wide = |s: &str| {
+            s.encode_utf16()
+                .chain(std::iter::once(0))
+                .collect::<Vec<u16>>()
+        };
+        let (text, title) = (wide(message), wide("Quản lý chi tiêu"));
+        // SAFETY: both buffers are NUL-terminated UTF-16 and outlive the call; a null
+        // owner window is allowed.
+        unsafe {
+            MessageBoxW(
+                std::ptr::null_mut(),
+                text.as_ptr(),
+                title.as_ptr(),
+                MB_OK | MB_ICONERROR,
+            );
+        }
+    }
+    std::process::exit(1);
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    let path = db::db_path().expect("không xác định được đường dẫn tệp dữ liệu");
-    let conn = db::open(&path).expect("không mở được tệp dữ liệu");
-    reminder::ensure_defaults(&conn).expect("không khởi tạo được cài đặt nhắc nhở");
+    let conn = open_database().unwrap_or_else(|e| fatal(&e));
 
     // A login launch carries --autostart and stays in the tray; only the reminder or
     // the user may pull the window up.
