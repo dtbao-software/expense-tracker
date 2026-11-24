@@ -34,6 +34,9 @@ export type User = {
 
 export type DownloadEntry = { name: string; size: number };
 
+/** An amount this account keeps logging in one category (server: `FrequentAmount`). */
+export type FrequentAmount = { amount: number; categoryId: number; count: number };
+
 /**
  * True inside the Tauri desktop app, false in a browser. Both talk to the same
  * server; desktop-only features (tray, autostart, the global shortcut, the
@@ -107,6 +110,9 @@ export const addExpense = async (args: {
 }) => (await request<{ id: number }>("POST", apiPath("expenses"), args)).id;
 
 export const deleteExpense = (id: number) => request<void>("DELETE", apiPath("expenses", id));
+
+/** Amounts logged at least 3 times in the last 60 days, most frequent first. */
+export const frequentAmounts = () => request<FrequentAmount[]>("GET", apiPath("suggestions"));
 
 export const listCategories = () => request<Category[]>("GET", apiPath("categories"));
 

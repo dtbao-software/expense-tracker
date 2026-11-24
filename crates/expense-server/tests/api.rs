@@ -780,3 +780,50 @@ async fn only_admins_read_the_log_and_it_pages_backwards() {
         .collect();
     assert_eq!(older, ids[1..]);
 }
+
+// --- suggestions ---------------------------------------------------------------
+
+#[tokio::test]
+async fn amounts_logged_three_times_come_back_as_suggestions() {
+    let h = Harness::new();
+    let an = h.token("an", PW).await;
+    let admin = h.token("admin", PW).await;
+    let food = h.first_category(&an).await;
+    // The server's local day, as SQLite computes it there.
+    let today: String = rusqlite::Connection::open_in_memory()
+        .unwrap()
+        .query_row("SELECT date('now','localtime')", [], |r| r.get(0))
+        .unwrap();
+
+    let r = h
+        .send(Method::GET, "/api/suggestions", Auth::None, None)
+        .await;
+    assert_eq!(r.status, StatusCode::UNAUTHORIZED);
+
+    for i in 0..3 {
+        let r = h
+            .send(Method::GET, "/api/suggestions", Auth::Bearer(&an), None)
+            .await;
+        assert_eq!(r.status, StatusCode::OK);
+        assert_eq!(r.json, json!([]), "not yet frequent after {i}");
+        h.send(
+            Method::POST,
+            "/api/expenses",
+            Auth::Bearer(&an),
+            Some(json!({ "amount": 23000, "categoryId": food, "spentOn": today })),
+        )
+        .await;
+    }
+    let r = h
+        .send(Method::GET, "/api/suggestions", Auth::Bearer(&an), None)
+        .await;
+    assert_eq!(
+        r.json,
+        json!([{ "amount": 23000, "categoryId": food, "count": 3 }])
+    );
+    // Habits are per account.
+    let r = h
+        .send(Method::GET, "/api/suggestions", Auth::Bearer(&admin), None)
+        .await;
+    assert_eq!(r.json, json!([]));
+}

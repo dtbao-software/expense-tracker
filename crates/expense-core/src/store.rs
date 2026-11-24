@@ -6,7 +6,8 @@
 //! same contract the v0.1.0 desktop commands had.
 
 use crate::model::{
-    normalize_username, valid_date, Category, Expense, MonthData, User, MAX_AMOUNT, SEED_CATEGORIES,
+    normalize_username, valid_date, Category, Expense, FrequentAmount, MonthData, User, MAX_AMOUNT,
+    SEED_CATEGORIES,
 };
 use rusqlite::{params, Connection, OptionalExtension};
 use std::collections::BTreeMap;
@@ -498,6 +499,70 @@ pub fn day_total(conn: &Connection, user_id: i64, spent_on: &str) -> Result<i64,
     .map_err(sql_err)
 }
 
+/// An amount counts as frequent once it was logged this many times...
+pub const FREQUENT_MIN_COUNT: i64 = 3;
+/// ...within this many days, today included.
+pub const FREQUENT_WINDOW_DAYS: i64 = 60;
+/// Most suggestions the entry form shows.
+pub const FREQUENT_LIMIT: i64 = 10;
+
+/// The (amount, category) pairs `user_id` logged at least `FREQUENT_MIN_COUNT`
+/// times with a day in the `FREQUENT_WINDOW_DAYS` days up to `today`: most frequent
+/// first, ties broken by the most recently saved. At most `FREQUENT_LIMIT`.
+pub fn frequent_amounts(
+    conn: &Connection,
+    user_id: i64,
+    today: &str,
+) -> Result<Vec<FrequentAmount>, String> {
+    if !valid_date(today) {
+        return Err(format!(
+            "Ngày \"{today}\" không hợp lệ (định dạng YYYY-MM-DD)."
+        ));
+    }
+    let window_start = format!("-{} days", FREQUENT_WINDOW_DAYS - 1);
+    let mut stmt = conn
+        .prepare(
+            "SELECT amount_vnd, category_id, COUNT(*) AS n
+             FROM expenses
+             WHERE user_id = ?1 AND spent_on BETWEEN date(?2, ?3) AND ?2
+             GROUP BY amount_vnd, category_id
+             HAVING n >= ?4
+             ORDER BY n DESC, MAX(id) DESC
+             LIMIT ?5",
+        )
+        .map_err(sql_err)?;
+    let rows = stmt
+        .query_map(
+            params![
+                user_id,
+                today,
+                window_start,
+                FREQUENT_MIN_COUNT,
+                FREQUENT_LIMIT
+            ],
+            |r| {
+                Ok(FrequentAmount {
+                    amount: r.get(0)?,
+                    category_id: r.get(1)?,
+                    count: r.get(2)?,
+                })
+            },
+        )
+        .map_err(sql_err)?;
+    rows.collect::<rusqlite::Result<Vec<_>>>().map_err(sql_err)
+}
+
+/// [`frequent_amounts`] up to the server's local today.
+pub fn frequent_amounts_now(
+    conn: &Connection,
+    user_id: i64,
+) -> Result<Vec<FrequentAmount>, String> {
+    let today: String = conn
+        .query_row("SELECT date('now','localtime')", [], |r| r.get(0))
+        .map_err(sql_err)?;
+    frequent_amounts(conn, user_id, &today)
+}
+
 pub fn count_expenses(conn: &Connection, user_id: i64) -> Result<i64, String> {
     conn.query_row(
         "SELECT COUNT(*) FROM expenses WHERE user_id = ?1",
@@ -939,6 +1004,83 @@ pub(crate) mod tests {
         set_password_hash(&conn, u, "new").unwrap();
         assert_eq!(session_user(&conn, "live", 1_600, 3_000).unwrap(), None);
         assert_eq!(user_by_id(&conn, u).unwrap().unwrap().password_hash, "new");
+    }
+
+    fn add(conn: &Connection, u: i64, amount: i64, category: i64, day: &str, times: usize) {
+        for _ in 0..times {
+            insert_expense(conn, u, amount, category, day, "").unwrap();
+        }
+    }
+
+    fn pairs(list: &[FrequentAmount]) -> Vec<(i64, i64, i64)> {
+        list.iter()
+            .map(|f| (f.amount, f.category_id, f.count))
+            .collect()
+    }
+
+    #[test]
+    fn three_times_in_sixty_days_makes_a_suggestion() {
+        let conn = mem();
+        let u = user(&conn, "an");
+        let food = category_id(&conn, u, "Ăn uống");
+        let ride = category_id(&conn, u, "Đi lại");
+        add(&conn, u, 23_000, food, "2026-11-24", 2);
+        add(&conn, u, 15_000, ride, "2026-11-20", 2);
+        assert!(frequent_amounts(&conn, u, "2026-11-24").unwrap().is_empty());
+
+        add(&conn, u, 23_000, food, "2026-09-26", 1); // day 60 counting today: inside
+        add(&conn, u, 15_000, ride, "2026-09-25", 1); // day 61: outside
+        add(&conn, u, 15_000, ride, "2026-11-25", 1); // after today: outside
+        assert_eq!(
+            pairs(&frequent_amounts(&conn, u, "2026-11-24").unwrap()),
+            [(23_000, food, 3)]
+        );
+    }
+
+    #[test]
+    fn suggestions_are_per_category_ranked_and_capped() {
+        let conn = mem();
+        let u = user(&conn, "an");
+        let other = user(&conn, "binh");
+        let food = category_id(&conn, u, "Ăn uống");
+        let fun = category_id(&conn, u, "Giải trí");
+        let theirs = category_id(&conn, other, "Ăn uống");
+
+        // The same amount in two categories is two suggestions.
+        add(&conn, u, 50_000, food, "2026-11-01", 3);
+        add(&conn, u, 50_000, fun, "2026-11-02", 4);
+        // Another account's habits never show up.
+        add(&conn, other, 99_000, theirs, "2026-11-03", 9);
+        let got = pairs(&frequent_amounts(&conn, u, "2026-11-24").unwrap());
+        assert_eq!(got, [(50_000, fun, 4), (50_000, food, 3)]);
+
+        // Ties go to the one saved most recently; the list stops at the limit.
+        for i in 0..12 {
+            add(&conn, u, 1_000 * (i + 1), food, "2026-11-10", 3);
+        }
+        let got = pairs(&frequent_amounts(&conn, u, "2026-11-24").unwrap());
+        assert_eq!(got.len() as i64, FREQUENT_LIMIT);
+        assert_eq!(got[0], (50_000, fun, 4));
+        assert_eq!(
+            got[1],
+            (12_000, food, 3),
+            "newest of the 3-count ties first"
+        );
+    }
+
+    #[test]
+    fn suggestions_up_to_now_use_the_local_day() {
+        let conn = mem();
+        let u = user(&conn, "an");
+        let food = category_id(&conn, u, "Ăn uống");
+        let today: String = conn
+            .query_row("SELECT date('now','localtime')", [], |r| r.get(0))
+            .unwrap();
+        add(&conn, u, 23_000, food, &today, 3);
+        assert_eq!(
+            pairs(&frequent_amounts_now(&conn, u).unwrap()),
+            [(23_000, food, 3)]
+        );
     }
 
     fn temp_db(tag: &str) -> std::path::PathBuf {

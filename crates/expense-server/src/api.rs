@@ -11,8 +11,8 @@ use axum::response::IntoResponse;
 use axum::routing::{delete, get, post, put};
 use axum::{Json, Router};
 use expense_core::audit::{self, Actor};
-use expense_core::model::AuditEntry;
 use expense_core::model::{check_password_strength, normalize_username};
+use expense_core::model::{AuditEntry, FrequentAmount};
 use expense_core::store;
 use expense_core::{Category, MonthData, User};
 use serde::{Deserialize, Serialize};
@@ -29,6 +29,7 @@ pub fn router() -> Router<AppState> {
         .route("/auth/password", post(change_password))
         .route("/months/{year}/{month}", get(month))
         .route("/days/{date}/total", get(day_total))
+        .route("/suggestions", get(suggestions))
         .route("/expenses", post(add_expense))
         .route("/expenses/{id}", delete(delete_expense))
         .route("/categories", get(list_categories).post(add_category))
@@ -246,6 +247,19 @@ async fn day_total(
         .db(move |conn| store::day_total(conn, u, &date))
         .await?;
     Ok(Json(json!({ "total": total })))
+}
+
+/// Amounts this account keeps logging in the same category, for one-click entry.
+async fn suggestions(
+    State(state): State<AppState>,
+    auth: AuthUser,
+) -> ApiResult<Json<Vec<FrequentAmount>>> {
+    let u = auth.user.id;
+    Ok(Json(
+        state
+            .db(move |conn| store::frequent_amounts_now(conn, u))
+            .await?,
+    ))
 }
 
 #[derive(Deserialize)]

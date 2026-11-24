@@ -22,6 +22,11 @@ here.
   the app or its commands. Administrators read it at `GET /api/admin/audit`.
   The database moves to schema version 2 on first start; a server refuses a
   database written by a newer version.
+- **Suggestions for amounts you keep logging.** An amount saved at least 3 times in
+  the same category within the last 60 days appears as a chip under the amount
+  field (for example `23k ☕`, up to 10 of them, most frequent first). A click fills
+  that exact amount and its category; Enter saves. Until an account has such
+  amounts, the `+20k` … `+200k` chips stay as before. The keyboard path is unchanged.
 
 ## [0.2.0] - 2026-11-24
 

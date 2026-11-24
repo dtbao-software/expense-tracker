@@ -1,10 +1,16 @@
 import { useEffect, useRef, useState } from "react";
 import { CalendarDays, Check, CircleAlert } from "lucide-react";
 import * as api from "@/lib/api";
-import type { Category } from "@/lib/api";
-import { dayLabel, formatVnd, groupDigits, parseDigits, todayKey } from "@/lib/format";
+import type { Category, FrequentAmount } from "@/lib/api";
+import { compactVnd, dayLabel, formatVnd, groupDigits, parseDigits, todayKey } from "@/lib/format";
 import { openPicker, openPickerOnKey } from "@/lib/picker";
-import { LAST_CATEGORY_KEY, categoryAtShortcut, defaultCategoryId, scaleAmount } from "@/lib/quick-entry";
+import {
+  LAST_CATEGORY_KEY,
+  categoryAtShortcut,
+  defaultCategoryId,
+  scaleAmount,
+  usableSuggestions,
+} from "@/lib/quick-entry";
 import { cn } from "@/lib/utils";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
@@ -52,9 +58,18 @@ export default function ExpenseForm({
   const [remembered, setRemembered] = useState<number | null | undefined>(undefined);
   /** Shortcut badges show only while Alt is held, so the form stays clean. */
   const [altHeld, setAltHeld] = useState(false);
+  /** Amounts this account keeps logging; they replace the fixed quick-add chips. */
+  const [frequent, setFrequent] = useState<FrequentAmount[]>([]);
   const formRef = useRef<HTMLFormElement>(null);
   const amountRef = useRef<HTMLInputElement>(null);
   const chipRefs = useRef<(HTMLButtonElement | null)[]>([]);
+
+  /** Suggestions are a convenience: a failed read keeps the fixed chips. */
+  function loadFrequent() {
+    api.frequentAmounts().then(setFrequent).catch(() => {});
+  }
+
+  useEffect(loadFrequent, []);
 
   useEffect(() => {
     api
@@ -210,6 +225,8 @@ export default function ExpenseForm({
       setSaved(`Đã lưu ${formatVnd(amount)} · ${category.icon} ${category.name}${day}`);
       // Remembering the category is a convenience; a failure must not block the save.
       api.setSetting(LAST_CATEGORY_KEY, String(category.id)).catch(() => {});
+      // This save may have just made an amount frequent.
+      loadFrequent();
       amountRef.current?.focus();
     } catch (err) {
       setError(api.errorText(err));
@@ -219,6 +236,16 @@ export default function ExpenseForm({
   }
 
   const selectedIndex = categories.findIndex((c) => c.id === categoryId);
+  const suggestions = usableSuggestions(frequent, categories);
+
+  /** A suggestion fills the exact amount and its category; Enter then saves. */
+  function applySuggestion(amount: number, id: number) {
+    setAmountText(groupDigits(String(amount)));
+    setCategoryId(id);
+    setSaved(null);
+    setError("");
+    amountRef.current?.focus();
+  }
 
   return (
     <Card>
@@ -256,20 +283,39 @@ export default function ExpenseForm({
           </span>
         </div>
         {/* Pointer shortcuts only: the keyboard path is the k/tr suffix, and keeping
-            these out of the tab order puts the category group one Tab away. */}
+            these out of the tab order puts the category group one Tab away. Once the
+            account has amounts it keeps logging, those replace the fixed "+20k"
+            chips: no "+" because they set the amount (and its category) instead of
+            adding to it. */}
         <div className="mt-2 flex flex-wrap gap-1.5">
-          {QUICK_AMOUNTS.map((q) => (
-            <Button
-              key={q}
-              variant="secondary"
-              size="xs"
-              tabIndex={-1}
-              onClick={() => setAmountText(groupDigits(String(parseDigits(amountText) + q)))}
-              className="money text-ink-muted hover:text-ink"
-            >
-              +{q / 1000}k
-            </Button>
-          ))}
+          {suggestions.length > 0
+            ? suggestions.map((s) => (
+                <Button
+                  key={`${s.amount}-${s.categoryId}`}
+                  variant="secondary"
+                  size="xs"
+                  tabIndex={-1}
+                  aria-label={`Điền ${formatVnd(s.amount)} · ${s.category.name}`}
+                  title={`${formatVnd(s.amount)} · ${s.category.name} — đã ghi ${s.count} lần trong 60 ngày`}
+                  onClick={() => applySuggestion(s.amount, s.categoryId)}
+                  className="money text-ink-muted hover:text-ink"
+                >
+                  {compactVnd(s.amount)}
+                  <span aria-hidden>{s.category.icon}</span>
+                </Button>
+              ))
+            : QUICK_AMOUNTS.map((q) => (
+                <Button
+                  key={q}
+                  variant="secondary"
+                  size="xs"
+                  tabIndex={-1}
+                  onClick={() => setAmountText(groupDigits(String(parseDigits(amountText) + q)))}
+                  className="money text-ink-muted hover:text-ink"
+                >
+                  +{q / 1000}k
+                </Button>
+              ))}
         </div>
 
         <div className="mt-4 flex items-baseline justify-between gap-2">

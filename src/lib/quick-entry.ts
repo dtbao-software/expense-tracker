@@ -50,6 +50,29 @@ export function defaultCategoryId(
   return categories.length > 0 ? categories[0].id : null;
 }
 
+/** Most suggestion chips the form shows (the server's `FREQUENT_LIMIT`). */
+export const SUGGESTION_LIMIT = 10;
+
+type Suggestion = { amount: number; categoryId: number; count: number };
+
+/**
+ * The server's frequent amounts that can still be used: each joined to its
+ * category, dropping any whose category was deleted since, in the server's order
+ * (most frequent first), at most `SUGGESTION_LIMIT`.
+ */
+export function usableSuggestions<C extends WithId>(
+  suggestions: Suggestion[],
+  categories: C[],
+): (Suggestion & { category: C })[] {
+  const usable: (Suggestion & { category: C })[] = [];
+  for (const s of suggestions) {
+    const category = categories.find((c) => c.id === s.categoryId);
+    if (category) usable.push({ ...s, category });
+    if (usable.length === SUGGESTION_LIMIT) break;
+  }
+  return usable;
+}
+
 /** `Alt+1` .. `Alt+9` pick the category at that position in the displayed order. */
 export function categoryAtShortcut(categories: WithId[], key: string): number | null {
   if (!/^[1-9]$/.test(key)) return null;

@@ -43,6 +43,17 @@ pub struct User {
     pub is_admin: bool,
 }
 
+/// An amount the user keeps logging in the same category: the entry form offers it
+/// as a one-click suggestion.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct FrequentAmount {
+    pub amount: i64,
+    pub category_id: i64,
+    /// How many times it was logged inside the window.
+    pub count: i64,
+}
+
 /// One row of the change log, as the admin view shows it.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]

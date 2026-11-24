@@ -4,9 +4,11 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   MAX_AMOUNT,
+  SUGGESTION_LIMIT,
   categoryAtShortcut,
   defaultCategoryId,
   scaleAmount,
+  usableSuggestions,
 } from "./quick-entry.ts";
 
 test("k multiplies by a thousand", () => {
@@ -71,4 +73,46 @@ test("Alt+digit outside the list does nothing", () => {
   for (const key of ["0", "4", "9", "a", "10", ""]) {
     assert.equal(categoryAtShortcut(CATS, key), null, `key ${JSON.stringify(key)}`);
   }
+});
+
+const cats = [
+  { id: 1, name: "Ăn uống", icon: "🍜" },
+  { id: 2, name: "Cà phê", icon: "☕" },
+];
+
+test("a suggestion carries its category", () => {
+  const got = usableSuggestions([{ amount: 23_000, categoryId: 2, count: 3 }], cats);
+  assert.equal(got.length, 1);
+  assert.equal(got[0].amount, 23_000);
+  assert.equal(got[0].category.name, "Cà phê");
+});
+
+test("a suggestion whose category was deleted is dropped", () => {
+  const got = usableSuggestions(
+    [
+      { amount: 23_000, categoryId: 9, count: 5 },
+      { amount: 35_000, categoryId: 1, count: 3 },
+    ],
+    cats,
+  );
+  assert.deepEqual(
+    got.map((s) => s.amount),
+    [35_000],
+  );
+});
+
+test("suggestions keep the server's order and stop at the limit", () => {
+  const many = Array.from({ length: SUGGESTION_LIMIT + 3 }, (_, i) => ({
+    amount: (i + 1) * 1000,
+    categoryId: 1,
+    count: 3,
+  }));
+  const got = usableSuggestions(many, cats);
+  assert.equal(SUGGESTION_LIMIT, 10);
+  assert.equal(got.length, SUGGESTION_LIMIT);
+  assert.equal(got[0].amount, 1000);
+});
+
+test("no history means no suggestions", () => {
+  assert.deepEqual(usableSuggestions([], cats), []);
 });
