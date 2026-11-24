@@ -24,53 +24,24 @@ The version lives in `package.json` and nowhere else; run
   - The last category used is remembered across restarts.
   - A save shows "Đã lưu 50.000 ₫ · 🍜 Ăn uống" under the button for 3 seconds.
   - `Esc` clears the form, and on an empty form puts the window back in the tray.
+- Unit tests for the entry helpers in `src/lib`, run by `pnpm test` in CI, in the
+  release workflow and in `build-release.py`.
 
 ### Fixed
 
-- A failed save in the entry form showed `Error:` before the Vietnamese message.
+- `2026-02-31` and other impossible dates are rejected; the check was only a bare
+  1–31 day range.
+- A duplicate category name is detected by SQLite's extended result code rather
+  than by matching the string `UNIQUE` in the driver's English error text.
 
 ### Changed
 
-- **Platform: Tauri v2 (Rust) → Electron.** The React UI is unchanged; the Rust
-  backend was rewritten as an Electron main process under `electron/`. Feature
-  parity is complete: tray, close-to-hide, single instance, autostart with
-  `--autostart`, notifications, and the once-a-day reminder.
-- SQLite now goes through Node's built-in `node:sqlite` instead of `rusqlite`, so
-  there is no native module to rebuild for Electron and nothing to unpack from the
-  asar. `data.db` keeps the same schema and the same location next to the `.exe`,
-  so an existing database opens unchanged.
-- The renderer talks to the main process over a context-isolated, sandboxed preload
-  bridge (`window.api`) instead of Tauri's `invoke`/`listen`. The Vietnamese error
-  strings still arrive as an `Error` message.
-- The version's single source of truth moved from `src-tauri/Cargo.toml` to
-  `package.json`.
-- The installer is built by electron-builder into `release/`. It is still a
-  per-user NSIS setup with a folder-choice page and no administrator prompt, but it
-  is now roughly 100 MB rather than a few MB — the cost of bundling Chromium.
-- CI dropped `cargo fmt`, Clippy and `cargo test` for `pnpm test` (`node --test`).
-  The 12 Rust unit tests were ported to 16 Node tests.
-- `build-run-dev.py` now starts Vite itself and launches Electron against it.
-- **Windows now knows the app as `expense-tracker`** — the Start menu shortcut, the
-  Add/Remove Programs entry, the install folder
-  (`%LOCALAPPDATA%\Programs\expense-tracker`), the executable and the installer
-  filename. The interface is unchanged and still Vietnamese: the window title, tray
-  tooltip and notification title read "Quản lý chi tiêu". `appId` stays
-  `com.dtbao.quanlychitieu` so the autostart entry and the notification identity
-  are not orphaned.
+- The `@tauri-apps/*` npm packages are pinned to the minor of the matching Rust
+  crates, so `tauri build` no longer refuses to bundle after a fresh install.
 
-### Fixed
-
-- `2026-02-31` and other impossible dates are rejected. The Rust version checked
-  only a bare 1–31 day range.
-- A duplicate category name is detected by SQLite's extended result code rather
-  than by matching the string `UNIQUE` in the driver's English error text.
-- A changed app icon can no longer fail to reach the binary while the build stays
-  green; electron-builder re-embeds `build/icon.ico` on every package.
-
-### Removed
-
-- The `src-tauri/` crate, the Rust toolchain requirement, and the five Tauri
-  plugins (opener, notification, autostart, single-instance, tray).
+The app was moved to Electron on the development branch and back to Tauri before
+any release, so for v0.1.0 users the platform, the install folder and `data.db`
+are unchanged.
 
 ## [0.1.0] - 2026-08-15
 

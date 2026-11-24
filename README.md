@@ -2,7 +2,7 @@
 
 ![version](https://img.shields.io/badge/version-0.1.0-1e40af)
 ![platform](https://img.shields.io/badge/platform-Windows-0078d4)
-![built with](https://img.shields.io/badge/built%20with-Electron%20%2B%20React%2019-47848f)
+![built with](https://img.shields.io/badge/built%20with-Tauri%20v2%20%2B%20React%2019-24c8db)
 
 A desktop personal expense tracker for Windows. A month calendar shows what was
 spent each day, an expense is logged in a few keystrokes, categories are yours to
@@ -12,9 +12,8 @@ day still has nothing in it.
 The application interface is in Vietnamese; this document, the code and the commit
 history are in English.
 
-Electron + React 19 + TypeScript + Vite + Tailwind CSS v4. Data lives in a single
-SQLite file inside the install folder, read through Node's built-in `node:sqlite` —
-no native module to rebuild.
+Tauri v2 (Rust) + React 19 + TypeScript + Vite + Tailwind CSS v4. Data lives in a
+single SQLite file inside the install folder.
 
 ## Logging an expense
 
@@ -39,13 +38,9 @@ menu's *Nhập khoản chi* and `Ctrl+N` inside the window still open the form.
 Download the setup executable from the
 [latest release](../../releases/latest) and run it.
 
-The installer runs per user: **no administrator rights are needed**. It defaults to
-`%LOCALAPPDATA%\Programs\expense-tracker` and offers a page to choose another
+The installer runs in `currentUser` mode: **no administrator rights are needed**. It
+defaults to `%LOCALAPPDATA%\Quản lý chi tiêu` and offers a page to choose another
 folder.
-
-Windows knows the app as **expense-tracker** — that is the Start menu shortcut, the
-Add/Remove Programs entry and the executable name. The interface itself stays
-Vietnamese: the window title and tray tooltip read "Quản lý chi tiêu".
 
 > Do not install into a folder that requires administrator rights, such as
 > `C:\Program Files`. The application writes its database next to its own
@@ -71,84 +66,83 @@ Windows and the reminder time has already passed, the window opens immediately.
 
 ## Build from source
 
-Requirements: Node.js 22.18+ and pnpm 10+. No compiler toolchain — the only native
-code is Electron itself, downloaded prebuilt.
+Requirements: Rust (stable) with Visual Studio 2022 Build Tools (MSVC), Node.js 22.18+
+(its type stripping runs the `src/lib` tests) and pnpm 10+.
 
 ```bash
-pnpm install                  # dependencies (this downloads Electron once, ~100 MB)
-pnpm dev                      # Vite dev server on :1430
-pnpm dev:app                  # Electron against that dev server (second terminal)
+pnpm install                  # frontend dependencies
+pnpm tauri dev                # run the app in dev mode
 pnpm build                    # tsc + vite build (frontend check only)
-pnpm test                     # main-process + src/lib tests, plain Node (22.18+ strips TS types)
-pnpm dist                     # frontend build + NSIS installer into release/
+pnpm test                     # src/lib unit tests, plain Node
+cd src-tauri && cargo test    # the Rust test suite
+pnpm tauri build              # release build + NSIS installer
 ```
 
-The dev server port is **1430** and `strictPort` is on — it fails rather than
-silently moving to another port. `electron/main.js` falls back to that exact URL
-whenever the app is not packaged.
+The dev server port is **1430**, not Tauri's usual 1420, and `strictPort` is on — it
+fails rather than silently moving to another port.
+
+The `@tauri-apps/*` npm packages are pinned to the same minor as the Rust crates in
+`src-tauri/Cargo.lock` (`tauri build` refuses to bundle a mismatch), and
+`tauri-plugin-global-shortcut` is held at 2.3.x because newer releases require a
+newer `tauri`. Upgrade the crates and the npm packages together.
 
 ### Helper scripts (preferred over the raw commands)
 
 ```bash
-python docs/scripts/build-release.py              # tests -> frontend -> NSIS installer
+python docs/scripts/build-release.py              # cargo test + pnpm test -> NSIS installer
 python docs/scripts/build-release.py --skip-tests --open
 
-python docs/scripts/build-run-dev.py              # starts Vite AND Electron
+python docs/scripts/build-run-dev.py              # run dev (dev database: src-tauri/target/debug/data.db)
 python docs/scripts/build-run-dev.py --reset-db   # wipe the dev database first
 python docs/scripts/build-run-dev.py --remind-now --autostart   # reproduce "logged in,
                                                   # reminder time passed, nothing entered"
 python docs/scripts/build-run-dev.py --cdp        # DevTools on http://127.0.0.1:9222
 ```
 
-`build-run-dev.py` is the one command for a dev run: it starts Vite, waits for the
-port, launches Electron against it, and takes Vite down on exit. It fails early
-when the port is taken, because `strictPort` means Vite will not fall back to
-another one. `build-release.py` refuses to build while the app is still running —
-electron-builder would otherwise fail on a locked `.exe` mid-package.
-
-An unpackaged run keeps its own database at `dev-data.db` in the repository root,
-so it never touches an installed copy's data.
+`build-release.py` refuses to build while the app is still running — otherwise the
+only symptom is an opaque `LNK1104` linker error — and prints the resulting setup
+path and size. `build-run-dev.py` fails early when the dev port is taken, because
+`strictPort` means Vite will not fall back to another one.
 
 ## The app icon
 
-`app-icon.svg` at the repository root is the only source. Rasterise it into the
-three files the app and the installer consume:
+`app-icon.svg` at the repository root is the only source. Edit it, then:
 
-| File | Size | Used by |
-|------|------|---------|
-| `build/icon.ico` | 6 sizes, 16–256 | the installer and the `.exe` resource |
-| `electron/icons/icon.png` | 512×512 | the window and the notification |
-| `electron/icons/tray.png` | 32×32 | the tray |
+```bash
+pnpm tauri icon app-icon.svg
+```
 
-electron-builder re-embeds `build/icon.ico` on every package, so a changed icon
-cannot silently fail to take.
+This overwrites `src-tauri/icons/`. It also emits `android/`, `ios/` and
+`64x64.png`, which this app does not use — delete them before committing.
 
 ## Releasing
 
-The version lives in **`package.json` and nowhere else** — electron-builder reads
-it for the installer name, the product metadata and the exe resource.
+The version lives in **`src-tauri/Cargo.toml` and nowhere else**. Neither
+`tauri.conf.json` nor `package.json` carries a `version` key: Tauri falls back to
+the Cargo package version, and the npm package is private.
 
 ```bash
-python docs/scripts/bump-version.py 0.2.0     # package.json + README badge + CHANGELOG
+python docs/scripts/bump-version.py 0.2.0     # Cargo.toml + Cargo.lock + README badge + CHANGELOG
 git commit -am "chore(release): v0.2.0"
 git tag v0.2.0 && git push origin v0.2.0
 ```
 
 Pushing the tag is what ships: the release workflow verifies that the tag matches
-the version in `package.json`, runs the tests, builds the NSIS installer on Windows,
+the version in `Cargo.toml`, runs the tests, builds the NSIS installer on Windows,
 and publishes a GitHub Release with the installer attached and the notes taken from
 that version's section of [CHANGELOG.md](CHANGELOG.md). A tag that disagrees with
-`package.json` fails before anything is built.
+`Cargo.toml` fails before anything is built.
 
-Every push to any branch also runs the check workflow: TypeScript build and the
-test suite.
+Every push to any branch also runs the check workflow: TypeScript build, `pnpm test`,
+`cargo fmt --check`, Clippy with warnings denied, and `cargo test`.
 
 ## Documentation
 
 [`docs/memory-ai/`](docs/memory-ai/) holds a plain-text description of the whole
 system — architecture, data shapes, contracts, behaviour and conventions —
 sufficient to understand it or rebuild an equivalent.
-[`docs/memory-ai/memory.md`](docs/memory-ai/memory.md) is all of it in one file.
+[`docs/memory-ai/memory.md`](docs/memory-ai/memory.md) is all of it in one file, as an
+optional export.
 
 ## License
 
