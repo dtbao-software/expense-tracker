@@ -30,7 +30,7 @@ function TabsList({
     <TabsPrimitive.List
       data-slot="tabs-list"
       className={cn(
-        "relative inline-grid h-8 auto-cols-fr grid-flow-col rounded-[10px] bg-fill p-0.5",
+        "relative inline-grid h-8 auto-cols-fr pointer-coarse:h-12 grid-flow-col rounded-[10px] bg-fill p-0.5",
         "before:absolute before:inset-y-0.5 before:left-0.5 before:w-[calc((100%-0.25rem)/var(--segments))] before:translate-x-[calc(var(--segment)*100%)] before:rounded-lg before:bg-surface-raised before:shadow-raised before:transition-[translate] before:duration-440 before:ease-spring",
         className,
       )}

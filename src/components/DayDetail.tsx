@@ -67,7 +67,8 @@ export default function DayDetail({
         // detail 0: activated by Enter or Space rather than a pointer.
         onClick={(ev) => onDelete({ expense: e, index, viaKeyboard: ev.detail === 0 })}
         aria-label={`Xóa khoản ${e.categoryName} ${formatVnd(e.amount)}`}
-        className="text-ink-muted opacity-0 group-hover:opacity-100 hover:text-danger focus-visible:opacity-100"
+        // A touch screen has no hover to reveal it, so there it always shows.
+        className="text-ink-muted opacity-0 group-hover:opacity-100 hover:text-danger focus-visible:opacity-100 pointer-coarse:opacity-100"
       >
         <Trash2 />
       </Button>

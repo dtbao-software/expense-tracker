@@ -33,6 +33,13 @@ here.
   category, day and note. Still one click and no dialog to delete. When the delete
   was done from the keyboard, the focus moves to *Hoàn tác*.
 
+### Fixed
+
+- **Phones and other touch screens.** The delete button in the day list was only
+  revealed by hovering, so a phone could not see it; it now always shows on a touch
+  screen. Buttons, category chips and the view switcher grow to a 44px target there,
+  and the browser's grey tap flash is gone. The desktop layout is unchanged.
+
 ## [0.2.0] - 2026-11-24
 
 From this version the product has three parts, released together: a server, the

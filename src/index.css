@@ -111,6 +111,12 @@ body,
   height: 100%;
 }
 
+/* Touch screens: the `press` scale already answers a tap, so the browser's grey
+   tap flash on top of it is only noise. */
+html {
+  -webkit-tap-highlight-color: transparent;
+}
+
 body {
   background: var(--canvas);
   color: var(--text);

@@ -348,7 +348,7 @@ export default function ExpenseForm({
                 tabIndex={active || (selectedIndex < 0 && i === 0) ? 0 : -1}
                 onClick={() => setCategoryId(c.id)}
                 className={cn(
-                  "press relative flex h-8 cursor-pointer items-center gap-1.5 rounded-full px-3 text-sm select-none",
+                  "press relative flex h-8 cursor-pointer items-center pointer-coarse:h-11 gap-1.5 rounded-full px-3 text-sm select-none",
                   active ? "bg-primary font-medium text-on-primary" : "bg-fill text-ink hover:bg-fill-strong",
                 )}
               >

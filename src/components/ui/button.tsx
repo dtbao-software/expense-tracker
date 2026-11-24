@@ -6,10 +6,12 @@ import { cn } from "@/lib/utils";
 /**
  * shadcn/ui Button on the app's tokens. Apple-style: filled rather than outlined,
  * the press lands on pointer-down (`press` utility in index.css), and focus uses
- * the global `:focus-visible` ring instead of drawing a second one.
+ * the global `:focus-visible` ring instead of drawing a second one. On a touch
+ * screen (coarse pointer) every size grows to Apple's 44px minimum target; a
+ * mouse keeps the dense desktop sizes.
  */
 const buttonVariants = cva(
-  "press inline-flex shrink-0 cursor-pointer items-center justify-center gap-1.5 rounded-xl text-sm font-medium whitespace-nowrap select-none disabled:pointer-events-none disabled:opacity-50 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
+  "press inline-flex shrink-0 cursor-pointer pointer-coarse:min-h-11 items-center justify-center gap-1.5 rounded-xl text-sm font-medium whitespace-nowrap select-none disabled:pointer-events-none disabled:opacity-50 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
   {
     variants: {
       variant: {
@@ -23,8 +25,8 @@ const buttonVariants = cva(
         xs: "h-7 rounded-lg px-2.5 text-xs",
         sm: "h-8 rounded-lg px-3",
         lg: "h-11 px-5 text-[15px]",
-        icon: "size-9",
-        "icon-sm": "size-8 rounded-lg",
+        icon: "size-9 pointer-coarse:min-w-11",
+        "icon-sm": "size-8 rounded-lg pointer-coarse:min-w-11",
       },
     },
     defaultVariants: {
