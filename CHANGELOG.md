@@ -10,6 +10,25 @@ The version lives in `package.json` and nowhere else; run
 
 ## [Unreleased]
 
+### Added
+
+- **Keyboard-first entry, built around input time.** Logging a typical expense needs
+  no mouse: `Ctrl+Alt+N` → amount → `Enter` → `Esc`.
+  - `Ctrl+Alt+N` works system-wide and brings the entry form up even while the app
+    sits in the tray.
+  - The caret is already in the amount field on open and after picking a day.
+  - Short amounts: `k` = nghìn, `tr` (or `m`) = triệu — `50k` → 50.000 ₫,
+    `2tr` → 2.000.000 ₫.
+  - `Alt+1…9` picks a category (numbers appear while `Alt` is held); arrow keys move
+    inside the category group, and `Enter` there saves.
+  - The last category used is remembered across restarts.
+  - A save shows "Đã lưu 50.000 ₫ · 🍜 Ăn uống" under the button for 3 seconds.
+  - `Esc` clears the form, and on an empty form puts the window back in the tray.
+
+### Fixed
+
+- A failed save in the entry form showed `Error:` before the Vietnamese message.
+
 ### Changed
 
 - **Platform: Tauri v2 (Rust) → Electron.** The React UI is unchanged; the Rust

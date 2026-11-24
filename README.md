@@ -16,6 +16,24 @@ Electron + React 19 + TypeScript + Vite + Tailwind CSS v4. Data lives in a singl
 SQLite file inside the install folder, read through Node's built-in `node:sqlite` —
 no native module to rebuild.
 
+## Logging an expense
+
+The app is built to make logging fast. A typical expense needs no mouse:
+
+| Keys | Does |
+|------|------|
+| `Ctrl+Alt+N` | Opens the entry form from anywhere in Windows, even while the app is in the tray |
+| `50k`, `2tr` | Short amounts: `k` = nghìn, `tr` (or `m`) = triệu |
+| `Alt+1` … `Alt+9` | Picks a category (the numbers show while `Alt` is held) |
+| `Enter` | Saves |
+| `Esc` | Clears the form; on an empty form, hides the window to the tray |
+
+The date defaults to the day selected on the calendar (today when the form opens),
+and the category to the last one used. Only the amount is required.
+
+If another program already owns `Ctrl+Alt+N`, the shortcut stays inactive; the tray
+menu's *Nhập khoản chi* and `Ctrl+N` inside the window still open the form.
+
 ## Install
 
 Download the setup executable from the
@@ -42,8 +60,9 @@ open the folder.
 
 ## Running in the tray
 
-The app lives in the system tray. The window's X button only hides it; the process
-keeps running so the reminder still works. Quit for real from the tray menu →
+The app lives in the system tray. The window's X button (or `Esc` on an empty entry
+form) only hides it; the process keeps running so the reminder and `Ctrl+Alt+N`
+still work. Quit for real from the tray menu →
 *Thoát*.
 
 When the configured time arrives and nothing has been logged that day, the app
@@ -52,7 +71,7 @@ Windows and the reminder time has already passed, the window opens immediately.
 
 ## Build from source
 
-Requirements: Node.js 22+ and pnpm 10+. No compiler toolchain — the only native
+Requirements: Node.js 22.18+ and pnpm 10+. No compiler toolchain — the only native
 code is Electron itself, downloaded prebuilt.
 
 ```bash
@@ -60,7 +79,7 @@ pnpm install                  # dependencies (this downloads Electron once, ~100
 pnpm dev                      # Vite dev server on :1430
 pnpm dev:app                  # Electron against that dev server (second terminal)
 pnpm build                    # tsc + vite build (frontend check only)
-pnpm test                     # the main-process test suite, plain Node
+pnpm test                     # main-process + src/lib tests, plain Node (22.18+ strips TS types)
 pnpm dist                     # frontend build + NSIS installer into release/
 ```
 
