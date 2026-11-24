@@ -2,137 +2,114 @@
 title: IPC Contract
 category: interface
 order: 1
-purpose: Every channel the renderer may call, with arguments, return type and error strings.
+purpose: Every command the webview may invoke, with arguments, return type and error strings, and the api.ts function that wraps it.
 status: active
 updated: 2026-11-24
-source: electron/main.js:207-249, electron/preload.cjs, src/lib/api.ts, electron/db.js
+source: src-tauri/src/lib.rs:118-133, src-tauri/src/db.rs:387-479, src-tauri/src/reminder.rs:189-226, src/lib/api.ts:30-90
 confidence: confirmed
 verified_at: 2026-11-24
-keywords: window.api, list-month, add-expense, delete-expense, list-categories, add-category, update-category, delete-category, get-settings, set-setting, data-file-path, reveal-data-file, take-pending-input, hide-window, hideWindow, is-autostart, set-autostart, contextBridge
+keywords: invoke, generate_handler, list_month, add_expense, delete_expense, list_categories, add_category, update_category, delete_category, get_settings, set_setting, data_file_path, take_pending_input, hide_window, is_autostart, set_autostart, revealItemInDir, revealDataFile, onOpenInput, errorText
 ---
 
 # IPC Contract
 
-> Fifteen `ipcMain.handle` channels, every one returning the same `{ ok, value } | { ok, error }` envelope, where the error is a finished Vietnamese sentence; `window.api` exposes sixteen functions (fifteen invoke wrappers plus `onOpenInput`).
+> Fourteen `#[tauri::command]`s registered in one `generate_handler!` call, every fallible one returning `Result<_, String>` where the error is a finished Vietnamese sentence; `src/lib/api.ts` is their only caller.
 
-Three layers, each a thin wrapper on the one below:
-
-| Layer | File | Names look like |
-|---|---|---|
-| React | `src/lib/api.ts` | `listMonth(year, month)` |
-| bridge | `electron/preload.cjs` → `window.api` | `listMonth(year, month)` |
-| main | `electron/main.js` → `ipcMain.handle` | `"list-month"` |
-
-Channel ids are **kebab-case**; the JS functions on both sides are camelCase.
-`src/lib/api.ts` is the only module in `src/` allowed to touch `window.api`.
-
-## The envelope
-
-`ipcMain.handle` mangles a thrown error into
-`Error invoking remote method 'x': Error: <message>`, which would bury the
-Vietnamese text the UI is meant to show. So every handler is wrapped by `handle()`
-in `main.js`, which catches and returns `{ ok: false, error: e.message }`, and
-`call()` in the preload rethrows it as a plain `Error`. The renderer therefore sees
-exactly what Tauri's `invoke` used to reject with, and
-`api.errorText(e)` needs no change.
-
-The envelope normalises a handler's `undefined` result to `null` (`?? null` in
-`handle()`, `main.js:218`), so a handler returning nothing resolves to `null`.
+Registration order in `lib.rs`: the ten `db::` commands, then the four
+`reminder::` ones (`take_pending_input`, `hide_window`, `is_autostart`,
+`set_autostart`). Plus one Rust → webview event, `open-input`, covered in
+[renderer-events](renderer-events.md). No capability entry is needed for the app's
+own commands — see [packaging-and-install](../architecture/packaging-and-install.md).
 
 ## Expenses
 
-| Channel | `window.api` | Arguments | Returns |
+| Command | `api.ts` | Arguments | Returns |
 |---|---|---|---|
-| `list-month` | `listMonth` | `year: number, month: number` | `MonthData` |
-| `add-expense` | `addExpense` | one object `{ amount, categoryId, spentOn, note? }` | `number` — the new row id |
-| `delete-expense` | `deleteExpense` | `id: number` | `null` |
+| `list_month` | `listMonth` | `year: i32, month: u32` | `MonthData` |
+| `add_expense` | `addExpense` | `amount: i64, category_id: i64, spent_on: String, note: Option<String>` | `i64` — the new row id |
+| `delete_expense` | `deleteExpense` | `id: i64` | `()` |
 
-Errors: `list-month` rejects a month outside 1–12 with
-*"Tháng \"{month}\" không hợp lệ."* `add-expense` rejects a non-positive or
-non-integer amount (*"Số tiền phải lớn hơn 0."*), a malformed or impossible date
-(*"Ngày \"{date}\" không hợp lệ (định dạng YYYY-MM-DD)."*) and an unknown category
-(*"Loại chi tiêu không tồn tại."*); `note` defaults to `""` and is trimmed.
-`delete-expense` reports *"Không tìm thấy khoản chi cần xóa."* when no row was
-affected.
-
-**`add-expense` takes a single object**, unlike every other multi-argument channel,
-because `App.tsx` already builds that object. The others take positional arguments.
+Errors: `list_month` rejects a month outside 1..=12 with
+*"Tháng \"{month}\" không hợp lệ."* `add_expense` rejects a non-positive amount
+(*"Số tiền phải lớn hơn 0."*), a malformed or non-existent date (*"Ngày \"{date}\"
+không hợp lệ (định dạng YYYY-MM-DD)."*) and an unknown category (*"Loại chi tiêu
+không tồn tại."*); a missing `note` becomes `""` in the wrapper and is trimmed in
+`insert_expense`. `delete_expense` reports *"Không tìm thấy khoản chi cần xóa."*
+when no row was affected.
 
 ## Categories
 
-| Channel | `window.api` | Arguments | Returns |
+| Command | `api.ts` | Arguments | Returns |
 |---|---|---|---|
-| `list-categories` | `listCategories` | — | `Category[]`, ordered by `sort_order, id` |
-| `add-category` | `addCategory` | `name: string, icon?: string` | `number` |
-| `update-category` | `updateCategory` | `id: number, name: string, icon?: string` | `null` |
-| `delete-category` | `deleteCategory` | `id: number` | `null` |
+| `list_categories` | `listCategories` | — | `Vec<Category>`, ordered by `sort_order, id` |
+| `add_category` | `addCategory` | `name: String, icon: Option<String>` | `i64` |
+| `update_category` | `updateCategory` | `id: i64, name: String, icon: Option<String>` | `()` |
+| `delete_category` | `deleteCategory` | `id: i64` | `()` |
 
-`add-category` trims the name, rejects an empty one (*"Tên loại chi tiêu không được
-để trống."*) and a duplicate (*"Loại chi tiêu \"{name}\" đã tồn tại."*), and
-assigns `sort_order = max + 1`. `update-category` applies the same validation and
-reports *"Không tìm thấy loại chi tiêu cần sửa."* for an unknown id.
-`delete-category` refuses while expenses still reference the category:
-*"Không thể xóa: còn {n} khoản chi thuộc loại này…"*, and reports *"Không tìm thấy
+`add_category` trims the name, rejects an empty one (*"Tên loại chi tiêu không được
+để trống."*) and a duplicate (*"Loại chi tiêu \"{name}\" đã tồn tại."* — observed
+through the real bridge on 2026-11-24, arriving as a plain string with no `Error:`
+prefix), and assigns `sort_order = max + 1`. `update_category` applies the same
+validation and reports *"Không tìm thấy loại chi tiêu cần sửa."* for an unknown id.
+`delete_category` refuses while expenses still reference the category
+(*"Không thể xóa: còn {n} khoản chi thuộc loại này…"*) and reports *"Không tìm thấy
 loại chi tiêu cần xóa."* for an unknown id. See
 [expense-and-category-rules](../behavior/expense-and-category-rules.md).
 
 ## Settings and paths
 
-| Channel | `window.api` | Arguments | Returns |
+| Command | `api.ts` | Arguments | Returns |
 |---|---|---|---|
-| `get-settings` | `getSettings` | — | `Record<string, string>` |
-| `set-setting` | `setSetting` | `key: string, value: string` | `null` — upsert |
-| `data-file-path` | `dataFilePath` | — | `string` — the resolved `data.db` path |
-| `reveal-data-file` | `revealDataFile` | — | `null` |
+| `get_settings` | `getSettings` | — | `BTreeMap<String, String>` → `Record<string, string>` |
+| `set_setting` | `setSetting` | `key: String, value: String` | `()` — upsert |
+| `data_file_path` | `dataFilePath` | — | `String` — the resolved `data.db` path |
 
-`set-setting` is the **only** settings writer exposed; there is no reminder-specific
-setter, so the renderer must know the literal key strings. See
-[settings-store](../data/settings-store.md).
+`set_setting` is the **only** settings writer; there is no reminder-specific
+setter, so the frontend must know the literal key strings. See
+[settings-store](../data/settings-store.md). `data_file_path` is the one command
+that takes no `Db` state.
 
-`reveal-data-file` deliberately **takes no path**. It calls
-`shell.showItemInFolder(dbPath())` with the path the main process computes itself,
-so the renderer cannot ask Explorer to open an arbitrary location. This is a
-tightening over the Tauri build, where the Settings screen passed the path it had
-been handed into `revealItemInDir`.
+`revealDataFile` is **not** a command: `api.ts` resolves the path with
+`dataFilePath()` and hands it to the opener plugin's `revealItemInDir`, which
+Explorer opens on the file. That is the one plugin call the webview makes, hence
+the `opener:default` capability.
 
 ## Window, reminder and autostart
 
-| Channel | `window.api` | Arguments | Returns |
+| Command | `api.ts` | Arguments | Returns |
 |---|---|---|---|
-| `take-pending-input` | `takePendingInput` | — | `boolean` |
-| `hide-window` | `hideWindow` | — | `null` |
-| `is-autostart` | `isAutostart` | — | `boolean` |
-| `set-autostart` | `setAutostart` | `enabled: boolean` | `null` |
+| `take_pending_input` | `takePendingInput` | — | `bool` |
+| `hide_window` | `hideWindow` | — | `()`; error *"Không ẩn được cửa sổ: …"* |
+| `is_autostart` | `isAutostart` | — | `bool` |
+| `set_autostart` | `setAutostart` | `enabled: bool` | `()` |
 
-`take-pending-input` reads a flag and clears it — a one-shot "was an input request
-pending" read. See [renderer-events](renderer-events.md).
+`take_pending_input` atomically swaps a flag to `false` and returns its previous
+value — a one-shot "was an input request pending" read. See
+[renderer-events](renderer-events.md). `hide_window` hides the `main` window, the
+same effect as its X button; the entry form calls it on Esc over an empty form (the
+frontend never closes the window itself — see
+[tray-and-window-lifecycle](../behavior/tray-and-window-lifecycle.md)). Verified on
+2026-11-24: the window disappears while the page stays loaded. `is_autostart` /
+`set_autostart` wrap the autostart plugin's `autolaunch()` handle and map its errors
+to Vietnamese strings.
 
-`hide-window` calls `win?.hide()` — the same hide the window's X button gets, so
-the app stays in the tray and the scheduler keeps running. The entry form calls it
-on Esc over an empty form (see
-[expense-entry-form](../behavior/expense-entry-form.md)). It exists because
-`window.close()` from the renderer is **not** equivalent: verified on 2026-11-24, a
-renderer-initiated `window.close()` destroyed the page instead of reaching the
-hide-on-close handler — the CDP page target vanished and, after the window was shown
-again, it had no live page. Never close the window from the renderer.
+Every `db::` command takes the shared connection through `with_conn!`, whose only
+own error is *"Cơ sở dữ liệu đang bị khóa."* (a poisoned mutex).
 
-`is-autostart` /
-`set-autostart` wrap `app.getLoginItemSettings` / `app.setLoginItemSettings` with
-`args: ["--autostart"]`.
+## Argument naming and errors across the boundary
 
-⚠️ Unlike the Rust versions, these two do not throw a Vietnamese message on
-failure — Electron's login-item API does not report one. A registry failure is
-silent.
+Tauri maps camelCase JS argument keys onto snake_case Rust parameters, so
+`api.ts` passes `categoryId` and `spentOn` for `category_id` and `spent_on`. Getting
+this wrong fails at runtime with a missing-argument error, not at compile time —
+the command names and keys in `api.ts` are hand-written strings.
 
-## Not a channel: `onOpenInput`
-
-`window.api.onOpenInput(handler)` is the one entry that is not an invoke. It
-registers an `ipcRenderer.on("open-input", …)` listener and **returns the
-unsubscribe function**, so a React effect can `return api.onOpenInput(cb)`
-directly. See [renderer-events](renderer-events.md).
+A rejected command rejects the `invoke` promise with the Rust `String` itself.
+`errorText` returns a string error unchanged (and an `Error`'s message, or a
+generic Vietnamese fallback, for anything else), so components display the sentence
+as written. See [vietnamese-error-strings](../rule/vietnamese-error-strings.md).
 
 ## See also
 
-- [db-module-api](db-module-api.md) — what sits behind these handlers
-- [vietnamese-error-strings](../rule/vietnamese-error-strings.md)
+- [db-module-api](db-module-api.md) — what sits behind the `db::` wrappers
+- [renderer-events](renderer-events.md)
 - [domain-types](../data/domain-types.md)

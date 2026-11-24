@@ -5,7 +5,7 @@ order: 0
 purpose: The product goal every change is judged against - logging an expense must be fast, keyboard-only and uncluttered.
 status: active
 updated: 2026-11-24
-source: conversation, src/components/ExpenseForm.tsx, src/lib/quick-entry.ts, electron/main.js:38-40, electron/main.js:246, electron/main.js:283-294
+source: conversation, src/components/ExpenseForm.tsx, src/lib/quick-entry.ts, src-tauri/src/lib.rs:8-33, src-tauri/src/lib.rs:100-109, src-tauri/src/reminder.rs:198-206
 confidence: confirmed
 verified_at: 2026-11-24
 keywords: product goal, input time, fast entry, keyboard-first, quick capture, clean UI, Ctrl+Alt+N
@@ -59,11 +59,13 @@ The decision is the owner's (source `conversation`); the code that meets it, as 
 - `src/components/ExpenseForm.tsx` — focus on open, `k`/`tr` suffixes, the
   category radiogroup and `Alt+1…9`, the remembered category, the saved line, Esc.
 - `src/lib/quick-entry.ts` — the pure decisions behind those, unit-tested.
-- `electron/main.js` — the system-wide `Control+Alt+N` registration and the
-  `hide-window` channel.
+- `src-tauri/src/lib.rs` — the system-wide `ctrl+alt+n` registration
+  (`register_quick_entry`); `src-tauri/src/reminder.rs` — the `hide_window`
+  command Esc uses.
 
-The standard path was walked end to end on 2026-11-24 against a dev run: real
-Ctrl+Alt+N from the hidden tray state, `15k`, Enter, Esc; see
+The standard path was walked end to end on 2026-11-24 against a `tauri dev` run
+(and before that against the Electron build): Esc to the tray, a real OS-level
+Ctrl+Alt+N from the hidden state, `50k`, Enter; see
 [expense-entry-form](../behavior/expense-entry-form.md) and
 [tray-and-window-lifecycle](../behavior/tray-and-window-lifecycle.md).
 

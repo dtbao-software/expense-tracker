@@ -9,48 +9,74 @@ updated: 2026-11-24
 
 ## What works
 
+**Platform: Tauri v2** again, on branch `build/tauri-platform` (not yet merged into
+`developing`). See [rule/platform-conversion.md](rule/platform-conversion.md) for the
+Tauri → Electron → Tauri round trip.
+
 - Month calendar with per-day totals and heat shading; prev/next month and a
   "Hôm nay" jump.
 - Expense entry: grouped-digit amount field, quick-add chips, category chips,
-  native date picker, optional note. Server-side validation with Vietnamese errors.
-- **Fast keyboard entry** (2026-11-24, [rule/fast-entry-goal.md](rule/fast-entry-goal.md)):
-  caret in the amount field on open; `50k` / `2tr` suffixes; `Alt+1…9` and arrow
-  keys for the category, with badges while Alt is held; the last-used category
-  remembered across restarts (`last_category_id`); a "Đã lưu …" line that replaces
-  the hint for 3 s; Esc clears the form, or hides the window when empty; a
-  system-wide `Ctrl+Alt+N` opens the form from the tray. Walked end to end on a dev
-  run with real key events and a real OS-level Ctrl+Alt+N.
+  native date picker, optional note. Validation in Rust with Vietnamese errors;
+  impossible dates (`2026-02-31`) refused.
+- **Fast keyboard entry** ([rule/fast-entry-goal.md](rule/fast-entry-goal.md)):
+  caret in the amount field on open; `50k` / `2tr`; `Alt+1…9` and arrow keys for the
+  category, badges while Alt alone is held; last-used category remembered
+  (`last_category_id`); a "Đã lưu …" line for 3 s; Esc clears, or hides the window
+  when the form is empty (`hide_window`); system-wide `Ctrl+Alt+N`
+  (`tauri-plugin-global-shortcut`) opens the form from the tray.
 - Day detail list with per-row delete.
 - Month summary: total, average per spending day, delta vs the previous month.
 - User-defined categories: add / rename / change icon / delete, with a guard that
-  refuses to delete a category that still has expenses.
+  refuses to delete a category that still has expenses; duplicates detected by
+  SQLite extended code 2067.
 - Reminder: configurable time, on/off, fires at most once a day and only when the
   day has no expense; opens the input form via notification, tray, or Ctrl+N.
 - Tray-resident lifecycle: X or Esc-on-empty-form hides, single instance, autostart
-  with Windows, global Ctrl+Alt+N. 15 IPC channels.
-- SQLite stored next to the executable, with the path surfaced in Settings and a
-  button to open the folder.
-- Per-user NSIS installer (no admin), custom app icon.
-- CI on every branch: tsc + vite build, then `node --test`.
-- 28 Node tests: 16 over the DB layer, `validDate` and the whole `shouldRemind`
-  truth table, plus 12 over the entry helpers in `src/lib/quick-entry.ts` — 28/28
-  pass on 2026-11-24; `pnpm build` (tsc + Vite) clean.
+  with Windows, global Ctrl+Alt+N. 14 commands + 1 event.
+- SQLite next to the executable, path shown in Settings with an "open folder" button.
+- Per-user NSIS installer (no admin), ≈2.9 MB, identity unchanged from v0.1.0.
+- CI on every branch: `pnpm build`, `pnpm test`, `cargo fmt --check`,
+  `cargo clippy -D warnings`, `cargo test`.
 
-**Platform: Electron** (converted from Tauri v2 + Rust on 2026-08-16, committed as
-`d05b8ad`, `7fde288`, `5f71680`). See [rule/platform-conversion.md](rule/platform-conversion.md).
+**Verified on 2026-11-24 on `build/tauri-platform`** (commits `3eebf9e`, `b6bb3ef`,
+`cda5006`, `b188feb`, `da9c484`):
 
-**Memory bank:** bootstrap-verified against the source on 2026-11-24 — every
-durable doc re-checked claim by claim, line ranges re-derived, `verified_at` set.
-22 docs confirmed, 9 inferred (each carries at least one inline 🟡 claim).
+- Unopenable database (debug exe run where `data.db` is a directory): before
+  `da9c484` exit 101 and no dialog; after it a "Quản lý chi tiêu" message box with
+  the Vietnamese message, exit 1 when closed.
+
+- `cargo fmt --check`, `cargo clippy --all-targets -D warnings`, `cargo test` 14/14;
+  `pnpm build` clean; `pnpm test` 12/12.
+- `tauri dev` driven over CDP (WebView2 remote debugging): list/add/delete
+  expenses; duplicate category → *"Loại chi tiêu \"Ăn uống\" đã tồn tại."* as a plain
+  string (no `Error:`); `2026-02-31` refused; settings read; data path + reveal in
+  Explorer; second launch exits 0 and raises the first window; Esc on an empty form
+  hides the window (checked by window title) with the page still alive.
+- Keyboard flow: `50k` + Enter, `2tr`, `Alt+3`, Alt-held badges, Tab into the
+  category group, arrows, Enter on a chip saves; a real OS-level `Ctrl+Alt+N` from
+  the hidden state shows the window with the amount focused and `call-attention`,
+  no badge flash; the remembered category survives a **page reload** (not a full
+  process restart).
+- `build-release.py`: `Quản lý chi tiêu_0.1.0_x64-setup.exe` built (≈2.9 MB) after
+  pinning the Tauri npm packages; `build-run-dev.py --cdp` brings the app up;
+  `bump-version.py` dry-run on a scratch copy updates all four files.
+
+**NOT RUN:** installing the new setup over an existing v0.1.0 install (would touch
+the owner's real data) — the in-place upgrade is inferred from the unchanged
+identity. The CI and release workflows have not run on GitHub for this branch.
+
+**Memory bank:** rewritten for Tauri on 2026-11-24 from the current code, the
+v0.1.0 bank (`eee2131`) and the verified corrections of the Electron-era review.
 
 ## What's left
 
-- `src/lib/format.ts` is still untested (only `quick-entry.ts` has tests). A test
-  there would have caught the `compactVnd` defect below. No component tests. See
-  [rule/testing-conventions.md](rule/testing-conventions.md).
-- No test of the IPC wiring: a channel-id typo between `main.js` and `preload.cjs`
-  fails only at runtime.
-- No linter; `electron/` is checked by nothing but its tests.
+- Merge `build/tauri-platform` into `developing` (`--no-ff`) after review; any push
+  needs the owner's authorization.
+- `src/lib/format.ts` is untested; a test there would have caught the `compactVnd`
+  defect below. No component tests. See [rule/testing-conventions.md](rule/testing-conventions.md).
+- No automated test of the IPC wiring: a command-name or argument-key typo in
+  `src/lib/api.ts` fails only at runtime.
+- No frontend linter (Rust has rustfmt + clippy).
 - No schema migration path (`CREATE TABLE IF NOT EXISTS` only, no version row).
   See [data/sqlite-schema.md](data/sqlite-schema.md).
 - No editing of an existing expense — only add and delete.
@@ -59,45 +85,34 @@ durable doc re-checked claim by claim, line ranges re-derived, `verified_at` set
 
 ## Known issues
 
-Confirmed code defects found by the 2026-11-24 review (not fixed yet; the
-expense-form `Error: ` prefix from that review is fixed):
+Confirmed (🟢) unless marked:
 
 - 🟢 `compactVnd` drops digits for amounts that round to a multiple of ten million:
-  10M → "1tr", 20M → "2tr", 100M → "1tr" in the calendar cells (run and observed).
-  See [data/date-and-money-formats.md](data/date-and-money-formats.md).
-- 🟢 The Electron `release.yml` has never produced a release: `v0.1.0` was built by
-  the Tauri-era workflow, and a re-run on 2026-08-16 failed at the publish step.
-  See [rule/release-process.md](rule/release-process.md).
+  10M → "1tr", 20M → "2tr", 100M → "1tr" in the calendar cells. See
+  [data/date-and-money-formats.md](data/date-and-money-formats.md).
 - 🟢 `bump-version.py` refuses a duplicate changelog section only after it has
-  already rewritten `package.json` and the README badge.
+  already rewritten `Cargo.toml`, `Cargo.lock` and the README badge.
 - 🟢 `main` (`6f80aba`) is behind `developing` and lacks the release commit; the
   `v0.1.0` tag sits on `developing`. See [rule/git-commit-policy.md](rule/git-commit-policy.md).
-- 🟢 `app-icon.svg`'s header comment still says to regenerate `src-tauri/icons/`
-  with `pnpm tauri icon`. See [rule/app-icon-regeneration.md](rule/app-icon-regeneration.md).
-- 🟢 `electron/main.js` hard-codes the dev URL port 1430; `build-run-dev.py` probes
-  the Vite port but sets no `ELECTRON_RENDERER_URL`, so a port change would drift.
+- 🟢 `tauri.conf.json` hard-codes `devUrl` port 1430 while `build-run-dev.py` reads
+  the port from `vite.config.ts`; changing only the Vite port drifts.
 - 🟢 `reminder_enabled` is read two ways: the scheduler fires only on `"1"`, the
-  Settings switch shows "on" for anything but `"0"`. Only a hand-edited value
-  exposes it. See [data/settings-store.md](data/settings-store.md).
-- 🟢 The autostart toast reflects the requested value, not the re-read state.
-- 🟢 A live `open-input` delivery does not clear the pending flag, so a renderer
-  reload re-opens the form. Harmless. See [interface/renderer-events.md](interface/renderer-events.md).
+  Settings switch shows "on" for anything but `"0"`. See [data/settings-store.md](data/settings-store.md).
+- 🟢 The autostart notice reflects the requested value, not the re-read state.
+- 🟢 A live `open-input` delivery does not clear the pending flag, so a page reload
+  re-opens the form. Harmless. See [interface/renderer-events.md](interface/renderer-events.md).
 - 🟢 At the default 1180×800 window the day-detail list gets about 60px: the eight
-  category chips wrap to three rows and the entry form takes the rest of the
-  sidebar. Pre-existing (the fast-entry change added 4px); measured on a dev run,
-  not fixed.
-- 🟢 The form's hint advertises `Ctrl+Alt+N` even when registering it failed
-  because another app owns the chord (the main process only logs a warning).
+  category chips wrap to three rows. Measured on the Electron build (same
+  frontend), not fixed.
+- 🟢 The form's hint advertises `Ctrl+Alt+N` even when registering it failed.
+- 🟢 After a build, `src-tauri/Cargo.toml` / `Cargo.lock` can show LF/CRLF-only
+  changes (no `.gitattributes`).
 
 Standing risks:
 
-- 🟡 `node:sqlite` is a release candidate (Stability 1.2) in Node 24, not yet
-  stable; a future Electron that changes it is the standing risk of that choice.
-- 🟡 The installer is ≈100 MB and the unpacked app ≈356 MB (measured at the
-  2026-08-16 build, not re-measured), against a few MB under Tauri.
+- A Tauri npm/crate minor mismatch passes CI and `tauri dev` and fails only at
+  `tauri build`; see [rule/dependency-pinning.md](rule/dependency-pinning.md).
 - 🟡 `docs/scripts/build-run-dev.py` writes raw SQL against the schema; renaming a
-  settings key breaks `--remind-now` silently (renaming a table or column fails
-  loudly). See [behavior/build-scripts.md](behavior/build-scripts.md).
-- CI never builds the installer, so a broken NSIS bundle is only caught locally.
-  See [rule/ci-pipeline.md](rule/ci-pipeline.md).
-- The repo has no `.gitattributes` pinning `eol`; line-ending noise can reappear.
+  settings key breaks `--remind-now` silently. See [behavior/build-scripts.md](behavior/build-scripts.md).
+- CI never builds the installer, so a broken NSIS bundle is only caught locally or
+  by the release workflow.

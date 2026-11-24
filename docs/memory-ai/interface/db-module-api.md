@@ -1,92 +1,79 @@
 ---
-title: db.js and reminder.js Module API
+title: db.rs and reminder.rs Internal API
 category: interface
 order: 3
-purpose: The plain functions behind the IPC handlers, and the rule that keeps them testable.
+purpose: The plain Rust functions behind the commands, the with_conn! macro, and the split that keeps them testable.
 status: active
-updated: 2026-08-16
-source: electron/db.js, electron/reminder.js
+updated: 2026-11-24
+source: src-tauri/src/db.rs:16-17, src-tauri/src/db.rs:61-385, src-tauri/src/db.rs:389-398, src-tauri/src/reminder.rs:18-187
 confidence: confirmed
 verified_at: 2026-11-24
-keywords: open, initSchema, insertExpense, removeExpense, monthData, dayTotal, allCategories, insertCategory, renameCategory, removeCategory, allSettings, setting, putSetting, validDate, sqlErr, shouldRemind, parseHhmm, dateKey, DatabaseSync
+keywords: with_conn, Db, db_path, open, init_schema, valid_date, sql_err, insert_expense, remove_expense, month_data, day_total, all_categories, insert_category, rename_category, remove_category, duplicate_or_sql_err, all_settings, setting, put_setting, should_remind, parse_hhmm, ensure_defaults, PendingInput, FireLock
 ---
 
-# `db.js` and `reminder.js` Module API
+# db.rs and reminder.rs Internal API
 
-> Every query is a plain function taking a `DatabaseSync` as its first argument, and neither module imports `electron`. That is what makes the tests run under bare `node --test`.
+> Every query is a plain function over `&Connection`; the commands are one-line macro calls that lock the mutex and forward. That split is what makes the in-memory tests possible.
 
-## The rule that replaced the `with_conn!` macro
-
-The Rust version had one shared `Mutex<Connection>` and a macro that locked it for
-every command. There is no lock now: `node:sqlite` is synchronous and the Electron
-main process is single-threaded, so `let conn` in `main.js` is simply passed to each
-function. The IPC handlers are one-liners:
+## The `with_conn!` macro
 
 ```
-handle("list-month", (year, month) => db.monthData(conn, year, month));
+with_conn!($db:expr, |$conn:ident| $body:expr)
 ```
 
-The uniform error envelope lives in `main.js`'s `handle()`, not in these modules —
-they just throw. See [ipc-contract](ipc-contract.md).
+It locks `$db.0` (the `Mutex<Connection>` inside `Db`, registered as managed
+state); on a poisoned lock it returns `Err("Cơ sở dữ liệu đang bị khóa.")`, so it
+only type-checks inside a function returning `Result<_, String>`. It binds `$conn`
+to `&*guard` and evaluates `$body` as the result — `$body` must itself be the
+`Result<T, String>` the command returns. Every `db::` command is a single call into
+this macro except `data_file_path`, which takes no state and calls `db_path()`.
 
-**The hard rule: `db.js` and `reminder.js` must never import `electron`.** Anything
-needing `app`, `dialog`, `Tray` or `Notification` belongs in `main.js`. This is why
-`dbPath()` lives in `main.js` and not next to `open()`.
-
-## `electron/db.js`
-
-Everything throws an `Error` whose `message` is the Vietnamese sentence shown to
-the user; nothing returns an error value.
+## db.rs functions
 
 | Signature (as text) | Notes |
 |---|---|
-| `open(file: string) -> DatabaseSync` | opens and calls `initSchema`; both failures are reported with the "folder may not be writable" message naming the path |
-| `initSchema(db)` | exported, idempotent DDL + seed |
-| `validDate(s: string) -> boolean` | exported for its test; see [date-and-money-formats](../data/date-and-money-formats.md) |
-| `insertExpense(db, amount, categoryId, spentOn, note) -> number` | returns the new row id |
-| `removeExpense(db, id)` | |
-| `monthData(db, year, month) -> MonthData` | joins categories, orders `spent_on DESC, id DESC`, accumulates totals in one pass |
-| `dayTotal(db, spentOn) -> number` | `COALESCE(SUM(amount_vnd), 0)`; **no IPC channel exposes it** — called by the scheduler |
-| `allCategories(db) -> Category[]` | |
-| `insertCategory(db, name, icon) -> number` | |
-| `renameCategory(db, id, name, icon)` | |
-| `removeCategory(db, id)` | usage-guarded |
-| `allSettings(db) -> Record<string,string>` | |
-| `setting(db, key) -> string \| null` | single-key read; no IPC channel exposes it |
-| `putSetting(db, key, value)` | upsert |
-| `SEED_CATEGORIES` | exported so the test can assert the count without repeating it |
+| `db_path() -> Result<PathBuf, String>` | executable's folder + `data.db` |
+| `open(path: &PathBuf) -> Result<Connection, String>` | opens, then `init_schema`; Vietnamese error naming the folder |
+| `init_schema(conn) -> rusqlite::Result<()>` | public, idempotent DDL + seed |
+| `valid_date(s: &str) -> bool` | private; shape check then `NaiveDate::from_ymd_opt` — see [date-and-money-formats](../data/date-and-money-formats.md) |
+| `sql_err(e: rusqlite::Error) -> String` | private; `"Lỗi cơ sở dữ liệu: {e}"` |
+| `insert_expense(conn, amount: i64, category_id: i64, spent_on: &str, note: &str) -> Result<i64, String>` | validates, trims note |
+| `remove_expense(conn, id: i64) -> Result<(), String>` | not-found when 0 rows |
+| `month_data(conn, year: i32, month: u32) -> Result<MonthData, String>` | joins categories, orders `spent_on DESC, id DESC`, accumulates totals in one pass |
+| `day_total(conn, spent_on: &str) -> Result<i64, String>` | `COALESCE(SUM(amount_vnd), 0)`; **no command wraps it** — used by the reminder |
+| `all_categories(conn) -> Result<Vec<Category>, String>` | `ORDER BY sort_order, id` |
+| `insert_category(conn, name: &str, icon: &str) -> Result<i64, String>` | `sort_order = max + 1` |
+| `rename_category(conn, id: i64, name: &str, icon: &str) -> Result<(), String>` | not-found when 0 rows |
+| `remove_category(conn, id: i64) -> Result<(), String>` | usage-guarded, not-found when 0 rows |
+| `duplicate_or_sql_err(e: rusqlite::Error, name: &str) -> String` | private; `SqliteFailure` with `extended_code == SQLITE_CONSTRAINT_UNIQUE` (2067) → "đã tồn tại", else `sql_err` |
+| `all_settings(conn) -> Result<BTreeMap<String, String>, String>` | |
+| `setting(conn, key: &str) -> Result<Option<String>, String>` | single-key read; no command wraps it |
+| `put_setting(conn, key: &str, value: &str) -> Result<(), String>` | upsert |
 
-Private: `message(e)`, `sqlErr(e)` (`"Lỗi cơ sở dữ liệu: {e}"`),
-`duplicateOrSqlErr(e, name)`, `isSqliteError(e)`, and the constant
-`SQLITE_CONSTRAINT_UNIQUE = 2067`.
+`day_total` and `setting` exist for the reminder scheduler, not for the webview,
+which reads settings in bulk via `get_settings`.
 
-**`isSqliteError` is load-bearing.** Several functions throw their own Vietnamese
-`Error` from inside a `try` that also wraps SQL calls. The catch has to tell the
-two apart, or a deliberate message like *"Loại chi tiêu không tồn tại."* would be
-re-wrapped as *"Lỗi cơ sở dữ liệu: …"*. It distinguishes them by the presence of
-the driver's `errcode` property.
+## reminder.rs items
 
-Two functions are deliberately not on the IPC surface: `dayTotal` and `setting`
-exist for the scheduler. The renderer reads settings in bulk via `get-settings`.
-
-## `electron/reminder.js`
-
-Pure. No I/O, no `electron`, no database.
-
-| Signature (as text) | Notes |
+| Item | Notes |
 |---|---|
-| `parseHhmm(s) -> number \| null` | `"HH:MM"` as minutes since midnight; `null` for anything malformed |
-| `dateKey(d: Date) -> string` | local `YYYY-MM-DD` |
-| `shouldRemind(now: Date, reminderHhmm, hasEntryToday, lastFiredDate) -> boolean` | the whole decision |
-
-Exported constants: `KEY_TIME`, `KEY_ENABLED`, `KEY_LAST_FIRED`, `DEFAULT_TIME`
-(`"20:00"`), `POLL_MS` (30000), `AUTOSTART_FLAG` (`"--autostart"`).
+| `KEY_TIME`, `KEY_ENABLED`, `KEY_LAST_FIRED`, `AUTOSTART_FLAG` | `pub const`s: `"reminder_time"`, `"reminder_enabled"`, `"reminder_last_fired"`, `"--autostart"` |
+| `DEFAULT_TIME`, `POLL` | private: `"20:00"`, 30 s |
+| `PendingInput(pub AtomicBool)`, `FireLock(pub Mutex<()>)` | managed state, both `Default` |
+| `ensure_defaults(conn) -> Result<(), String>` | seeds the two reminder keys when absent |
+| `parse_hhmm(s: &str) -> Option<NaiveTime>` | private; trims, `split_once(':')`, so `"7:5"` parses |
+| `should_remind(now: NaiveDateTime, reminder_hhmm: &str, has_entry_today: bool, last_fired_date: &str) -> bool` | the whole decision, I/O-free |
+| `spawn(app: AppHandle)` | starts the polling thread |
+| `open_input(app)`, `show_window(app)` | see [renderer-events](renderer-events.md) |
+| `build_tray(app) -> tauri::Result<()>` | see [tray-and-window-lifecycle](../behavior/tray-and-window-lifecycle.md) |
 
 ## Why the split
 
-`monthData(db, …)` can be called against `new DatabaseSync(":memory:")` in a unit
-test, with no Electron binary, no display and no app lifecycle. All tests target
-these plain functions. See [testing-conventions](../rule/testing-conventions.md).
+`month_data(&conn, …)` and `should_remind(…)` can be called against
+`Connection::open_in_memory()` or a fixed `NaiveDateTime` in a unit test;
+`list_month(state)` and `tick(app)` cannot, because they need Tauri managed state or
+an `AppHandle`. All 14 `cargo test` cases target the plain functions. See
+[testing-conventions](../rule/testing-conventions.md).
 
 ## See also
 

@@ -1,100 +1,91 @@
 ---
-title: Tauri to Electron Conversion Map
+title: Platform Round Trip - Tauri, Electron, Tauri
 category: rule
 order: 10
-purpose: Where every Tauri concept landed in Electron, and which invariants the move quietly changed.
+purpose: Why the app went Tauri to Electron and back, what the Electron period added that was carried back, and what it taught.
 status: active
 updated: 2026-11-24
-source: electron/, electron-builder.yml, CHANGELOG.md, vite.config.ts, src/lib/api.ts
+source: conversation, src-tauri/src/lib.rs, src-tauri/src/db.rs:128-146, src-tauri/src/db.rs:336-348, src-tauri/src/reminder.rs:198-206, src/lib/api.ts, src/lib/quick-entry.ts, CHANGELOG.md
 confidence: inferred
 verified_at: 2026-11-24
-keywords: Tauri, Electron, conversion, migration, invoke, listen, plugin, node:sqlite, rusqlite, FireLock
+keywords: Tauri, Electron, conversion, round trip, build/tauri-platform, window.close, installer size, node:sqlite, eee2131, 3eebf9e
 ---
 
-# Tauri to Electron Conversion Map
+# Platform Round Trip — Tauri, Electron, Tauri
 
-> Feature parity, unchanged UI, unchanged database file. What moved is the host; what changed underneath is a handful of concurrency and packaging assumptions worth knowing before editing.
+> The app shipped on Tauri (v0.1.0), was rewritten on Electron (never released), and came back to Tauri on 2026-11-24 carrying the Electron period's improvements. The UI and the `data.db` format were identical in all three.
 
-The conversion changed four files under `src/`; every other file there is
-byte-identical to the last Tauri commit (`eee2131`):
+## Timeline
 
-- `src/App.tsx` — the `listen` import from `@tauri-apps/api/event` is gone, and the
-  `listen("open-input", …)` subscription became `api.onOpenInput(…)`.
-- `src/components/Settings.tsx` — the `revealItemInDir` import from
-  `@tauri-apps/plugin-opener` is gone, and the call became
-  `api.revealDataFile()`.
-- `src/lib/api.ts` — rewritten: the `invoke` wrappers became forwarders onto
-  `window.api`, and the file now declares the `ExpenseApi` type for the bridge.
-- `src/vite-env.d.ts` — gained the global `Window.api: ExpenseApi` declaration.
-
-No other component changed, and no layout or styling changed.
-
-## Concept map
-
-| Tauri v2 | Electron | Notes |
+| When | State | Commits |
 |---|---|---|
-| `#[tauri::command]` + `invoke_handler` | `ipcMain.handle` + `handle()` wrapper | error envelope added; see [vietnamese-error-strings](vietnamese-error-strings.md) |
-| `@tauri-apps/api` `invoke` | `window.api.*` via `contextBridge` | one preload, sandboxed |
-| `app.emit("open-input")` / `listen` | `webContents.send` / `ipcRenderer.on` | `onOpenInput` returns its own unsubscribe |
-| capabilities `default.json` | `webPreferences` + what the preload exposes | no allowlist file; the bridge *is* the allowlist |
-| `rusqlite` (`bundled`) | `node:sqlite` `DatabaseSync` | no native module, no rebuild, no asar unpack |
-| `chrono` | `Date` + `parseHhmm` / `dateKey` | |
-| `tauri-plugin-single-instance` | `app.requestSingleInstanceLock()` | built in |
-| `tauri-plugin-notification` | `new Notification()` | needs `setAppUserModelId` on Windows |
-| `tauri-plugin-autostart` | `app.setLoginItemSettings({ args })` | built in, but reports no error |
-| `tauri-plugin-opener` `revealItemInDir` | `shell.showItemInFolder` | now argument-free; main supplies the path |
-| `TrayIconBuilder` | `new Tray(...)` | needs its own PNG, and must be kept referenced |
-| `on_window_event` `CloseRequested` | `win.on("close")` + `quitting` flag | plus `before-quit`, which Tauri did not need |
-| Tauri bundler (`nsis`) | electron-builder (`nsis`) | a few MB → ~100 MB installer (see the cost below) |
-| `beforeDevCommand` | `build-run-dev.py` starts Vite itself | `pnpm dev:app` alone is not a dev run |
-| `src-tauri/Cargo.toml` version | `package.json` version | see [release-process](release-process.md) |
+| 2026-08-15 | **Tauri v2** — v0.1.0 built and published (2.8 MB installer) | tag `v0.1.0` → `eee2131` |
+| 2026-08-16 | **Electron 43** — backend rewritten in `electron/` with `node:sqlite`; installer ≈96 MB; never released (its release run failed at the publish step) | `d05b8ad`, `7fde288`, `5f71680` |
+| 2026-11-24 | fast keyboard entry and a re-verified memory bank, on Electron | `b525144`, `6a75180`, `5333ae8` |
+| 2026-11-24 | **Back to Tauri v2** on branch `build/tauri-platform` | `3eebf9e`, `b6bb3ef`, `cda5006`, `b188feb` |
 
-## Five invariants that changed underneath
+## Why back
 
-These are the places where the new code is correct for a *different reason* than
-the old code was. Each is a thing a future edit can silently break.
+The owner decided to return to Tauri. The size difference is the visible reason:
+the Tauri NSIS setup is ≈2.9 MB (built 2026-11-24), the Electron one was ≈96 MB with
+a ≈356 MB unpacked app (🟡 measured at the 2026-08-16 build, not re-measured). The
+Electron build also never reached users, so returning had no migration cost: the
+released identity (`Quản lý chi tiêu`, `quan-ly-chi-tieu.exe`,
+`com.dtbao.quanlychitieu`) was kept so an upgrade lands in the v0.1.0 install
+folder and keeps `data.db` (owner decision; see
+[packaging-and-install](../architecture/packaging-and-install.md)).
 
-1. **No lock protects the reminder's read-decide-write.** The `FireLock` mutex is
-   gone; correctness now rests on `tick` being fully synchronous on a
-   single-threaded main process. Introducing an `await` into `tick` re-opens the
-   double-fire window. See [reminder-scheduler](../behavior/reminder-scheduler.md).
-2. **`pendingInput` is a plain boolean, not an `AtomicBool::swap`.** Same reason,
-   same fragility. See [renderer-events](../interface/renderer-events.md).
-3. **The tray icon no longer follows the app icon.** It is a separate PNG that must
-   be regenerated by hand. See [app-icon-regeneration](app-icon-regeneration.md).
-4. **`electron/` is outside the type-check.** Rust checked the whole backend at
-   compile time; nothing checks `preload.cjs` against `ExpenseApi`. See
-   [testing-conventions](testing-conventions.md).
-5. **`vite.config.ts` needs `base: "./"`.** The packaged app loads over `file://`,
-   where an absolute asset path resolves to the drive root. Dev cannot catch this —
-   dev serves over `http://`. See
-   [build-and-dev-environment](../architecture/build-and-dev-environment.md).
+## How it was done
 
-## What the move fixed for free
+`src-tauri/` was restored from `eee2131` rather than rewritten, and the Electron
+period's work was ported forward onto it. `src/lib/api.ts` went back to
+`invoke` / `listen` / `revealItemInDir` while keeping the exact exported function
+names the components call, so no component changed for the move itself.
+`electron/`, `electron-builder.yml`, `build/icon.ico` and the Electron dependencies
+were removed; the icon files under `src-tauri/icons/` are byte-identical to the ones
+the Electron build used.
 
-- Impossible dates such as `2026-02-31` are rejected (a `Date` round-trip is
-  shorter than the buggy range check it replaced).
-- Duplicate categories are detected by SQLite's `errcode`, not by grepping the
-  driver's English error text.
-- A changed app icon can no longer fail to reach the `.exe` while the build stays
-  green.
-- No compiler toolchain is needed to build the project at all.
+## Carried back from the Electron period
 
-## What the move cost
+| Improvement | Tauri form | Where |
+|---|---|---|
+| Impossible dates (`2026-02-31`) refused | `chrono::NaiveDate::from_ymd_opt` in `valid_date` + test | [date-and-money-formats](../data/date-and-money-formats.md) |
+| Duplicate category by SQLite extended code, not message text | `SqliteFailure` with `extended_code == SQLITE_CONSTRAINT_UNIQUE` + test | [expense-and-category-rules](../behavior/expense-and-category-rules.md) |
+| Fast keyboard entry (k/tr, Alt+digit, remembered category, saved line) | frontend unchanged | [expense-entry-form](../behavior/expense-entry-form.md) |
+| Esc hides the window | `hide_window` command | [ipc-contract](../interface/ipc-contract.md) |
+| System-wide `Ctrl+Alt+N` | `tauri-plugin-global-shortcut` in `lib.rs` | [tray-and-window-lifecycle](../behavior/tray-and-window-lifecycle.md) |
+| `src/lib` unit tests on plain Node | `pnpm test`, now in CI and the release workflow too | [testing-conventions](testing-conventions.md) |
+| A claim-by-claim re-verified memory bank | rewritten for Tauri | this bank |
 
-- The installer grew from a few MB to roughly 100 MB. 🟡 inferred (measured at the
-  2026-08-16 build): the commit history records about 2.8 MB for the Tauri setup
-  and about 96 MB for the Electron one, and the unpacked app at ≈356 MB. There is
-  no `release/` build in the tree to re-measure.
-- `cargo fmt --check` and `clippy -D warnings` had no replacement configured, so
-  the project now has no linter. See [ci-pipeline](ci-pipeline.md).
-- `node:sqlite` is the standing risk. The installed Electron is 43.4.0, which
-  bundles Node 24.18.1; under it `node:sqlite` loads and runs a query without
-  printing an `ExperimentalWarning` (checked 2026-11-24). 🟡 inferred: Node still
-  does not list the module as stable, so a future Electron that changes or drops
-  it would break the data layer.
+The v0.1.0 Tauri pieces that the Electron period had to work around come back for
+free: `FireLock` and `AtomicBool` replace "correct only because the main process
+is single-threaded"; the tray reuses the window icon instead of a separate PNG;
+the whole backend is compile-checked again; `rustfmt` and `clippy` gate CI again;
+there is no `base: "./"` / `file://` trap.
+
+## What the round trip taught
+
+- **The renderer must not close its own window.** Under Electron, a
+  renderer-initiated `window.close()` destroyed the page instead of reaching the
+  hide-on-close handler (verified 2026-11-24: the CDP target vanished, and the
+  window shown again had no live page). The fix was an explicit hide command, kept
+  as `hide_window` under Tauri — the frontend never closes the window itself.
+- **`tauri build` checks npm/crate minors, `tauri dev` does not.** The first Tauri
+  bundle after the move failed on that check; see
+  [dependency-pinning](dependency-pinning.md).
+- **The startup error dialog came back separately.** Electron showed a dialog when
+  the database could not be opened; the restored Tauri `run()` panicked instead,
+  invisibly in a windowless release build. Found during the move and fixed in
+  `da9c484` with a `MessageBoxW` (see [app-startup](../behavior/app-startup.md)).
+
+## Not done
+
+🟡 Installing the new setup over a real v0.1.0 install has not been run (it would
+touch the owner's data); the in-place upgrade is inferred from the unchanged
+identity.
 
 ## See also
 
 - [tech-stack-and-layout](../architecture/tech-stack-and-layout.md)
 - [packaging-and-install](../architecture/packaging-and-install.md)
+- [git-commit-policy](git-commit-policy.md)

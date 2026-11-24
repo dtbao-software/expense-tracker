@@ -2,44 +2,42 @@
 title: Date and Money Formats
 category: data
 order: 4
-purpose: The date-string invariant, its known hole, and how amounts are stored and displayed.
+purpose: The date-string invariant and how amounts are stored and displayed, including the known compactVnd defect.
 status: active
 updated: 2026-11-24
-source: electron/db.js:99-110, electron/reminder.js:38-46, src/lib/format.ts, src/components/Calendar.tsx:53, src/components/Calendar.tsx:71
+source: src-tauri/src/db.rs:128-146, src-tauri/src/db.rs:543-569, src-tauri/src/reminder.rs:90-93, src/lib/format.ts, src/components/Calendar.tsx:71
 confidence: confirmed
 verified_at: 2026-11-24
-keywords: validDate, dateKey, todayKey, formatVnd, compactVnd, groupDigits, parseDigits, WEEKDAYS
+keywords: valid_date, NaiveDate, from_ymd_opt, dateKey, todayKey, formatVnd, compactVnd, groupDigits, parseDigits, WEEKDAYS
 ---
 
 # Date and Money Formats
 
-> Dates are `YYYY-MM-DD` strings validated by hand, amounts are integer VND with no decimals, and both are formatted for a Vietnamese reader.
+> Dates are `YYYY-MM-DD` strings checked against the real calendar, amounts are integer VND with no decimals, and both are formatted for a Vietnamese reader.
 
 ## Dates
 
 Every date crossing a boundary is a `YYYY-MM-DD` string — the SQL column, the
 `dayTotals` key, the `spentOn` field, and `reminder_last_fired` all use it.
 
-**Main-process side.** `validDate(s)` in `electron/db.js` is two steps: a
-`/^\d{4}-\d{2}-\d{2}$/` shape test, then a round-trip —
-`new Date(s + "T00:00:00Z").toISOString().startsWith(s)`. The round-trip is what
-rejects an impossible day: JavaScript rolls `2026-02-31` forward to `2026-03-03`,
-so the prefix no longer matches.
+**Backend side.** `valid_date(s)` in `db.rs` is two steps: a shape check (exactly
+10 bytes, `-` at positions 4 and 7, ASCII digits elsewhere), then
+`chrono::NaiveDate::from_ymd_opt(year, month, day)` must return a date. The second
+step rejects a day that does not exist — `2026-02-29`, `2026-02-31`, `2026-04-31`,
+month `00`, day `00` — while accepting `2028-02-29` (a leap year). Covered by the
+`rejects_dates_that_do_not_exist` test, and observed through the real UI bridge on
+2026-11-24 (`2026-02-31` refused with "Ngày … không hợp lệ (định dạng YYYY-MM-DD).").
 
-This closes the hole the Rust version had (a bare 1..=31 day range accepted
-`2026-02-31`). Covered by `electron/db.test.js` — leap year, non-leap February,
-a 30-day month, and an unpadded month.
+History: the v0.1.0 Rust check only tested month 1..=12 and day 1..=31, so it
+accepted `2026-02-31`; the Electron rewrite fixed that and the fix was carried back
+with chrono. `valid_date` is applied on insert only. Reads never re-validate.
 
-`validDate` is applied on insert only. Reads never re-validate.
-
-**Two date helpers, deliberately separate.** `dateKey` exists twice: in
-`electron/reminder.js` for the scheduler, and in `src/lib/format.ts` for the UI.
-Both build the string from **local** date fields explicitly, and both avoid
-`toISOString()` for that purpose on purpose — it converts to UTC first, which
-shifts the day for timezones east of London, the exact bug this app would hit in
-Vietnam (UTC+7) every evening. (`validDate` uses `toISOString` safely because it
-pins the input to `T00:00:00Z` first, so no conversion happens.) Duplicating the
-helper is the price of `electron/` and `src/` sharing no module.
+**Two "today" helpers, deliberately separate.** The scheduler computes today from
+`chrono::Local::now().naive_local()` formatted `%Y-%m-%d`; the UI uses `dateKey` /
+`todayKey` in `src/lib/format.ts`, which build the string from **local** date fields
+and avoid `toISOString()` on purpose — it converts to UTC first, which would put a
+late-evening expense on the wrong day in Vietnam (UTC+7). Both sides are local time,
+so they agree on what "today" is.
 
 Display helpers: `longDate` → `"Thứ Năm, 14/08/2026"`, `shortDate` →
 `"14/08/2026"`, `monthLabel` → `"Tháng 8 năm 2026"`. `WEEKDAYS` is Monday-first
@@ -49,22 +47,25 @@ consistently with Monday = 0.
 ## Money
 
 Amounts are **integer VND**. There is no decimal component anywhere — not in the
-column (`amount_vnd INTEGER`), not in the type, not in the UI.
+column (`amount_vnd INTEGER`), not in the types (`i64` / number), not in the UI.
 
 | Helper | Output | Used by |
 |---|---|---|
-| `formatVnd` | grouped `vi-VN` digits + `" ₫"` | totals, list rows |
+| `formatVnd` | grouped `vi-VN` digits + `" ₫"` | totals, list rows, the saved line |
 | `compactVnd` | `"50k"`, `"1,25tr"` (comma decimal, trailing zeros stripped — see the defect below) | calendar cells, where space is tight |
-| `groupDigits` / `parseDigits` | strip non-digits, drop leading zeros, regroup | the amount input, on every keystroke |
+| `groupDigits` / `parseDigits` | strip non-digits, drop leading zeros, regroup | the amount input |
 
 The amount input never holds a raw number: it re-groups on every keystroke, so a
-non-digit can never be typed into it. The parse back to a number happens at submit.
+non-digit can never be typed into it (the `k` / `tr` suffixes are intercepted on
+keydown before they reach it — see [expense-entry-form](../behavior/expense-entry-form.md)).
+The parse back to a number happens at submit.
 
 🟢 **Known defect — `compactVnd` at 10 million and above.** From 10,000,000 ₫ the
 millions are rounded to a whole number with no decimal comma, and the
 trailing-zero strip then eats that number's own zeros — so any amount that rounds
 to a multiple of ten million loses one or more digits (amounts such as 15,000,000
-→ `"15tr"` are unaffected). Run against the current code (2026-11-24):
+→ `"15tr"` are unaffected). Run against the code on 2026-11-24 (the function is
+platform-independent and unchanged by the Tauri move):
 
 | Input | Output | Should read |
 |---|---|---|
@@ -77,8 +78,7 @@ to a multiple of ten million loses one or more digits (amounts such as 15,000,00
 
 The thousands branch is not affected: its strip only removes a `,0` decimal. The
 visible symptom is a calendar cell showing a day total ten or a hundred times too
-small; the full `formatVnd` figure in the day detail and the cell's accessible
-label stay correct.
+small; the full `formatVnd` figure in the day detail stays correct.
 
 ## See also
 
