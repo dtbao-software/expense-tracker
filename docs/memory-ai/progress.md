@@ -9,8 +9,8 @@ updated: 2026-11-24
 
 ## What works
 
-**Platform: Tauri v2** again, on branch `build/tauri-platform` (not yet merged into
-`developing`). See [rule/platform-conversion.md](rule/platform-conversion.md) for the
+**Platform: Tauri v2** again; `build/tauri-platform` was merged into `developing`
+(`ecff40d`). See [rule/platform-conversion.md](rule/platform-conversion.md) for the
 Tauri → Electron → Tauri round trip.
 
 - Month calendar with per-day totals and heat shading; prev/next month and a
@@ -24,7 +24,14 @@ Tauri → Electron → Tauri round trip.
   (`last_category_id`); a "Đã lưu …" line for 3 s; Esc clears, or hides the window
   when the form is empty (`hide_window`); system-wide `Ctrl+Alt+N`
   (`tauri-plugin-global-shortcut`) opens the form from the tray.
-- Day detail list with per-row delete.
+- Day detail list with per-row delete; a just-saved row animates in.
+- **Apple-style UI on a shadcn/ui kit** (2026-11-24, uncommitted on `developing`):
+  grouped-content palette with ≥ 4.5:1 text in both schemes, Segoe UI Variable
+  Text/Display with size-specific tracking, one header row (month + `‹ Hôm nay ›`,
+  segmented view switch), the amount field as the hero, press-on-pointer-down,
+  critically damped spring motion, month slide by direction, reduced-motion and
+  high-contrast handling. Kit in `src/components/ui/` — see
+  [rule/ui-kit.md](rule/ui-kit.md) and [rule/theme-tokens.md](rule/theme-tokens.md).
 - Month summary: total, average per spending day, delta vs the previous month.
 - User-defined categories: add / rename / change icon / delete, with a guard that
   refuses to delete a category that still has expenses; duplicates detected by
@@ -67,6 +74,19 @@ Tauri → Electron → Tauri round trip.
   the process killed and relaunched, and "Nhà ở" was still selected with both
   expenses listed — the remembered category survives a real restart.
 
+**Verified on 2026-11-24 for the UI redesign** (working tree on `developing`, real
+React UI in Chrome via the Vite dev server with a mocked `__TAURI_INTERNALS__`):
+`tsc` clean, `pnpm build` clean, `pnpm test` 16/16; light and dark screenshots;
+`50k` + Enter saved 50.000 ₫ in the remembered category for today, form cleared,
+caret back in the amount, saved line shown, row `enter-row` + `flash-row` running;
+Esc on the empty form called `hide_window`; tab order amount → category → date →
+note → save; month slide directions and no replay after Settings; reduced motion
+→ `--press-scale` 1, `--travel` 0, transitions colour/opacity only; no console
+errors (one 404 for `/favicon.ico`, which `index.html` never declared).
+**Not run for the redesign:** `tauri dev` / WebView2, the release binary, the real
+`Ctrl+Alt+N`, the native date/time pickers, and Segoe UI Variable actually being
+picked (the browser run cannot prove which face rendered).
+
 **NOT RUN:** installing the new setup over an existing v0.1.0 install (would touch
 the owner's real data) — the in-place upgrade is inferred from the unchanged
 identity. The CI and release workflows have not run on GitHub for this branch.
@@ -76,10 +96,11 @@ v0.1.0 bank (`eee2131`) and the verified corrections of the Electron-era review.
 
 ## What's left
 
-- Merge `build/tauri-platform` into `developing` (`--no-ff`) after review; any push
-  needs the owner's authorization.
-- `src/lib/format.ts` is untested; a test there would have caught the `compactVnd`
-  defect below. No component tests. See [rule/testing-conventions.md](rule/testing-conventions.md).
+- Walk the redesigned UI in `tauri dev` (WebView2): the standard keyboard path,
+  the date/time picker overlays, Alt badges, dark mode, the 960×640 minimum.
+- Commit the redesign; any push needs the owner's authorization.
+- `src/lib/format.ts` is tested only for `dayLabel`; a test there would have caught
+  the `compactVnd` defect below. No component tests. See [rule/testing-conventions.md](rule/testing-conventions.md).
 - No automated test of the IPC wiring: a command-name or argument-key typo in
   `src/lib/api.ts` fails only at runtime.
 - No frontend linter (Rust has rustfmt + clippy).
@@ -107,9 +128,10 @@ Confirmed (🟢) unless marked:
 - 🟢 The autostart notice reflects the requested value, not the re-read state.
 - 🟢 A live `open-input` delivery does not clear the pending flag, so a page reload
   re-opens the form. Harmless. See [interface/renderer-events.md](interface/renderer-events.md).
-- 🟢 At the default 1180×800 window the day-detail list gets about 60px: the eight
-  category chips wrap to three rows. Measured on the Electron build (same
-  frontend), not fixed.
+- ✅ Fixed by the 2026-11-24 redesign (measured in Chrome, not yet in WebView2): the
+  day-detail list used to get about 60px at the default window. It now gets 183px at
+  the default content size (1166×761); at the 960×640 minimum it keeps 176px and
+  the right column scrolls.
 - 🟢 The form's hint advertises `Ctrl+Alt+N` even when registering it failed.
 - 🟢 After a build, `src-tauri/Cargo.toml` / `Cargo.lock` can show LF/CRLF-only
   changes (no `.gitattributes`).

@@ -8,7 +8,7 @@ updated: 2026-11-24
 source: src-tauri/src/db.rs:128-146, src-tauri/src/db.rs:543-569, src-tauri/src/reminder.rs:90-93, src/lib/format.ts, src/components/Calendar.tsx:71
 confidence: confirmed
 verified_at: 2026-11-24
-keywords: valid_date, NaiveDate, from_ymd_opt, dateKey, todayKey, formatVnd, compactVnd, groupDigits, parseDigits, WEEKDAYS
+keywords: valid_date, NaiveDate, from_ymd_opt, dateKey, todayKey, dayLabel, formatVnd, compactVnd, groupDigits, parseDigits, WEEKDAYS
 ---
 
 # Date and Money Formats
@@ -40,7 +40,12 @@ late-evening expense on the wrong day in Vietnam (UTC+7). Both sides are local t
 so they agree on what "today" is.
 
 Display helpers: `longDate` → `"Thứ Năm, 14/08/2026"`, `shortDate` →
-`"14/08/2026"`, `monthLabel` → `"Tháng 8 năm 2026"`. `WEEKDAYS` is Monday-first
+`"14/08/2026"`, `monthLabel` → `"Tháng 8 năm 2026"`, and
+`dayLabel(key, today)` → `"Hôm nay"` / `"Hôm qua"` / `shortDate(key)` for the entry
+form's date field and saved line. `dayLabel` takes `today` as an argument (callers
+pass `todayKey()`) so it stays pure; "yesterday" is computed with local
+`new Date(y, m - 1, d - 1)`, so month and year boundaries roll over correctly
+(tested in `src/lib/format.test.js`). `WEEKDAYS` is Monday-first
 (`Th 2` … `CN`) and `leadingBlanks` computes the calendar's leading empty cells
 consistently with Monday = 0.
 

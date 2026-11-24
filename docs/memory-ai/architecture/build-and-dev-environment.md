@@ -52,7 +52,12 @@ and is why `docs/scripts/build-run-dev.py` probes the port before starting.
 explicit `ws` HMR channel on port 1431; unset, the server binds loopback with
 default HMR.
 
-Two other Vite settings matter:
+Three other Vite settings matter:
+
+- `resolve.alias` maps `@/` to `/src/` (a root-relative replacement, so the config
+  needs no Node import). It mirrors `paths: { "@/*": ["./src/*"] }` in
+  `tsconfig.json`; the shadcn/ui kit and the screens import through it. Change both
+  together.
 
 - `clearScreen: false` — so Vite does not wipe Rust compiler errors from the same
   terminal.

@@ -5,10 +5,10 @@ order: 1
 purpose: What the product is, which stack it runs on, and how the tree is layered.
 status: active
 updated: 2026-11-24
-source: package.json, src-tauri/Cargo.toml, src-tauri/src/lib.rs, src-tauri/src/main.rs, src-tauri/src/db.rs, src-tauri/src/reminder.rs, src/main.tsx, src/App.tsx, src/lib/api.ts, src/lib/quick-entry.ts
+source: package.json, components.json, src-tauri/Cargo.toml, src-tauri/src/lib.rs, src-tauri/src/main.rs, src-tauri/src/db.rs, src-tauri/src/reminder.rs, src/main.tsx, src/App.tsx, src/lib/api.ts, src/lib/quick-entry.ts, src/lib/utils.ts, src/components/ui/button.tsx
 confidence: confirmed
 verified_at: 2026-11-24
-keywords: quan-ly-chi-tieu, quan_ly_chi_tieu_lib, Tauri v2, React 19, rusqlite, invoke, quick-entry.ts, pnpm
+keywords: quan-ly-chi-tieu, quan_ly_chi_tieu_lib, Tauri v2, React 19, rusqlite, invoke, quick-entry.ts, pnpm, shadcn/ui, radix-ui, lucide-react
 ---
 
 # Tech Stack and Module Layout
@@ -31,7 +31,7 @@ The app went Tauri → Electron → Tauri; the Electron build was never released
 | Layer | Choice |
 |---|---|
 | Shell | Tauri v2 (Rust, edition 2021); resolved `tauri` 2.11.5 |
-| UI | React 19 + TypeScript 5.8 + Vite 7 + Tailwind CSS v4 |
+| UI | React 19 + TypeScript 5.8 + Vite 7 + Tailwind CSS v4, components from a shadcn/ui kit (Radix primitives) |
 | Store | SQLite through `rusqlite` 0.40 (`bundled` feature — no system SQLite) |
 | Package manager | pnpm (`pnpm-lock.yaml`) for JS, Cargo (`src-tauri/Cargo.lock`) for Rust |
 | Target OS | Windows only; the sole bundle target is an NSIS installer |
@@ -45,24 +45,32 @@ build-dependency `tauri-build` 2. No async runtime and no HTTP client — the ap
 never talks to a network.
 
 JS dependencies (`package.json`): `react` / `react-dom` ^19.1, `@tauri-apps/api`
-~2.11.1, `@tauri-apps/plugin-opener` ~2.5.4. Dev: `@vitejs/plugin-react`,
-`tailwindcss` + `@tailwindcss/vite` ^4.1.11, `typescript` ~5.8.3, `vite` ^7.0.4,
-`@tauri-apps/cli` ~2.11.4. The Tauri packages are pinned to the Rust crate minors —
-see [dependency-pinning](../rule/dependency-pinning.md). No router, no
-state-management library, no component library — plain hooks and hand-written
-components.
+~2.11.1, `@tauri-apps/plugin-opener` ~2.5.4, and for the UI kit `radix-ui` ^1.8.1,
+`class-variance-authority` ^0.7.1, `clsx` ^2.1.1, `tailwind-merge` ^3.7.1,
+`lucide-react` ^1.79.0. Dev: `@vitejs/plugin-react`, `tailwindcss` +
+`@tailwindcss/vite` ^4.1.11, `typescript` ~5.8.3, `vite` ^7.0.4, `@tauri-apps/cli`
+~2.11.4. The Tauri packages are pinned to the Rust crate minors — see
+[dependency-pinning](../rule/dependency-pinning.md). No router and no
+state-management library — plain hooks. Styled elements come from the shadcn/ui
+kit in `src/components/ui/`, copied into the repo and rewritten onto the app's
+tokens (see [ui-kit](../rule/ui-kit.md)); imports use the `@/` alias for `src/`.
 
 ## Tree
 
 ```
 app-icon.svg              source of truth for the icon set
 index.html                document shell, mounts #root, title "Quản lý chi tiêu"
+components.json           shadcn/ui CLI config (style, aliases, icon library)
 src/
   main.tsx                React root (StrictMode), imports index.css
   App.tsx                 the shell; owns view/month/selection and the category list
-  components/             UI; ExpenseForm and Settings keep local state and call api.ts
+  components/             screens; ExpenseForm and Settings keep local state and call api.ts
+  components/ui/          the shadcn/ui kit (Button, Input, Label, Card, Switch, Tabs,
+                          Kbd, Alert, Badge) on the app's tokens
+  lib/utils.ts            cn(): clsx + tailwind-merge, used by the kit
   lib/api.ts              the ONLY IPC boundary: invoke / listen / revealItemInDir
   lib/format.ts           money + date pure helpers
+  lib/format.test.js      node:test suite for dayLabel
   lib/quick-entry.ts      entry-form pure helpers (k/tr scaling, default category,
                           Alt+digit); no imports, so node --test runs it directly
   lib/quick-entry.test.js its node:test suite (plain JS importing the .ts file)
@@ -84,6 +92,7 @@ docs/scripts/             Python helpers for dev and release
 
 ```mermaid
 flowchart TD
+  Kit[src/components/ui/*] --> UI
   UI[src/components/*] --> Shell[src/App.tsx]
   UI --> Api
   Shell --> Api[src/lib/api.ts]

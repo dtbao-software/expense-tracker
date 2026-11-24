@@ -2,13 +2,13 @@
 title: Frontend App Shell
 category: behavior
 order: 5
-purpose: The state App.tsx owns, when it refetches, and the two shortcuts into the input form.
+purpose: The state App.tsx owns, the header and layout it renders, when it refetches, and the two shortcuts into the input form.
 status: active
 updated: 2026-11-24
-source: src/App.tsx, src/components/Footer.tsx, src/components/ExpenseForm.tsx:51-73, src/components/Settings.tsx:60-82
+source: src/App.tsx, src/components/Footer.tsx, src/components/ExpenseForm.tsx, src/components/Settings.tsx, src/components/ui/tabs.tsx, src-tauri/tauri.conf.json
 confidence: confirmed
 verified_at: 2026-11-24
-keywords: View, reload, focusTick, selectDay, addMonths, previousTotal, Ctrl+N, Ctrl+Alt+N, EMPTY
+keywords: View, VIEWS, showView, reload, focusTick, selectDay, goToMonth, direction, justAddedId, addMonths, previousTotal, MonthNav, Tabs, segmented control, Ctrl+N, Ctrl+Alt+N, EMPTY
 ---
 
 # Frontend App Shell
@@ -27,11 +27,32 @@ keywords: View, reload, focusTick, selectDay, addMonths, previousTotal, Ctrl+N, 
 | `previousTotal` | last month's total, for the delta line |
 | `error` | one Vietnamese string, rendered with `role="alert"`; a successful `reload()` clears it |
 | `focusTick` | a counter — bumping it focuses the amount field |
+| `direction` | `-1 \| 0 \| 1`: which way the last month change went, so the grid slides in from that side; reset to 0 whenever a view is entered (`showView`) |
+| `justAddedId` | id returned by `addExpense`, set after the refetch; `DayDetail` animates that row in once. Cleared after 1.6 s (`JUST_ADDED_MS`) |
 
-`TopBar` is defined inline in `App.tsx` and renders the two nav buttons that set
-`view`. When `view === "settings"` the whole calendar side is replaced by
-`<Settings>`; the error banner and `Footer` render in both. `Footer` is a static
-copyright line with no props and no logic.
+## Header and layout
+
+The whole screen is one kit `Tabs` (Radix) controlled by `view`. One header row:
+on the left `MonthNav` (month title + `‹ Hôm nay ›`, see
+[calendar-month-view](calendar-month-view.md)) or the heading "Cài đặt"; on the
+right the segmented `TabsList` ("Lịch chi tiêu" | "Cài đặt"), whose thumb index is
+`VIEWS.indexOf(view)`. Arrow keys move between the two tabs. There is no in-app
+app title any more: the window's title bar already carries "Quản lý chi tiêu".
+
+The error banner is a kit `Alert` under the header, in both views. Each view is a
+`TabsContent` with `tabIndex={-1}` (Radix would otherwise add the panel itself as
+a Tab stop). The calendar view is a fixed two-column grid,
+`minmax(0,1fr) | minmax(340px,380px)`: no stacked fallback, because
+`tauri.conf.json` keeps the window at least 960px wide. Left: one card holding
+`MonthSummary` and `Calendar`. Right: an `aside` with `ExpenseForm` above
+`DayDetail`, rows `auto | minmax(11rem,1fr)`. On a short window the list keeps
+11rem and the whole aside scrolls (`overflow-y-auto`, with a negative-margin +
+padding pair so card shadows are not clipped). Measured on 2026-11-24: at the
+default content size (1166×761) the aside does not scroll and the list card is
+183px; at the minimum (944×601) the list is 176px and the aside scrolls 153px.
+
+`Footer` (the copyright line) now renders only at the bottom of the Settings
+view, not under the entry screen.
 
 Not every child is controlled by props. `Calendar`, `MonthSummary` and `DayDetail`
 are; `ExpenseForm` keeps its own form state (amount text, chosen category, note,
@@ -53,8 +74,9 @@ funnelled through `api.errorText` into the `error` state.
 
 ## Two ways into the input form
 
-Both switch to the calendar view and bump `focusTick`, but only the first one
-moves the selection:
+Both switch to the calendar view through `showView("calendar")` (which also
+resets `direction`) and bump `focusTick`, but only the first one moves the
+selection:
 
 - the `open-input` event from Rust, subscribed with
   `api.onOpenInput(openInput)` — the effect returns that call directly, because it
@@ -79,9 +101,16 @@ still triggers the effect.
 
 ## Crossing months by clicking a day
 
-`selectDay(key)` parses the key; if its year/month differ from the current state it
-calls `setYear`/`setMonth`, which cascades into `reload()`. So selecting a day that
-belongs to an adjacent month navigates there rather than showing stale data.
+`selectDay(key)` parses the key and calls `goToMonth(y, m)`, which does nothing for
+the month already shown and otherwise sets `direction` and calls
+`setYear`/`setMonth`, cascading into `reload()`. So selecting a day that belongs to
+an adjacent month navigates there (with the slide) rather than showing stale data.
+`shiftMonth` and `goToday` go through `goToMonth` too.
+
+## After a save
+
+`saveExpense` awaits `addExpense` (which returns the new id), then `reload()`, then
+sets `justAddedId`, so the row exists before it is asked to animate.
 
 ## See also
 

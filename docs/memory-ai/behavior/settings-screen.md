@@ -5,7 +5,7 @@ order: 8
 purpose: The single admin surface — categories, reminder, autostart, and the data folder.
 status: active
 updated: 2026-11-24
-source: src/components/Settings.tsx, src-tauri/src/reminder.rs:208-226, src/lib/api.ts:59-62
+source: src/components/Settings.tsx, src/components/Footer.tsx, src/components/ui/switch.tsx, src/components/ui/alert.tsx, src-tauri/src/reminder.rs:208-226, src/lib/api.ts:59-62
 confidence: inferred
 verified_at: 2026-11-24
 keywords: Settings, Switch, revealDataFile, reminder_time, reminder_enabled, isAutostart, dataFilePath
@@ -62,8 +62,16 @@ the screen cannot point Explorer anywhere else. Verified working on 2026-11-24. 
 
 ## Layout note
 
-The notice/error banner renders **above** the cards on purpose: at the bottom of the
-scrolling panel it was being clipped by the window edge.
+Built from the kit: each section is a `Card` (title + description), the toggles are
+the Radix-based `Switch` with a `Label` bound by id (clicking the text toggles it),
+edit/delete are `Button`s (`secondary` / `destructive`, `xs`), the add form uses
+`Input`. Two fixed columns, `minmax(0,1fr) | minmax(320px,380px)`. The copyright
+`Footer` sits at the bottom of this view (moved off the entry screen on
+2026-11-24).
+
+The notice/error banner (kit `Alert`: `success` with `role="status"`,
+`destructive` with `role="alert"`) renders **above** the cards on purpose: at the
+bottom of the scrolling panel it was being clipped by the window edge.
 
 ## Theme
 

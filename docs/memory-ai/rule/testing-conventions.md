@@ -5,7 +5,7 @@ order: 7
 purpose: Where tests live, what they run against, and what they deliberately assert on.
 status: active
 updated: 2026-11-24
-source: src-tauri/src/db.rs:481-618, src-tauri/src/reminder.rs:228-286, src/lib/quick-entry.test.js, src/lib/quick-entry.ts, package.json, tsconfig.json
+source: src-tauri/src/db.rs:481-618, src-tauri/src/reminder.rs:228-286, src/lib/quick-entry.test.js, src/lib/quick-entry.ts, src/lib/format.test.js, src/lib/format.ts, package.json, tsconfig.json
 confidence: confirmed
 verified_at: 2026-11-24
 keywords: cargo test, cfg(test), open_in_memory, init_schema, should_remind, node:test, node --test, type stripping, quick-entry.test.js, assert contains
@@ -17,8 +17,10 @@ keywords: cargo test, cfg(test), open_in_memory, init_schema, should_remind, nod
 
 ## What exists
 
-26 tests: 14 in Rust (`cargo test` — 8 in `db.rs`, 6 in `reminder.rs`), 12 in
-`src/lib/quick-entry.test.js` (`pnpm test`). All passed on 2026-11-24.
+30 tests: 14 in Rust (`cargo test` — 8 in `db.rs`, 6 in `reminder.rs`) and 16 under
+`pnpm test` (12 in `src/lib/quick-entry.test.js`, 4 in `src/lib/format.test.js`).
+The 16 JS tests passed on 2026-11-24 after the UI redesign; the Rust suite was not
+re-run then (no Rust change).
 
 - **`db.rs` `mod tests`** — seeding idempotence, month aggregation (per-day and
   per-month totals, another month not leaking in, `day_total`), insert validation
@@ -36,6 +38,9 @@ keywords: cargo test, cfg(test), open_in_memory, init_schema, should_remind, nod
   keeping a live selection, preferring a live remembered id, falling back to the
   first, `null` for no categories; `categoryAtShortcut` mapping `1`–`9` and
   ignoring everything else.
+- **`src/lib/format.test.js`** — `dayLabel`: today, yesterday (including across a
+  month and a year boundary), any other day as `dd/mm/yyyy`. Written first and seen
+  failing (missing export) before the helper existed.
 
 CI runs all three — see [ci-pipeline](ci-pipeline.md).
 
@@ -68,10 +73,10 @@ side of the line.
 
 ## Gaps
 
-🔴 **`src/lib/format.ts` is untested.** Its compact-money formatter carries a
-confirmed defect at ≥10M (see [date-and-money-formats](../data/date-and-money-formats.md));
-it and the local-date helpers are pure and can be tested the same way as
-`quick-entry.ts`. No React component is tested.
+🔴 **`src/lib/format.ts` is tested only for `dayLabel`.** Its compact-money
+formatter carries a confirmed defect at ≥10M (see
+[date-and-money-formats](../data/date-and-money-formats.md)) and still has no test;
+`format.test.js` is where that test belongs. No React component is tested.
 
 🔴 **Nothing automated tests the IPC wiring.** Command names and argument keys in
 `src/lib/api.ts` are hand-written strings; a typo fails only at runtime. On

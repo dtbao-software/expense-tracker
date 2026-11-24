@@ -7,7 +7,7 @@
 > architecture -> data -> interface -> behavior -> rule (then adr/).
 > Confidence per doc: 🟢 confirmed | 🟡 inferred (verify) | 🔴 gap (needs a human).
 
-_Generated 2026-11-24 - 33 durable doc(s)._
+_Generated 2026-11-24 - 34 durable doc(s)._
 
 ## State (transient)
 
@@ -19,8 +19,8 @@ _Generated 2026-11-24 - 33 durable doc(s)._
 
 ## What works
 
-**Platform: Tauri v2** again, on branch `build/tauri-platform` (not yet merged into
-`developing`). See [rule/platform-conversion.md](rule/platform-conversion.md) for the
+**Platform: Tauri v2** again; `build/tauri-platform` was merged into `developing`
+(`ecff40d`). See [rule/platform-conversion.md](rule/platform-conversion.md) for the
 Tauri → Electron → Tauri round trip.
 
 - Month calendar with per-day totals and heat shading; prev/next month and a
@@ -34,7 +34,14 @@ Tauri → Electron → Tauri round trip.
   (`last_category_id`); a "Đã lưu …" line for 3 s; Esc clears, or hides the window
   when the form is empty (`hide_window`); system-wide `Ctrl+Alt+N`
   (`tauri-plugin-global-shortcut`) opens the form from the tray.
-- Day detail list with per-row delete.
+- Day detail list with per-row delete; a just-saved row animates in.
+- **Apple-style UI on a shadcn/ui kit** (2026-11-24, uncommitted on `developing`):
+  grouped-content palette with ≥ 4.5:1 text in both schemes, Segoe UI Variable
+  Text/Display with size-specific tracking, one header row (month + `‹ Hôm nay ›`,
+  segmented view switch), the amount field as the hero, press-on-pointer-down,
+  critically damped spring motion, month slide by direction, reduced-motion and
+  high-contrast handling. Kit in `src/components/ui/` — see
+  [rule/ui-kit.md](rule/ui-kit.md) and [rule/theme-tokens.md](rule/theme-tokens.md).
 - Month summary: total, average per spending day, delta vs the previous month.
 - User-defined categories: add / rename / change icon / delete, with a guard that
   refuses to delete a category that still has expenses; duplicates detected by
@@ -77,6 +84,19 @@ Tauri → Electron → Tauri round trip.
   the process killed and relaunched, and "Nhà ở" was still selected with both
   expenses listed — the remembered category survives a real restart.
 
+**Verified on 2026-11-24 for the UI redesign** (working tree on `developing`, real
+React UI in Chrome via the Vite dev server with a mocked `__TAURI_INTERNALS__`):
+`tsc` clean, `pnpm build` clean, `pnpm test` 16/16; light and dark screenshots;
+`50k` + Enter saved 50.000 ₫ in the remembered category for today, form cleared,
+caret back in the amount, saved line shown, row `enter-row` + `flash-row` running;
+Esc on the empty form called `hide_window`; tab order amount → category → date →
+note → save; month slide directions and no replay after Settings; reduced motion
+→ `--press-scale` 1, `--travel` 0, transitions colour/opacity only; no console
+errors (one 404 for `/favicon.ico`, which `index.html` never declared).
+**Not run for the redesign:** `tauri dev` / WebView2, the release binary, the real
+`Ctrl+Alt+N`, the native date/time pickers, and Segoe UI Variable actually being
+picked (the browser run cannot prove which face rendered).
+
 **NOT RUN:** installing the new setup over an existing v0.1.0 install (would touch
 the owner's real data) — the in-place upgrade is inferred from the unchanged
 identity. The CI and release workflows have not run on GitHub for this branch.
@@ -86,10 +106,11 @@ v0.1.0 bank (`eee2131`) and the verified corrections of the Electron-era review.
 
 ## What's left
 
-- Merge `build/tauri-platform` into `developing` (`--no-ff`) after review; any push
-  needs the owner's authorization.
-- `src/lib/format.ts` is untested; a test there would have caught the `compactVnd`
-  defect below. No component tests. See [rule/testing-conventions.md](rule/testing-conventions.md).
+- Walk the redesigned UI in `tauri dev` (WebView2): the standard keyboard path,
+  the date/time picker overlays, Alt badges, dark mode, the 960×640 minimum.
+- Commit the redesign; any push needs the owner's authorization.
+- `src/lib/format.ts` is tested only for `dayLabel`; a test there would have caught
+  the `compactVnd` defect below. No component tests. See [rule/testing-conventions.md](rule/testing-conventions.md).
 - No automated test of the IPC wiring: a command-name or argument-key typo in
   `src/lib/api.ts` fails only at runtime.
 - No frontend linter (Rust has rustfmt + clippy).
@@ -117,9 +138,10 @@ Confirmed (🟢) unless marked:
 - 🟢 The autostart notice reflects the requested value, not the re-read state.
 - 🟢 A live `open-input` delivery does not clear the pending flag, so a page reload
   re-opens the form. Harmless. See [interface/renderer-events.md](interface/renderer-events.md).
-- 🟢 At the default 1180×800 window the day-detail list gets about 60px: the eight
-  category chips wrap to three rows. Measured on the Electron build (same
-  frontend), not fixed.
+- ✅ Fixed by the 2026-11-24 redesign (measured in Chrome, not yet in WebView2): the
+  day-detail list used to get about 60px at the default window. It now gets 183px at
+  the default content size (1166×761); at the 960×640 minimum it keeps 176px and
+  the right column scrolls.
 - 🟢 The form's hint advertises `Ctrl+Alt+N` even when registering it failed.
 - 🟢 After a build, `src-tauri/Cargo.toml` / `Cargo.lock` can show LF/CRLF-only
   changes (no `.gitattributes`).
@@ -141,52 +163,46 @@ Standing risks:
 
 ## Current focus
 
-Moving the app back from Electron to Tauri v2 on branch `build/tauri-platform`
-(cut from `developing` at `5333ae8`, owner decision). Code, tooling and the global
-shortcut are committed and verified; this memory-bank rewrite plus README /
-CHANGELOG / CLAUDE.md is the last commit before review and a `--no-ff` merge into
-`developing`.
+UI redesign along `/apple-design` (plus `/ui-ux-pro-max`, per
+[rule/ui-design-skills.md](rule/ui-design-skills.md)), with the screens rebuilt on a
+shadcn/ui kit at the owner's request. Work is in the working tree on `developing`,
+**not committed**. `build/tauri-platform` is already merged into `developing`
+(`ecff40d`).
 
-## Recent changes
+## Recent changes (uncommitted)
 
-On `build/tauri-platform`:
-
-- `3eebf9e` build(tauri) — `src-tauri/` restored from `eee2131`; `valid_date` now
-  checks a real calendar day (chrono) and duplicate categories are detected by
-  extended code 2067, both with new tests; `hide_window` command added;
-  `src/lib/api.ts` back on `invoke` / `listen` / `revealItemInDir` with unchanged
-  exports; `electron/`, `electron-builder.yml`, `build/icon.ico` removed.
-- `b6bb3ef` fix(deps) — Tauri npm packages pinned to the crate minors (api/cli
-  2.11, plugin-opener 2.5); `tauri build` had refused the mismatch. See
-  [rule/dependency-pinning.md](rule/dependency-pinning.md).
-- `cda5006` ci(build) — CI, release workflow and helper scripts restored to their
-  Tauri form, with `pnpm test` added to CI, the release workflow and
-  `build-release.py`.
-- `b188feb` feat(entry) — system-wide `Ctrl+Alt+N` via
-  `tauri-plugin-global-shortcut` ~2.3.1 (held there so `tauri` stays 2.11.5).
-- `da9c484` fix(startup) — an unopenable `data.db` shows the Vietnamese message in
-  a `MessageBoxW` and exits 1, instead of a silent panic (exit 101) in release.
-
-Earlier the same day, on `developing` (Electron): the fast-entry feature and goal
-([rule/fast-entry-goal.md](rule/fast-entry-goal.md)), the UI design skills rule
-([rule/ui-design-skills.md](rule/ui-design-skills.md)), and a claim-by-claim
-re-verification of the bank. Session record:
-[sessions/4739417468984676989aa3d9.md](sessions/4739417468984676989aa3d9.md).
-
-What was verified on the Tauri branch, and what was not, is listed in
-[progress.md](progress.md).
+- **Kit:** `src/components/ui/` — Button, Input, Label, Card, Switch, Tabs
+  (segmented control), Kbd, Alert, Badge; `src/lib/utils.ts` (`cn`);
+  `components.json`; `@/` alias in `tsconfig.json` + `vite.config.ts`; new deps
+  `radix-ui`, `class-variance-authority`, `clsx`, `tailwind-merge`, `lucide-react`.
+  See [rule/ui-kit.md](rule/ui-kit.md) (includes the shadcn CLI's wrong `cn` import).
+- **Tokens:** Apple grouped palette, new `--surface-raised` / `--fill` /
+  `--fill-strong` / elevations, `--font-display`, size-specific tracking, spring
+  easing, `press` / `enter-month` / `enter-row` / `scroll-fade`, reduced-motion as
+  "no travel", `prefers-contrast`. See [rule/theme-tokens.md](rule/theme-tokens.md).
+- **Screens:** one header row (month + `‹ Hôm nay ›`, segmented view switch; the
+  in-app title removed); summary moved into the calendar card; amount field as the
+  hero; selected category chip filled with `--primary` (hue colours failed
+  contrast); date field reads "Hôm nay" / "Hôm qua" (`dayLabel`, tested);
+  just-saved row animates in; copyright footer moved to Settings; the day list keeps
+  11rem and the right column scrolls on short windows.
+- Behaviour, layout and verification details: [behavior/frontend-app-shell.md](behavior/frontend-app-shell.md),
+  [behavior/expense-entry-form.md](behavior/expense-entry-form.md),
+  [behavior/calendar-month-view.md](behavior/calendar-month-view.md),
+  [progress.md](progress.md).
 
 ## Next steps
 
-1. Review and merge `build/tauri-platform` into `developing` with `--no-ff`; push
-   only with the owner's authorization.
-2. Before the next release: install the new setup over a real v0.1.0 install on a
+1. Walk the redesign in `tauri dev` (WebView2): `Ctrl+Alt+N` → `50k` → Enter → Esc,
+   the native date/time overlays, Alt badges, dark mode, the 960×640 minimum.
+2. Commit in logical groups (kit + deps, tokens, screens, docs); push only with the
+   owner's authorization.
+3. Before the next release: install the new setup over a real v0.1.0 install on a
    test profile and confirm `data.db` is kept; then prove `release.yml` on the tag.
-3. Fix `compactVnd` and add `src/lib/format.ts` tests that pin it.
-4. Give the day-detail list room at the default window size.
+4. Fix `compactVnd` and pin it in `src/lib/format.test.js`.
 5. Make `bump-version.py` validate the changelog before writing anything; bring
    `main` up to date with `developing`.
-7. Decide on a frontend linter and on a schema-migration approach before adding a
+6. Decide on a frontend linter and on a schema-migration approach before adding a
    column.
 
 ## Active decisions
@@ -196,7 +212,12 @@ What was verified on the Tauri branch, and what was not, is listed in
 - **The Windows identity stays the released v0.1.0's** (`Quản lý chi tiêu`,
   `quan-ly-chi-tieu.exe`, `com.dtbao.quanlychitieu`) so an upgrade keeps `data.db`.
 - **Input time is the product metric** — [rule/fast-entry-goal.md](rule/fast-entry-goal.md).
+  The redesign kept the standard path at one chord plus five keys.
 - **UI design goes through two skills** — [rule/ui-design-skills.md](rule/ui-design-skills.md).
+- **Screens build on the shadcn/ui kit, rewritten onto the app's tokens** —
+  [rule/ui-kit.md](rule/ui-kit.md).
+- **Token values carry a contrast contract** (≥ 4.5:1 text, ≥ 3:1 rings, both
+  schemes) — [rule/theme-tokens.md](rule/theme-tokens.md).
 - **The frontend never closes the window**; it asks Rust to hide it (`hide_window`).
 - **The version lives only in `src-tauri/Cargo.toml`.**
 - **Tauri npm packages move with the crates, never alone** —
@@ -208,7 +229,7 @@ What was verified on the Tauri branch, and what was not, is listed in
 ## Memory
 
 ### [architecture] Tech Stack and Module Layout  [confirmed]
-*`architecture/tech-stack-and-layout.md` - What the product is, which stack it runs on, and how the tree is layered. - status: active - source: package.json, src-tauri/Cargo.toml, src-tauri/src/lib.rs, src-tauri/src/main.rs, src-tauri/src/db.rs, src-tauri/src/reminder.rs, src/main.tsx, src/App.tsx, src/lib/api.ts, src/lib/quick-entry.ts - keywords: quan-ly-chi-tieu, quan_ly_chi_tieu_lib, Tauri v2, React 19, rusqlite, invoke, quick-entry.ts, pnpm*
+*`architecture/tech-stack-and-layout.md` - What the product is, which stack it runs on, and how the tree is layered. - status: active - source: package.json, components.json, src-tauri/Cargo.toml, src-tauri/src/lib.rs, src-tauri/src/main.rs, src-tauri/src/db.rs, src-tauri/src/reminder.rs, src/main.tsx, src/App.tsx, src/lib/api.ts, src/lib/quick-entry.ts, src/lib/utils.ts, src/components/ui/button.tsx - keywords: quan-ly-chi-tieu, quan_ly_chi_tieu_lib, Tauri v2, React 19, rusqlite, invoke, quick-entry.ts, pnpm, shadcn/ui, radix-ui, lucide-react*
 
 # Tech Stack and Module Layout
 
@@ -230,7 +251,7 @@ The app went Tauri → Electron → Tauri; the Electron build was never released
 | Layer | Choice |
 |---|---|
 | Shell | Tauri v2 (Rust, edition 2021); resolved `tauri` 2.11.5 |
-| UI | React 19 + TypeScript 5.8 + Vite 7 + Tailwind CSS v4 |
+| UI | React 19 + TypeScript 5.8 + Vite 7 + Tailwind CSS v4, components from a shadcn/ui kit (Radix primitives) |
 | Store | SQLite through `rusqlite` 0.40 (`bundled` feature — no system SQLite) |
 | Package manager | pnpm (`pnpm-lock.yaml`) for JS, Cargo (`src-tauri/Cargo.lock`) for Rust |
 | Target OS | Windows only; the sole bundle target is an NSIS installer |
@@ -244,24 +265,32 @@ build-dependency `tauri-build` 2. No async runtime and no HTTP client — the ap
 never talks to a network.
 
 JS dependencies (`package.json`): `react` / `react-dom` ^19.1, `@tauri-apps/api`
-~2.11.1, `@tauri-apps/plugin-opener` ~2.5.4. Dev: `@vitejs/plugin-react`,
-`tailwindcss` + `@tailwindcss/vite` ^4.1.11, `typescript` ~5.8.3, `vite` ^7.0.4,
-`@tauri-apps/cli` ~2.11.4. The Tauri packages are pinned to the Rust crate minors —
-see [dependency-pinning](../rule/dependency-pinning.md). No router, no
-state-management library, no component library — plain hooks and hand-written
-components.
+~2.11.1, `@tauri-apps/plugin-opener` ~2.5.4, and for the UI kit `radix-ui` ^1.8.1,
+`class-variance-authority` ^0.7.1, `clsx` ^2.1.1, `tailwind-merge` ^3.7.1,
+`lucide-react` ^1.79.0. Dev: `@vitejs/plugin-react`, `tailwindcss` +
+`@tailwindcss/vite` ^4.1.11, `typescript` ~5.8.3, `vite` ^7.0.4, `@tauri-apps/cli`
+~2.11.4. The Tauri packages are pinned to the Rust crate minors — see
+[dependency-pinning](../rule/dependency-pinning.md). No router and no
+state-management library — plain hooks. Styled elements come from the shadcn/ui
+kit in `src/components/ui/`, copied into the repo and rewritten onto the app's
+tokens (see [ui-kit](../rule/ui-kit.md)); imports use the `@/` alias for `src/`.
 
 ## Tree
 
 ```
 app-icon.svg              source of truth for the icon set
 index.html                document shell, mounts #root, title "Quản lý chi tiêu"
+components.json           shadcn/ui CLI config (style, aliases, icon library)
 src/
   main.tsx                React root (StrictMode), imports index.css
   App.tsx                 the shell; owns view/month/selection and the category list
-  components/             UI; ExpenseForm and Settings keep local state and call api.ts
+  components/             screens; ExpenseForm and Settings keep local state and call api.ts
+  components/ui/          the shadcn/ui kit (Button, Input, Label, Card, Switch, Tabs,
+                          Kbd, Alert, Badge) on the app's tokens
+  lib/utils.ts            cn(): clsx + tailwind-merge, used by the kit
   lib/api.ts              the ONLY IPC boundary: invoke / listen / revealItemInDir
   lib/format.ts           money + date pure helpers
+  lib/format.test.js      node:test suite for dayLabel
   lib/quick-entry.ts      entry-form pure helpers (k/tr scaling, default category,
                           Alt+digit); no imports, so node --test runs it directly
   lib/quick-entry.test.js its node:test suite (plain JS importing the .ts file)
@@ -283,6 +312,7 @@ docs/scripts/             Python helpers for dev and release
 
 ```mermaid
 flowchart TD
+  Kit[src/components/ui/*] --> UI
   UI[src/components/*] --> Shell[src/App.tsx]
   UI --> Api
   Shell --> Api[src/lib/api.ts]
@@ -378,7 +408,12 @@ and is why `docs/scripts/build-run-dev.py` probes the port before starting.
 explicit `ws` HMR channel on port 1431; unset, the server binds loopback with
 default HMR.
 
-Two other Vite settings matter:
+Three other Vite settings matter:
+
+- `resolve.alias` maps `@/` to `/src/` (a root-relative replacement, so the config
+  needs no Node import). It mirrors `paths: { "@/*": ["./src/*"] }` in
+  `tsconfig.json`; the shadcn/ui kit and the screens import through it. Change both
+  together.
 
 - `clearScreen: false` — so Vite does not wipe Rust compiler errors from the same
   terminal.
@@ -769,7 +804,7 @@ today's already-written stamp would suppress it.
 - [ipc-contract](../interface/ipc-contract.md)
 
 ### [data] Date and Money Formats  [confirmed]
-*`data/date-and-money-formats.md` - The date-string invariant and how amounts are stored and displayed, including the known compactVnd defect. - status: active - source: src-tauri/src/db.rs:128-146, src-tauri/src/db.rs:543-569, src-tauri/src/reminder.rs:90-93, src/lib/format.ts, src/components/Calendar.tsx:71 - keywords: valid_date, NaiveDate, from_ymd_opt, dateKey, todayKey, formatVnd, compactVnd, groupDigits, parseDigits, WEEKDAYS*
+*`data/date-and-money-formats.md` - The date-string invariant and how amounts are stored and displayed, including the known compactVnd defect. - status: active - source: src-tauri/src/db.rs:128-146, src-tauri/src/db.rs:543-569, src-tauri/src/reminder.rs:90-93, src/lib/format.ts, src/components/Calendar.tsx:71 - keywords: valid_date, NaiveDate, from_ymd_opt, dateKey, todayKey, dayLabel, formatVnd, compactVnd, groupDigits, parseDigits, WEEKDAYS*
 
 # Date and Money Formats
 
@@ -800,7 +835,12 @@ late-evening expense on the wrong day in Vietnam (UTC+7). Both sides are local t
 so they agree on what "today" is.
 
 Display helpers: `longDate` → `"Thứ Năm, 14/08/2026"`, `shortDate` →
-`"14/08/2026"`, `monthLabel` → `"Tháng 8 năm 2026"`. `WEEKDAYS` is Monday-first
+`"14/08/2026"`, `monthLabel` → `"Tháng 8 năm 2026"`, and
+`dayLabel(key, today)` → `"Hôm nay"` / `"Hôm qua"` / `shortDate(key)` for the entry
+form's date field and saved line. `dayLabel` takes `today` as an argument (callers
+pass `todayKey()`) so it stays pure; "yesterday" is computed with local
+`new Date(y, m - 1, d - 1)`, so month and year boundaries roll over correctly
+(tested in `src/lib/format.test.js`). `WEEKDAYS` is Monday-first
 (`Th 2` … `CN`) and `leadingBlanks` computes the calendar's leading empty cells
 consistently with Monday = 0.
 
@@ -1486,7 +1526,7 @@ name) both assert the "đã tồn tại" message. Observed through the real UI b
 - [date-and-money-formats](../data/date-and-money-formats.md)
 
 ### [behavior] Frontend App Shell  [confirmed]
-*`behavior/frontend-app-shell.md` - The state App.tsx owns, when it refetches, and the two shortcuts into the input form. - status: active - source: src/App.tsx, src/components/Footer.tsx, src/components/ExpenseForm.tsx:51-73, src/components/Settings.tsx:60-82 - keywords: View, reload, focusTick, selectDay, addMonths, previousTotal, Ctrl+N, Ctrl+Alt+N, EMPTY*
+*`behavior/frontend-app-shell.md` - The state App.tsx owns, the header and layout it renders, when it refetches, and the two shortcuts into the input form. - status: active - source: src/App.tsx, src/components/Footer.tsx, src/components/ExpenseForm.tsx, src/components/Settings.tsx, src/components/ui/tabs.tsx, src-tauri/tauri.conf.json - keywords: View, VIEWS, showView, reload, focusTick, selectDay, goToMonth, direction, justAddedId, addMonths, previousTotal, MonthNav, Tabs, segmented control, Ctrl+N, Ctrl+Alt+N, EMPTY*
 
 # Frontend App Shell
 
@@ -1504,11 +1544,32 @@ name) both assert the "đã tồn tại" message. Observed through the real UI b
 | `previousTotal` | last month's total, for the delta line |
 | `error` | one Vietnamese string, rendered with `role="alert"`; a successful `reload()` clears it |
 | `focusTick` | a counter — bumping it focuses the amount field |
+| `direction` | `-1 \| 0 \| 1`: which way the last month change went, so the grid slides in from that side; reset to 0 whenever a view is entered (`showView`) |
+| `justAddedId` | id returned by `addExpense`, set after the refetch; `DayDetail` animates that row in once. Cleared after 1.6 s (`JUST_ADDED_MS`) |
 
-`TopBar` is defined inline in `App.tsx` and renders the two nav buttons that set
-`view`. When `view === "settings"` the whole calendar side is replaced by
-`<Settings>`; the error banner and `Footer` render in both. `Footer` is a static
-copyright line with no props and no logic.
+## Header and layout
+
+The whole screen is one kit `Tabs` (Radix) controlled by `view`. One header row:
+on the left `MonthNav` (month title + `‹ Hôm nay ›`, see
+[calendar-month-view](calendar-month-view.md)) or the heading "Cài đặt"; on the
+right the segmented `TabsList` ("Lịch chi tiêu" | "Cài đặt"), whose thumb index is
+`VIEWS.indexOf(view)`. Arrow keys move between the two tabs. There is no in-app
+app title any more: the window's title bar already carries "Quản lý chi tiêu".
+
+The error banner is a kit `Alert` under the header, in both views. Each view is a
+`TabsContent` with `tabIndex={-1}` (Radix would otherwise add the panel itself as
+a Tab stop). The calendar view is a fixed two-column grid,
+`minmax(0,1fr) | minmax(340px,380px)`: no stacked fallback, because
+`tauri.conf.json` keeps the window at least 960px wide. Left: one card holding
+`MonthSummary` and `Calendar`. Right: an `aside` with `ExpenseForm` above
+`DayDetail`, rows `auto | minmax(11rem,1fr)`. On a short window the list keeps
+11rem and the whole aside scrolls (`overflow-y-auto`, with a negative-margin +
+padding pair so card shadows are not clipped). Measured on 2026-11-24: at the
+default content size (1166×761) the aside does not scroll and the list card is
+183px; at the minimum (944×601) the list is 176px and the aside scrolls 153px.
+
+`Footer` (the copyright line) now renders only at the bottom of the Settings
+view, not under the entry screen.
 
 Not every child is controlled by props. `Calendar`, `MonthSummary` and `DayDetail`
 are; `ExpenseForm` keeps its own form state (amount text, chosen category, note,
@@ -1530,8 +1591,9 @@ funnelled through `api.errorText` into the `error` state.
 
 ## Two ways into the input form
 
-Both switch to the calendar view and bump `focusTick`, but only the first one
-moves the selection:
+Both switch to the calendar view through `showView("calendar")` (which also
+resets `direction`) and bump `focusTick`, but only the first one moves the
+selection:
 
 - the `open-input` event from Rust, subscribed with
   `api.onOpenInput(openInput)` — the effect returns that call directly, because it
@@ -1556,9 +1618,16 @@ still triggers the effect.
 
 ## Crossing months by clicking a day
 
-`selectDay(key)` parses the key; if its year/month differ from the current state it
-calls `setYear`/`setMonth`, which cascades into `reload()`. So selecting a day that
-belongs to an adjacent month navigates there rather than showing stale data.
+`selectDay(key)` parses the key and calls `goToMonth(y, m)`, which does nothing for
+the month already shown and otherwise sets `direction` and calls
+`setYear`/`setMonth`, cascading into `reload()`. So selecting a day that belongs to
+an adjacent month navigates there (with the slide) rather than showing stale data.
+`shiftMonth` and `goToday` go through `goToMonth` too.
+
+## After a save
+
+`saveExpense` awaits `addExpense` (which returns the new id), then `reload()`, then
+sets `justAddedId`, so the row exists before it is asked to animate.
 
 ## See also
 
@@ -1568,53 +1637,70 @@ belongs to an adjacent month navigates there rather than showing stale data.
 - [vietnamese-error-strings](../rule/vietnamese-error-strings.md)
 
 ### [behavior] Calendar and Month Summary  🟡 [inferred - verify]
-*`behavior/calendar-month-view.md` - How the month grid is laid out and shaded, and what the summary header computes. - status: active - source: src/components/Calendar.tsx, src/components/MonthSummary.tsx, src/lib/format.ts, src/index.css - keywords: Calendar, MonthSummary, leadingBlanks, compactVnd, heat, intensity, onShift, onToday*
+*`behavior/calendar-month-view.md` - How the month grid is laid out, shaded and animated, and what the summary at the top of the calendar card computes. - status: active - source: src/components/Calendar.tsx, src/components/MonthSummary.tsx, src/App.tsx, src/lib/format.ts, src/index.css - keywords: Calendar, MonthSummary, MonthNav, leadingBlanks, compactVnd, heat, intensity, direction, enter-month, goToMonth, Badge*
 
 # Calendar and Month Summary
 
-> A Monday-first grid where each day is shaded in proportion to the biggest spending day of that month, above a header that compares the month against the previous one.
+> A Monday-first grid where each day is shaded in proportion to the biggest spending day of that month, under a summary that compares the month against the previous one; a month change slides the grid in from the side it was asked for.
 
 ## Calendar
 
 ```
 Calendar({ year, month, dayTotals: Record<string, number>,
-           selected: string, onSelect: (key: string) => void })
+           selected: string, onSelect: (key: string) => void,
+           direction: -1 | 0 | 1 })
 ```
 
 Renders a 7-column weekday header (`WEEKDAYS`, Monday-first) then a 6-row day grid.
 Leading empty cells come from `leadingBlanks(year, month)`, consistent with
-Monday = 0. Each day is a button showing the day number — a filled circle if it is
-today, a ring if it is `selected` — and, only when the amount is above zero, the
-`compactVnd` total.
+Monday = 0. Each day is a borderless button: the day number (a filled `--primary`
+circle if it is today; `ink` when the day has spending, muted otherwise) and, only
+when the amount is above zero, the `compactVnd` total. The selected day gets a
+`ring-2 ring-primary` and `aria-pressed`; cells use the `press` utility.
 
 **Heat shading.** `max` is the largest `dayTotals` value whose key starts with the
 visible `YYYY-MM` prefix. Per cell:
 
 ```
-intensity = amount > 0 && max > 0 ? 0.1 + 0.45 * (amount / max) : 0
+intensity = amount > 0 && max > 0 ? 0.08 + 0.32 * (amount / max) : 0
 background = rgba(var(--heat), intensity)
 ```
 
-The `0.1` floor matters: without it a small amount next to one huge day would be
-invisible (the code comment says as much). The ceiling is 0.55; 🟡 *inferred:* it
-is kept that low so the text stays readable. `--heat` is stored as an
-`"R, G, B"` triple rather than a hex value precisely so it can be dropped into
+The `0.08` floor keeps a small amount next to one huge day visible. The ceiling is
+0.40: at that tint `ink` text measured 9.0:1 (light) and 10.0:1 (dark) on
+2026-11-24, which is why a day with spending shows its number in `ink`. A muted
+number there fell to 2.7:1. `--heat` is an `"R, G, B"` triple so it can go into
 `rgba()`.
 
 Each cell's `aria-label` states the day plus either the formatted amount or
 "chưa có khoản chi".
 
+**Month slide.** The grid is keyed by `year-month`, so a month change remounts it.
+When `direction` is not 0 it carries `.enter-month`, and `--from-x` is
+`direction × 16px`: back slides in from the left, forward from the right (spring,
+440ms; a cross-fade under reduced motion). `App` computes the direction in
+`goToMonth` by comparing `year × 12 + month`, so the chevrons, "Hôm nay" and a
+calendar click into another month all slide the right way. Entering a view
+(`showView`) resets it to 0, so coming back from Settings does not replay a slide.
+Verified in the browser on 2026-11-24: prev → `-16px`, next → `16px`, Settings and
+back → no animation, "Hôm nay" from December → `-16px`.
+
+## Month navigation
+
+`MonthNav` (inline in `App.tsx`, in the header row) shows the `monthLabel` heading
+and Apple Calendar's cluster beside it: a ghost `‹` (`onShift(-1)`), a secondary
+"Hôm nay" button and a ghost `›` (`onShift(1)`). In the Settings view the header
+shows "Cài đặt" instead.
+
 ## MonthSummary
 
 ```
-MonthSummary({ year, month, monthTotal, previousTotal, daysWithSpending,
-               onShift: (delta: number) => void, onToday: () => void })
+MonthSummary({ monthTotal, previousTotal, daysWithSpending })
 ```
 
-Renders prev/next chevrons calling `onShift(-1 | 1)`, the `monthLabel` heading, a
-"Hôm nay" button, a summary line, and the total.
-
-It computes:
+Sits at the top of the calendar card: "Tổng chi tháng" and the total in
+`font-display text-3xl` on the left; on the right a trend `Badge` and the summary
+line. It computes:
 
 | Value | Formula |
 |---|---|
@@ -1623,10 +1709,11 @@ It computes:
 | `average` | `daysWithSpending > 0 ? round(monthTotal / daysWithSpending) : 0` |
 
 The summary line reads *"{n} ngày có chi tiêu · trung bình {formatVnd(average)}/ngày"*,
-or a zero-state sentence. The delta line renders **only when `previousTotal > 0`**,
-with an up/down glyph coloured `--danger` when spending rose and `--accent` when it
-fell (an unchanged total also gets the down glyph and `--accent`), plus the
-percentage when it can be computed.
+or a zero-state sentence. The badge renders **only when `previousTotal > 0`**:
+`up` (red, `TrendingUp` icon) when spending rose, `down` (green, `TrendingDown`)
+when it fell, each with the absolute delta, the percentage when it can be computed
+and "so với tháng trước"; an unchanged total shows a neutral "Bằng tháng trước"
+(before 2026-11-24 it showed a green down glyph with 0 ₫).
 
 Note the average divides by days that had spending, not by days in the month, so
 a sparse month does not read as artificially cheap. 🟡 *Inferred:* that this is a
@@ -1636,10 +1723,11 @@ deliberate choice — no comment in the code states the intent.
 
 - [frontend-app-shell](frontend-app-shell.md)
 - [theme-tokens](../rule/theme-tokens.md)
+- [ui-kit](../rule/ui-kit.md)
 - [date-and-money-formats](../data/date-and-money-formats.md)
 
 ### [behavior] Expense Entry Form and Day Detail  [confirmed]
-*`behavior/expense-entry-form.md` - How an expense is entered and validated in the UI, and how the selected day is listed. - status: active - source: src/components/ExpenseForm.tsx, src/components/DayDetail.tsx, src/lib/quick-entry.ts, src/lib/format.ts, src/lib/api.ts:86-90, src-tauri/src/reminder.rs:198-206 - keywords: ExpenseForm, DayDetail, QUICK_AMOUNTS, groupDigits, scaleAmount, MAX_AMOUNT, defaultCategoryId, categoryAtShortcut, LAST_CATEGORY_KEY, last_category_id, SAVED_MS, hideWindow, requestSubmit, aria-keyshortcuts, focusTick, radiogroup, onDelete*
+*`behavior/expense-entry-form.md` - How an expense is entered and validated in the UI, and how the selected day is listed. - status: active - source: src/components/ExpenseForm.tsx, src/components/DayDetail.tsx, src/App.tsx, src/lib/quick-entry.ts, src/lib/format.ts, src/lib/api.ts:86-90, src-tauri/src/reminder.rs:198-206, src/index.css - keywords: ExpenseForm, DayDetail, dayLabel, amountSize, justAddedId, enter-row, scroll-fade, QUICK_AMOUNTS, groupDigits, scaleAmount, MAX_AMOUNT, defaultCategoryId, categoryAtShortcut, LAST_CATEGORY_KEY, last_category_id, SAVED_MS, hideWindow, requestSubmit, aria-keyshortcuts, focusTick, radiogroup, onDelete*
 
 # Expense Entry Form and Day Detail
 
@@ -1655,15 +1743,22 @@ ExpenseForm({ categories: Category[], spentOn: string,
               focusTick: number })
 ```
 
-Renders, top to bottom: a label row "Số tiền" with a muted hint (`k` nghìn · `tr`
-triệu); the amount input with a ₫ suffix; quick-add chips; a label row "Loại chi
-tiêu" with the hint `Alt` + số; a `radiogroup` of category chips, where only the
-**selected** chip is filled with its `categoryHue` colour (the others are outlined);
-a date field using the native picker overlay; an optional note (`maxLength=120`);
-inline error text; a submit button whose label toggles "Lưu khoản chi" /
-"Đang lưu…" from local `saving` state; and a fixed-height line under it that shows
-either the shortcut hint or the "saved" status. The layout serves
-[fast-entry-goal](../rule/fast-entry-goal.md): the keyboard path is amount → Enter.
+A kit `Card` holding a `<form aria-label="Thêm khoản chi">` (no visible heading:
+the amount field leads the card). Top to bottom: a label row "Số tiền" with the
+hint `k` nghìn · `tr` triệu in kit `Kbd` keycaps; the amount field as the hero (a
+64px filled field, right-aligned like a calculator display, `font-display` 32px
+semibold, stepping down to `text-2xl` past 11 characters and `text-xl` past 15 via
+`amountSize`, with a ₫ suffix); quick-add pills (`Button` secondary `xs`); a label
+row "Loại chi tiêu" with the hint `Alt` + số; a `radiogroup` of pill chips, where
+the **selected** chip is filled with `--primary` and the others sit on `--fill`
+(see [ui-conventions](../rule/ui-conventions.md) for why not `categoryHue`); a date
+field using the native picker overlay, labelled with `dayLabel` ("Hôm nay",
+"Hôm qua", else `dd/mm/yyyy`); an optional note (kit `Input`, `maxLength=120`); an
+inline error (kit `Alert`); the submit `Button` (`lg`, full width) whose label
+toggles "Lưu khoản chi" / "Đang lưu…" from local `saving` state; and a
+fixed-height line under it that shows either the shortcut hint or the "saved"
+status. The layout serves [fast-entry-goal](../rule/fast-entry-goal.md): the
+keyboard path is amount → Enter.
 
 **Focus.** An effect keyed on `spentOn` focuses the amount input (with
 `preventScroll`). It runs on mount, so the caret is in the amount field as soon as
@@ -1735,8 +1830,8 @@ remembered-category read is still pending. The server re-validates the same thin
 
 **On success** the amount and note are cleared (category and date stay), the amount
 field is refocused, and the "saved" line reads *"Đã lưu 50.000 ₫ · 🍜 Ăn uống"*
-(amount via `formatVnd`, the category's icon and name, plus `· dd/mm/yyyy` when the
-day is not today). The form then writes the category id to `last_category_id` with
+(amount via `formatVnd`, the category's icon and name, plus `· Hôm qua` or
+`· dd/mm/yyyy` from `dayLabel` when the day is not today). The form then writes the category id to `last_category_id` with
 `api.setSetting`; a failure there is swallowed on purpose — remembering the
 category is a convenience and must not turn a successful save into an error.
 
@@ -1747,24 +1842,34 @@ path (which showed an `Error: ` prefix under Electron) is gone.
 
 **The saved line.** It shares one fixed-height (20px) slot under the submit button
 with the shortcut hint (`Enter` lưu · `Esc` đóng · `Ctrl+Alt+N` mở từ mọi nơi). The
-two paragraphs are stacked and cross-fade by opacity, so the button never moves.
+two paragraphs are stacked, so the button never moves: the hint lifts 8px out as
+the confirmation rises 8px in, and back when it clears (opacity + translate on the
+spring, 440ms).
 The status paragraph has `role="status"` and is always in the DOM; the hint is
 `aria-hidden` while the status shows. The text uses the `ink` colour for contrast;
 only the check icon uses `accent`. A timer clears the line after 3 s (`SAVED_MS`).
-Motion is opacity only, and the global reduced-motion rule in `src/index.css`
-shortens it.
+Under reduced motion the global rule in `src/index.css` drops the translate and
+keeps the cross-fade.
 
 ## DayDetail
 
 ```
-DayDetail({ dateKey: string, expenses: Expense[], onDelete: (id: number) => void })
+DayDetail({ dateKey: string, expenses: Expense[], onDelete: (id: number) => void,
+            justAddedId: number | null })
 ```
 
-Header shows `longDate(dateKey)` and the day's total. With no rows it shows
-"Ngày này chưa có khoản chi nào."; otherwise a scrollable list where each row is a
-category-hued icon chip, the category name, the note (rendered only when non-empty),
-the formatted amount, and a trash button revealed on hover/focus that calls
-`onDelete(e.id)`.
+A kit `Card`; the header shows `longDate(dateKey)` and the day's total. With no
+rows it shows "Ngày này chưa có khoản chi nào."; otherwise a scrollable list (no
+row borders; a row highlights on hover) where each row is a category-hued icon
+tile, the category name, the note (rendered only when non-empty), the formatted
+amount, and a `destructive` icon `Button` revealed on hover/focus that calls
+`onDelete(e.id)` straight away, with no confirmation.
+
+The row whose id equals `justAddedId` carries `.enter-row`: it drops in 6px from
+above (towards the form it came from) and flashes `--primary-soft` once. Observed
+running on 2026-11-24 (`getAnimations()` → `enter-row`, `flash-row`). The list has
+`.scroll-fade`, so its top or bottom edge fades only when more rows are hidden
+there.
 
 It computes its own `total` by reducing the `expenses` array it was handed — it does
 **not** reuse `dayTotals` or `monthTotal`. `App.tsx` passes a filtered array, so the
@@ -1777,7 +1882,7 @@ displayed total always matches the visible rows even mid-refetch.
 - [date-and-money-formats](../data/date-and-money-formats.md)
 
 ### [behavior] Settings Screen  🟡 [inferred - verify]
-*`behavior/settings-screen.md` - The single admin surface — categories, reminder, autostart, and the data folder. - status: active - source: src/components/Settings.tsx, src-tauri/src/reminder.rs:208-226, src/lib/api.ts:59-62 - keywords: Settings, Switch, revealDataFile, reminder_time, reminder_enabled, isAutostart, dataFilePath*
+*`behavior/settings-screen.md` - The single admin surface — categories, reminder, autostart, and the data folder. - status: active - source: src/components/Settings.tsx, src/components/Footer.tsx, src/components/ui/switch.tsx, src/components/ui/alert.tsx, src-tauri/src/reminder.rs:208-226, src/lib/api.ts:59-62 - keywords: Settings, Switch, revealDataFile, reminder_time, reminder_enabled, isAutostart, dataFilePath*
 
 # Settings Screen
 
@@ -1830,8 +1935,16 @@ the screen cannot point Explorer anywhere else. Verified working on 2026-11-24. 
 
 ## Layout note
 
-The notice/error banner renders **above** the cards on purpose: at the bottom of the
-scrolling panel it was being clipped by the window edge.
+Built from the kit: each section is a `Card` (title + description), the toggles are
+the Radix-based `Switch` with a `Label` bound by id (clicking the text toggles it),
+edit/delete are `Button`s (`secondary` / `destructive`, `xs`), the add form uses
+`Input`. Two fixed columns, `minmax(0,1fr) | minmax(320px,380px)`. The copyright
+`Footer` sits at the bottom of this view (moved off the entry screen on
+2026-11-24).
+
+The notice/error banner (kit `Alert`: `success` with `role="status"`,
+`destructive` with `role="alert"`) renders **above** the cards on purpose: at the
+bottom of the scrolling panel it was being clipped by the window edge.
 
 ## Theme
 
@@ -2097,79 +2210,116 @@ Not violations, but worth knowing:
 - [expense-and-category-rules](../behavior/expense-and-category-rules.md)
 
 ### [rule] Theme Tokens and Global CSS  [confirmed]
-*`rule/theme-tokens.md` - The semantic colour tokens every component must use, and the global rules in index.css. - status: active - source: src/index.css - keywords: --canvas, --surface, --border, --text, --primary, --accent, --danger, --heat, @theme inline, prefers-color-scheme, call-attention*
+*`rule/theme-tokens.md` - The semantic colour, elevation and motion tokens every component must use, and the global rules in index.css. - status: active - source: src/index.css - keywords: --canvas, --surface, --surface-raised, --fill, --border, --text, --primary, --accent, --danger, --heat, --elevation-card, --ease-spring, --press-scale, --travel, @theme inline, prefers-color-scheme, prefers-reduced-motion, prefers-contrast, press, enter-month, enter-row, scroll-fade, call-attention*
 
 # Theme Tokens and Global CSS
 
-> One set of semantic tokens defined twice — light and dark — and mapped into Tailwind at runtime, so no component ever writes a hex value.
+> One set of semantic tokens defined twice (light and dark) and mapped into Tailwind at runtime, so no component ever writes a hex value. The palette follows Apple's grouped-content look.
 
 ## The tokens
 
-`:root` defines the raw values; a `@media (prefers-color-scheme: dark)` block
+`:root` defines the raw values (with `color-scheme: light dark`, so native pickers
+and scrollbars follow the scheme); a `@media (prefers-color-scheme: dark)` block
 redefines the same names.
 
-| Token | Role |
+| Token | Light / dark | Role |
+|---|---|---|
+| `--canvas` | `#f5f5f7` / `#000000` | page background |
+| `--surface` | `#ffffff` / `#1c1c1e` | cards |
+| `--surface-2` | `#ebebf0` / `#2c2c2e` | filled inputs, the data-path box |
+| `--surface-raised` | `#ffffff` / `#636366` | the segmented-control thumb |
+| `--fill` / `--fill-strong` | `rgba(118,118,128,.12/.2)` / `(.24/.32)` | translucent neutral fills for controls (secondary buttons, chips, segmented track, hovers); they adapt to whatever they sit on |
+| `--border` | `rgba(60,60,67,.14)` / `rgba(255,255,255,.1)` | hairlines (kbd keycaps) |
+| `--text` / `--text-muted` | `#1d1d1f` `#6a6a6f` / `#f5f5f7` `#98989d` | body and secondary text |
+| `--primary` / `--on-primary` | `#0066cc` / `#0071e3`, white on both | action and selection |
+| `--primary-soft` | `#e5f0fb` / `#0f2742` | the just-saved row flash |
+| `--accent` | `#1d7533` / `#30d158` | green: "spending went down", success |
+| `--danger` | `#d70015` / `#ff453a` | red: destructive actions, "spending went up" |
+| `--heat` | `0, 102, 204` / `10, 132, 255` | an `"R, G, B"` triple, **not** a hex, so it fits `rgba(var(--heat), α)` for calendar shading and the call-attention ring |
+| `--elevation-card` / `--elevation-raised` | soft shadows / a 1px white hairline and a deep shadow | card lift and thumb lift; in the dark, depth reads from lightness |
+
+**Contrast is part of the token contract.** Every text pairing is ≥ 4.5:1 in both
+schemes, white on `--primary` included (5.57 light, 4.70 dark), and `--primary` is
+≥ 3:1 against `--surface` so focus and selection rings stay visible. That is why the
+dark primary is `#0071e3`, not Apple's `#0a84ff` (white on it is only 3.65:1), and
+why light `--accent` / `--text-muted` are a shade darker than Apple's. Ratios were
+computed on 2026-11-24; re-check them when changing a value.
+
+`@theme inline` maps Tailwind names onto the custom properties, so utilities resolve
+at **runtime**: `--color-canvas`, `-surface`, `-surface-2`, `-surface-raised`,
+`-fill`, `-fill-strong`, `-primary`, `-primary-soft`, `-on-primary`, `-accent`,
+`-danger`, plus two renames: `--border` → `--color-line` and `--text` →
+`--color-ink` (`--text-muted` → `--color-ink-muted`). So the utilities are
+`border-line`, `text-ink`, `text-ink-muted`; there is no `border-border` or
+`text-text`. Elevations map to `shadow-card` and `shadow-raised`. `--heat` has no
+Tailwind mapping; it is used only through `rgba(var(--heat), α)`.
+
+## Type
+
+`--font-sans`: Segoe UI Variable **Text** → Segoe UI → system-ui. `--font-display`
+(`font-display` utility): Segoe UI Variable **Display**, for the big numbers and
+titles (≥ 20px). Windows 11's own face, cut per optical size.
+
+Tracking is size-specific, baked into the scale with Tailwind's
+`--text-*--letter-spacing`: `text-xs` +0.01em, `text-lg` −0.01em, `text-xl`
+−0.012em, `text-2xl` −0.016em, `text-3xl` −0.02em (line-height 1.1). Components do
+not add `tracking-*` on top, except the amount field (−0.02em at 32px).
+
+## Motion
+
+| Token / rule | What it does |
 |---|---|
-| `--canvas` / `--surface` / `--surface-2` | page and card backgrounds |
-| `--border` | hairlines |
-| `--text` / `--text-muted` | body and secondary text |
-| `--primary` / `--primary-soft` / `--on-primary` | the blue action colour |
-| `--accent` | green — "spending went down", positive states |
-| `--danger` | red — destructive actions, "spending went up" |
-| `--heat` | an `"R, G, B"` triple, **not** a hex — so it can go inside `rgba(var(--heat), α)` for the calendar shading |
+| `--ease-spring` (`ease-spring`) | a critically damped spring (Apple damping 1.0) sampled into `linear()`. Its shape depends only on ωt, so it pairs with **440ms** for Apple response 0.3s (`duration-440`) |
+| `@utility press` | press feedback on pointer-down: `scale: var(--press-scale)` in 100ms ease-out, springs back on release. Owns the element's whole `transition`, so a `press` element carries no other transition utility |
+| `.enter-month` | the new month grid fades in from `--from-x` (±16px, set by `Calendar`) |
+| `.enter-row` | a just-saved row drops 6px in from above and flashes `--primary-soft` once (1.4s) |
+| `.scroll-fade` | scroll-edge mask: a 20px fade only at an edge with more content past it, driven by `animation-timeline: scroll(self)` over two `@property` lengths; no fade when the list does not overflow |
+| `.call-attention` | pulses a `--heat` box-shadow ring twice when the amount field is summoned by Ctrl+N, the reminder or Ctrl+Alt+N |
 
-A separate `@theme inline` block maps Tailwind utility colour names
-(`--color-surface`, `--color-ink`, `--color-ink-muted`, `--color-primary`, …) onto
-those custom properties, so classes like `bg-surface` and `text-ink-muted` resolve
-at **runtime** rather than being baked at build time. That is what lets one
-stylesheet serve both schemes with no class toggling.
-
-Two tokens are renamed on the way into Tailwind: `--border` becomes
-`--color-line` and `--text` becomes `--color-ink` (with `--text-muted` as
-`--color-ink-muted`). So the utilities are `border-line`, `text-ink` and
-`text-ink-muted` — there is no `border-border` or `text-text`. The other tokens keep
-their names (`--color-canvas`, `--color-surface-2`, `--color-accent`, …). `--heat`
-has no Tailwind mapping at all; it is only used through `rgba(var(--heat), α)`.
-
-Font stack `--font-sans`: Segoe UI Variable Text → Segoe UI → system-ui →
-sans-serif.
-
-## Light/dark
-
-`prefers-color-scheme` is the **only** mechanism. There is no `data-theme`
-attribute, no toggle control, no `localStorage` read anywhere in `src/`. If a manual
-override is ever wanted, it has to be added — it is not lying dormant.
+Keyframes multiply their travel by `--travel`, so a single knob turns slides into
+cross-fades.
 
 ## Global rules
 
 | Rule | Why |
 |---|---|
 | `.money { font-variant-numeric: tabular-nums }` | amounts line up in columns |
-| `body { overflow: hidden }` | the window is chrome-less content only; the page itself never scrolls, panels do |
-| `:focus-visible` always visible, only restyled | keyboard navigation stays usable |
-| thin themed scrollbars | match the surface colours |
-| `prefers-reduced-motion` collapses all durations | animation is opt-out at the OS level |
-| `.call-attention` keyframe | pulses a `box-shadow` ring in `--heat` when the amount field is summoned by Ctrl+N or the reminder |
+| `body { overflow: hidden }` | the window is chrome-less content only; panels scroll, the page never does |
+| `:focus-visible` 2px `--primary` outline, offset 2px | keyboard focus always visible. It is unlayered, so it beats Tailwind's layered `outline-none`; it no longer forces a radius, so the ring follows each control's own corners |
+| thin scrollbars in `--fill-strong` | match the surfaces |
+| `prefers-reduced-motion: reduce` | `--press-scale: 1`, `--travel: 0`, and every transition keeps only colour, background, border, opacity and box-shadow (`!important`). Feedback stays; travel goes: slides become cross-fades, thumbs jump |
+| `prefers-contrast: more` | stronger `--border` and fills, cards get a visible 1px outline (per scheme) |
+
+Light/dark: `prefers-color-scheme` is the **only** mechanism. No `data-theme`
+attribute, no toggle, no `localStorage` read anywhere in `src/`. Tailwind's `dark:`
+variant also follows the media query, but components should not need it: a token
+carries both values.
 
 ## See also
 
 - [ui-conventions](ui-conventions.md)
-- [calendar-month-view](../behavior/calendar-month-view.md) — the `--heat` consumer
+- [ui-kit](ui-kit.md): the shadcn/ui components that consume these tokens
+- [calendar-month-view](../behavior/calendar-month-view.md), the `--heat` consumer
 
 ### [rule] UI Conventions  [confirmed]
-*`rule/ui-conventions.md` - Three cross-component conventions: category colour, the native picker overlay, and money display. - status: active - source: src/lib/format.ts:89-93, src/lib/picker.ts:10-28, src/components/ExpenseForm.tsx, src/components/Settings.tsx - keywords: categoryHue, CATEGORY_HUES, openPicker, openPickerOnKey, showPicker, formatVnd, compactVnd*
+*`rule/ui-conventions.md` - Cross-component conventions: category colour, the native picker overlay, money display, and building on the UI kit. - status: active - source: src/lib/format.ts, src/lib/picker.ts:10-28, src/components/ExpenseForm.tsx, src/components/DayDetail.tsx, src/components/Settings.tsx, src/components/ui/button.tsx - keywords: categoryHue, CATEGORY_HUES, openPicker, openPickerOnKey, showPicker, formatVnd, compactVnd, components/ui, kit*
 
 # UI Conventions
 
-> Three small rules that are easy to break by writing a component the obvious way instead of the way this app already does it.
+> Small rules that are easy to break by writing a component the obvious way instead of the way this app already does it.
 
 ## A category's colour is derived, not stored
 
 There is no colour column on `categories`. `categoryHue(id)` indexes a fixed hue
 palette — `[214, 152, 25, 340, 265, 190, 45, 0]` — with `abs(id - 1) % 8`, and every
-use renders it as `hsl(hue 65% 42%)`: with an alpha (`/ 0.18`) for the tinted icon
-backgrounds in the day list and Settings, and opaque for the selected chip in the
-entry form.
+use renders it as `hsl(hue 65% 42% / 0.16)`: the tinted icon tiles in the day list
+and in Settings.
+
+The **selected chip in the entry form does not use it** (since 2026-11-24). White
+text on `hsl(hue 65% 42%)` measured 2.76:1 (hue 152), 3.10:1 (45) and 3.31:1 (190),
+and no single HSL lightness brings every hue to 4.5:1; the selected chip is filled
+with `--primary` instead (≥ 4.7:1 in both schemes), and the emoji tells the
+categories apart.
 
 The effect: a category keeps the same accent everywhere (day list, form chips,
 settings) with nothing persisted, and the eight seeded categories each get a
@@ -2198,6 +2348,10 @@ everywhere else. The workaround, in `src/lib/picker.ts`:
 those exceptions are swallowed on purpose. Used by the date field in `ExpenseForm`
 and the reminder time field in `Settings`.
 
+The overlay input is `opacity-0`, so its own focus outline is invisible too. The
+wrapper draws the ring instead (`focus-within:outline-2 outline-offset-2
+outline-primary`), which keeps keyboard focus visible on these two fields.
+
 ## Money is formatted by the helpers, never inline
 
 `formatVnd` for anything with room, `compactVnd` for calendar cells. Do not call
@@ -2205,8 +2359,16 @@ and the reminder time field in `Settings`.
 `"1,25tr"` compact form all live in `src/lib/format.ts`. Any element showing an
 amount also carries the `.money` class for tabular figures.
 
+## Styled elements come from the kit
+
+Buttons, text inputs, labels, cards, switches, the view switcher, keycaps, banners
+and pills are the shadcn/ui components in `src/components/ui/`, never re-styled
+`<button>`s per screen. See [ui-kit](ui-kit.md) for the list and its exceptions
+(the category radiogroup, the picker overlays).
+
 ## See also
 
+- [ui-kit](ui-kit.md)
 - [theme-tokens](theme-tokens.md)
 - [ui-design-skills](ui-design-skills.md)
 - [date-and-money-formats](../data/date-and-money-formats.md)
@@ -2458,7 +2620,7 @@ gets to run on it.
 - [release-process](release-process.md)
 
 ### [rule] Testing Conventions  [confirmed]
-*`rule/testing-conventions.md` - Where tests live, what they run against, and what they deliberately assert on. - status: active - source: src-tauri/src/db.rs:481-618, src-tauri/src/reminder.rs:228-286, src/lib/quick-entry.test.js, src/lib/quick-entry.ts, package.json, tsconfig.json - keywords: cargo test, cfg(test), open_in_memory, init_schema, should_remind, node:test, node --test, type stripping, quick-entry.test.js, assert contains*
+*`rule/testing-conventions.md` - Where tests live, what they run against, and what they deliberately assert on. - status: active - source: src-tauri/src/db.rs:481-618, src-tauri/src/reminder.rs:228-286, src/lib/quick-entry.test.js, src/lib/quick-entry.ts, src/lib/format.test.js, src/lib/format.ts, package.json, tsconfig.json - keywords: cargo test, cfg(test), open_in_memory, init_schema, should_remind, node:test, node --test, type stripping, quick-entry.test.js, assert contains*
 
 # Testing Conventions
 
@@ -2466,8 +2628,10 @@ gets to run on it.
 
 ## What exists
 
-26 tests: 14 in Rust (`cargo test` — 8 in `db.rs`, 6 in `reminder.rs`), 12 in
-`src/lib/quick-entry.test.js` (`pnpm test`). All passed on 2026-11-24.
+30 tests: 14 in Rust (`cargo test` — 8 in `db.rs`, 6 in `reminder.rs`) and 16 under
+`pnpm test` (12 in `src/lib/quick-entry.test.js`, 4 in `src/lib/format.test.js`).
+The 16 JS tests passed on 2026-11-24 after the UI redesign; the Rust suite was not
+re-run then (no Rust change).
 
 - **`db.rs` `mod tests`** — seeding idempotence, month aggregation (per-day and
   per-month totals, another month not leaking in, `day_total`), insert validation
@@ -2485,6 +2649,9 @@ gets to run on it.
   keeping a live selection, preferring a live remembered id, falling back to the
   first, `null` for no categories; `categoryAtShortcut` mapping `1`–`9` and
   ignoring everything else.
+- **`src/lib/format.test.js`** — `dayLabel`: today, yesterday (including across a
+  month and a year boundary), any other day as `dd/mm/yyyy`. Written first and seen
+  failing (missing export) before the helper existed.
 
 CI runs all three — see [ci-pipeline](ci-pipeline.md).
 
@@ -2517,10 +2684,10 @@ side of the line.
 
 ## Gaps
 
-🔴 **`src/lib/format.ts` is untested.** Its compact-money formatter carries a
-confirmed defect at ≥10M (see [date-and-money-formats](../data/date-and-money-formats.md));
-it and the local-date helpers are pure and can be tested the same way as
-`quick-entry.ts`. No React component is tested.
+🔴 **`src/lib/format.ts` is tested only for `dayLabel`.** Its compact-money
+formatter carries a confirmed defect at ≥10M (see
+[date-and-money-formats](../data/date-and-money-formats.md)) and still has no test;
+`format.test.js` is where that test belongs. No React component is tested.
 
 🔴 **Nothing automated tests the IPC wiring.** Command names and argument keys in
 `src/lib/api.ts` are hand-written strings; a typo fails only at runtime. On
@@ -2868,4 +3035,77 @@ entry moved, pin the plugin to an older minor or do a full upgrade as above.
 
 - [release-process](release-process.md)
 - [dev-and-release-commands](dev-and-release-commands.md)
+- [tech-stack-and-layout](../architecture/tech-stack-and-layout.md)
+
+### [rule] shadcn/ui Kit  [confirmed]
+*`rule/ui-kit.md` - Where the shared UI components live, what they are built on, and how to add or change one without breaking the app's tokens. - status: active - source: src/components/ui/button.tsx, src/components/ui/input.tsx, src/components/ui/label.tsx, src/components/ui/card.tsx, src/components/ui/switch.tsx, src/components/ui/tabs.tsx, src/components/ui/kbd.tsx, src/components/ui/alert.tsx, src/components/ui/badge.tsx, src/lib/utils.ts, components.json, tsconfig.json, vite.config.ts, package.json - keywords: shadcn/ui, components/ui, cn, tailwind-merge, clsx, class-variance-authority, cva, radix-ui, lucide-react, components.json, @/ alias, Button, Input, Label, Card, Switch, Tabs, segmented control, Kbd, Alert, Badge, data-slot*
+
+# shadcn/ui Kit
+
+> Screens are composed from one kit in `src/components/ui/`: shadcn/ui components (Radix primitives + cva variants), rewritten onto the app's own tokens and Apple-style motion. A screen reaches for the kit before writing a styled element by hand.
+
+Added on 2026-11-24 at the owner's request ("gom lại thành kit"), together with the
+apple-design restyle.
+
+## What is in it
+
+| Component | Built on | App-specific shape |
+|---|---|---|
+| `Button` | `Slot` (asChild) + cva | variants `default` (primary fill), `secondary` (`--fill`), `ghost`, `destructive` (red text, red tint on hover); sizes `default` `xs` `sm` `lg` `icon` `icon-sm`. Uses the `press` utility; `type` defaults to `"button"` so a kit button never submits a form by accident |
+| `Input` | `<input>` | filled `--surface-2` field, no outline of its own (the global focus ring marks it) |
+| `Label` | Radix Label | the field-label style: `text-xs` muted medium |
+| `Card` (+ `Header` `Title` `Description` `Action` `Content` `Footer`) | `<div>` | grouped panel: `rounded-2xl`, `shadow-card`, no border, 16px padding, 12px gap (not shadcn's 24px) |
+| `Switch` | Radix Switch | iOS proportions, white thumb in both schemes, spring travel |
+| `Tabs` / `TabsList` / `TabsTrigger` / `TabsContent` | Radix Tabs | an Apple **segmented control**: `TabsList` takes `segment` (active index) and `segments` (count) and paints one raised thumb as a `::before` that slides `translate-x: index × 100%` on the spring; triggers are equal width |
+| `Kbd` / `KbdGroup` | `<kbd>` | keycap with a hairline and 1px lip on `--surface` (keeps the muted label ≥ 4.5:1) |
+| `Alert` (+ `Title` `Description`) | cva | variants `destructive` (`role="alert"`) and `success` (`role="status"`); text stays `ink`, the icon and a 10% tint carry the meaning |
+| `Badge` | cva | variants `neutral`, `up` (red, spending rose), `down` (green, fell); 8% tint keeps coloured text ≥ 4.5:1 |
+
+Icons come from `lucide-react`. `cn()` in `src/lib/utils.ts` is
+`twMerge(clsx(...))`, so a `className` passed to a kit component overrides its
+defaults (`text-ink-muted` beats the variant's `text-danger`, and so on).
+
+## Rules
+
+1. **The kit speaks the app's tokens, never shadcn's.** shadcn's generated code
+   uses `bg-background`, `text-muted-foreground`, `bg-accent`, `ring-ring`… none of
+   which exist here, and shadcn's `accent` (a grey hover) collides with this app's
+   `accent` (the green "spending fell"). Every component is rewritten onto
+   `surface` / `fill` / `ink` / `primary` / `danger` (see
+   [theme-tokens](theme-tokens.md)). Do not add shadcn's CSS variables or its
+   `.dark` class variant to `index.css`.
+2. **Keep shadcn's structure:** function components, `data-slot` attributes,
+   `cva` variants, `React.ComponentProps<…>` props, `asChild` where shadcn has it.
+   That keeps a future `shadcn add` diff readable.
+3. **Focus is global.** Kit components draw no `focus-visible:ring-*` of their own;
+   the unlayered `:focus-visible` outline in `index.css` is the one ring.
+4. **Motion goes through the tokens:** `press` for presses, `ease-spring` +
+   `duration-440` for travel, so `prefers-reduced-motion` reaches the kit too.
+5. **Not everything becomes a kit component.** The category chips in
+   `ExpenseForm` stay a hand-rolled `role="radiogroup"`: Radix RadioGroup swallows
+   Enter, and Enter-to-save from the group is part of the
+   [fast-entry-goal](fast-entry-goal.md) path. The chips still use the kit's
+   `press` utility and tokens. The native date/time overlays also stay custom (see
+   [ui-conventions](ui-conventions.md)).
+
+## Adding a component
+
+`components.json` is configured (style `new-york`, Tailwind v4, `cssVariables`,
+aliases `@/components`, `@/components/ui`, `@/lib/utils`, icon library lucide).
+The `@/` alias is mirrored in `tsconfig.json` `paths` and in `vite.config.ts`
+(`{ find: /^@\//, replacement: "/src/" }`, root-relative so the config needs no
+Node import).
+
+`pnpm dlx shadcn@<version> add <name>` then **review the generated file before
+using it**. On 2026-11-24, shadcn 4.23.0 wrote `import { cn } from "cn"` instead of
+`@/lib/utils`, added an unrelated npm package `cn` to `package.json`, and left
+`class-variance-authority` and `lucide-react` out of the dependencies. All three
+were fixed by hand. The CLI did not touch `src/index.css` for the components added
+(none ship CSS variables). After adding, rewrite the classes onto the tokens (rule 1).
+
+## See also
+
+- [theme-tokens](theme-tokens.md)
+- [ui-conventions](ui-conventions.md)
+- [ui-design-skills](ui-design-skills.md)
 - [tech-stack-and-layout](../architecture/tech-stack-and-layout.md)
