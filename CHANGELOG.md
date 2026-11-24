@@ -5,15 +5,35 @@ All notable changes to this project are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and this
 project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-The version lives in `package.json` and nowhere else; run
-`python docs/scripts/bump-version.py <version>` to cut a release section here.
+The version lives in `[workspace.package]` of the root `Cargo.toml` and nowhere
+else; run `python docs/scripts/bump-version.py <version>` to cut a release section
+here.
 
 ## [Unreleased]
 
 ## [0.2.0] - 2026-11-24
 
+From this version the product has three parts, released together: a server, the
+web app it serves, and the desktop app for Windows and Linux. See
+[docs/deploy/server.md](docs/deploy/server.md).
+
 ### Added
 
+- **A server (`expense-server`) for Linux and Windows.** It holds every account's
+  data in SQLite, serves the web app and the API, and offers the desktop installers
+  for download. It listens on `127.0.0.1:8787` and is meant to be published through
+  a Cloudflare Tunnel.
+  - Accounts: each has its own expenses, categories and settings. An administrator
+    creates accounts and resets passwords (in *Cài đặt → Người dùng* or on the
+    command line); there is no sign-up page. Anyone can change their own password.
+  - Sign-in is locked for a minute after five wrong passwords.
+  - `expense-server import-db` brings a 0.1.0 `data.db` into an account.
+- **The web app**: everything the desktop app shows, in any browser, phones
+  included (one column below 900 px). The sign-in page also offers the desktop app.
+- **The desktop app for Linux**, as `.deb` and `.AppImage`.
+- The release ships five files from one tag: the Windows installer, the two Linux
+  bundles, and the server for Linux and for Windows, each server archive carrying
+  all the installers.
 - **Keyboard-first entry, built around input time.** Logging a typical expense needs
   no mouse: `Ctrl+Alt+N` → amount → `Enter` → `Esc`.
   - `Ctrl+Alt+N` works system-wide and brings the entry form up even while the app
@@ -38,6 +58,17 @@ The version lives in `package.json` and nowhere else; run
 
 ### Changed
 
+- **Breaking: the desktop app is a client of a server.** It keeps no `data.db` of
+  its own any more. On first start it asks for the server's address and an
+  account, and remembers both. Saving needs the connection; without it the app
+  names the unreachable server and keeps what was typed. A 0.1.0 `data.db` is left
+  where it is and is imported with `expense-server import-db`.
+- The reminder checks the account on the server (anything logged from the web or
+  another computer counts) and fires once a day per computer.
+- Each window or tab reloads the month when it regains focus, so changes made
+  elsewhere show up.
+- The version now lives in `[workspace.package]` of the root `Cargo.toml`: one
+  Cargo workspace holds the desktop app, the shared core and the server.
 - **A cleaner, Apple-style interface** built on a shared shadcn/ui kit:
   - One header row: the month with `‹ Hôm nay ›` beside it, and a segmented switch
     between the calendar and Settings. The month summary sits on top of the calendar.
@@ -53,9 +84,15 @@ The version lives in `package.json` and nowhere else; run
 - The `@tauri-apps/*` npm packages are pinned to the minor of the matching Rust
   crates, so `tauri build` no longer refuses to bundle after a fresh install.
 
+### Removed
+
+- *Cài đặt → Dữ liệu* (the path of `data.db` and the button to open its folder): the
+  data is on the server now.
+
 The app was moved to Electron on the development branch and back to Tauri before
-any release, so for v0.1.0 users the platform, the install folder and `data.db`
-are unchanged.
+any release, so for v0.1.0 users the platform, the Windows install folder and the
+app's identity are unchanged; an update installs over 0.1.0 and leaves its
+`data.db` in place for the import.
 
 ## [0.1.0] - 2026-08-15
 
