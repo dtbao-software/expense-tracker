@@ -13,6 +13,9 @@ import Downloads from "./Downloads";
 import Footer from "./Footer";
 import { Section, SwitchRow } from "./Section";
 
+/** "Windows" on Windows; the desktop app also ships for Linux. */
+const SYSTEM_NAME = /Windows/i.test(navigator.userAgent) ? "Windows" : "máy tính";
+
 type Props = {
   categories: Category[];
   /** Ask the app shell to reload categories after a change. */
@@ -93,7 +96,7 @@ export default function Settings({ categories, onCategoriesChanged, user, onLogg
     try {
       await api.setAutostart(on);
       setAutostart(await api.isAutostart());
-      announce(on ? "Ứng dụng sẽ khởi động cùng Windows." : "Đã tắt khởi động cùng Windows.");
+      announce(on ? `Ứng dụng sẽ khởi động cùng ${SYSTEM_NAME}.` : `Đã tắt khởi động cùng ${SYSTEM_NAME}.`);
     } catch (e) {
       report(e);
     }
@@ -279,7 +282,7 @@ export default function Settings({ categories, onCategoriesChanged, user, onLogg
               <Section title="Khởi động" hint="Ứng dụng chạy ẩn trong khay hệ thống để giữ nhắc nhở hoạt động.">
                 <SwitchRow
                   id="autostart"
-                  label="Khởi động cùng Windows"
+                  label={`Khởi động cùng ${SYSTEM_NAME}`}
                   checked={autostart}
                   onChange={toggleAutostart}
                 />

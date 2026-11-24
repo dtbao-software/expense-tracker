@@ -220,7 +220,7 @@ pub fn is_autostart(app: AppHandle) -> Result<bool, String> {
     use tauri_plugin_autostart::ManagerExt;
     app.autolaunch()
         .is_enabled()
-        .map_err(|e| format!("Không đọc được trạng thái khởi động cùng Windows: {e}"))
+        .map_err(|e| format!("Không đọc được trạng thái khởi động cùng hệ thống: {e}"))
 }
 
 #[tauri::command]
@@ -232,7 +232,7 @@ pub fn set_autostart(app: AppHandle, enabled: bool) -> Result<(), String> {
     } else {
         manager.disable()
     };
-    result.map_err(|e| format!("Không đổi được cài đặt khởi động cùng Windows: {e}"))
+    result.map_err(|e| format!("Không đổi được cài đặt khởi động cùng hệ thống: {e}"))
 }
 
 #[cfg(test)]
