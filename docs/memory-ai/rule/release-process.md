@@ -5,34 +5,29 @@ order: 9
 purpose: Where the version lives, how to cut a release, and what the tag push triggers.
 status: active
 updated: 2026-11-24
-source: package.json, docs/scripts/bump-version.py:55-90, docs/scripts/bump-version.py:105-116, docs/scripts/release-notes.py, .github/workflows/release.yml, electron-builder.yml, CHANGELOG.md
+source: src-tauri/Cargo.toml, src-tauri/tauri.conf.json, docs/scripts/bump-version.py:23-143, docs/scripts/release-notes.py, .github/workflows/release.yml, CHANGELOG.md
 confidence: confirmed
 verified_at: 2026-11-24
-keywords: bump-version.py, release-notes.py, release.yml, CHANGELOG.md, git tag, gh release create, electron-builder
+keywords: bump-version.py, release-notes.py, release.yml, CHANGELOG.md, Cargo.toml, Cargo.lock, git tag, gh release create, pnpm tauri build, --allow-same
 ---
 
 # Release Process
 
-> `package.json` owns the version; everything else either derives it or is checked against it. Pushing a tag `v*` is the only thing that publishes.
+> `src-tauri/Cargo.toml` owns the version; everything else either derives it or is checked against it. Pushing a tag `v*` is the only thing that publishes.
 
 ## The single source of truth
 
 | Place | Holds the version? |
 |---|---|
-| `package.json` | **yes — the only one** |
-| `pnpm-lock.yaml` | **no** — pnpm does not record the root package's own version |
-| `electron-builder.yml` | **no key at all** — electron-builder reads `package.json` |
+| `src-tauri/Cargo.toml` `[package]` | **yes — the only one** |
+| `src-tauri/Cargo.lock` | a copy of the package's own version; the bump script patches it in place |
+| `tauri.conf.json` | **no key at all** — Tauri falls back to the Cargo package version |
+| `package.json` | **no key** — the npm package is private |
 | README badge, `CHANGELOG.md` | display only, written by the bump script |
-| the git tag | checked against `package.json` by CI, never a source |
+| the git tag | checked against `Cargo.toml` by the release workflow, never a source |
 
-electron-builder uses that one value for the installer filename
-(`artifactName: ${name}-${version}-setup.${ext}`), the product metadata, and the
-`.exe` version resource.
-
-This moved from `src-tauri/Cargo.toml` in the Electron conversion. The property
-that made the old arrangement work — exactly one file to edit, and a lockfile the
-script had to patch alongside it — is now simpler: there is no lockfile entry to
-keep in step.
+Tauri uses that one value for the installer filename
+(`Quản lý chi tiêu_<version>_x64-setup.exe`) and the exe version resource.
 
 ## Cutting a release
 
@@ -42,60 +37,59 @@ git commit -am "chore(release): v0.2.0"
 git tag v0.2.0 && git push origin v0.2.0
 ```
 
-`bump-version.py` rewrites the `"version"` key in `package.json` **with a regex,
-not `json.dump`** — reformatting the whole manifest for a three-character change
-would bury the diff. It also rewrites the README badge and turns `## [Unreleased]`
-into `## [X.Y.Z] - <today>` with a fresh empty `Unreleased` above it.
+`bump-version.py` rewrites the version line inside `[package]` of `Cargo.toml`
+**with a regex scoped to that section** (a dependency's `version = …` must not
+match), patches the `quan-ly-chi-tieu` entry in `Cargo.lock` in place (no cargo
+call, so it works offline; if the entry is not found it prints a warning instead of
+failing), rewrites the README badge, and turns `## [Unreleased]` into
+`## [X.Y.Z] - <today>` with a fresh empty `Unreleased` above it. A dry run on a
+scratch copy (2026-11-24) updated all four files.
 
 It refuses in two places, and they behave differently:
 
-- **Before writing anything:** a version lower than the current one, or the current
-  version itself without `--allow-same`. Nothing is touched.
-- **Halfway through:** the writes run in the order `package.json` → README badge →
-  `CHANGELOG.md`, and the changelog step is where it refuses a version that
-  already has a `## [X.Y.Z]` section, or a changelog with no `## [Unreleased]`
-  heading. By then `package.json` and the README badge have **already been
-  rewritten**. After such a refusal, check `git diff` and revert those two files
-  (or fix the changelog and re-run with `--allow-same`).
+- **Before writing anything:** a non-semver argument, a version lower than the
+  current one, or the current version itself without `--allow-same`.
+- **Halfway through:** the writes run in the order `Cargo.toml` → `Cargo.lock` →
+  README badge → `CHANGELOG.md`, and the changelog step is where it refuses a
+  version that already has a `## [X.Y.Z]` section, or a changelog with no
+  `## [Unreleased]` heading. By then the first three files have **already been
+  rewritten**. After such a refusal, check `git diff` and revert them (or fix the
+  changelog and re-run with `--allow-same`).
 
 It deliberately does **not** commit and does **not** tag: an edited file can be
 reviewed with `git diff`, a pushed tag cannot be taken back.
 
 ## What the tag triggers
 
-`.github/workflows/release.yml`, on `windows-latest`:
+`.github/workflows/release.yml`, on `windows-latest`, `permissions: contents: write`:
 
-1. **Guard** — the tag with `v` stripped must equal
-   `node -p "require('./package.json').version"`, otherwise the job fails before
-   anything is built. This is what makes the single source of truth real rather
-   than aspirational.
-2. pnpm 10 + node 22.
-3. `pnpm install --frozen-lockfile`, then `pnpm test` — nothing ships untested.
-4. `pnpm dist` → `release/expense-tracker-<version>-setup.exe`. The script passes
-   `--publish never`, so electron-builder never uploads anything itself; publishing
-   is step 6's job and nothing else's.
+1. **Guard** — the tag with `v` stripped must equal the `[package]` version read
+   from `src-tauri/Cargo.toml` (by `sed`), otherwise the job fails before anything
+   is built.
+2. pnpm 10 + node 22 (`cache: pnpm`), the stable Rust toolchain, `rust-cache` on
+   `src-tauri`.
+3. `pnpm install --frozen-lockfile`, then `pnpm test` and `cargo test` — nothing
+   ships untested.
+4. `pnpm tauri build` → the NSIS setup under
+   `src-tauri/target/release/bundle/nsis/`. This is also the step that checks the
+   Tauri npm/crate minors agree — see [dependency-pinning](dependency-pinning.md).
 5. `release-notes.py <version>` extracts that version's changelog section, failing
    if the section is missing or empty.
-6. `gh release create` publishes the release with the installer attached and those
+6. `gh release create` publishes the release with the setup attached and those
    notes. `gh` ships on the runner, so no third-party action is involved.
 
-The job needs `permissions: contents: write`.
+`ci.yml` is scoped to `branches: ["**"]`, so a tag push does not also run the check
+workflow.
 
-`ci.yml` is scoped to `branches: ['**']` so a tag push does not also run the check
-workflow — the release job runs the same gates itself.
+History: this is the workflow that published `v0.1.0` (2026-08-15). During the
+Electron period it was replaced, and the Electron version never produced a release
+(its one run failed at the publish step); it was restored from `eee2131` on
+2026-11-24 with `pnpm test` added. It has not run since the restore.
 
 ## What is still missing
 
-⚠️ The installer is **unsigned**. Windows SmartScreen warns on first run. This was
-true of the Tauri build too and the conversion did not change it. In the installed
-electron-builder 26 the certificate options live under `win.signtoolOptions`
-(`certificateFile`, `certificateSubjectName`), not directly under `win`.
-
-**The Electron release workflow has never run.** The only published release,
-`v0.1.0`, was built by the Tauri-era workflow (its guard step compared the tag
-against `Cargo.toml`). A second run on the same tag, on 2026-08-16, rebuilt
-successfully and then failed at the publish step. The current `release.yml` will
-run for the first time on the next tag push.
+⚠️ The installer is **unsigned**. Windows SmartScreen warns on first run. There is
+no signing configuration in `tauri.conf.json`.
 
 ## Changelog
 

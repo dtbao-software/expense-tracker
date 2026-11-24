@@ -1,7 +1,8 @@
 # Quản lý chi tiêu
 
-Windows desktop expense tracker: Electron + React 19 + TypeScript + Vite +
-Tailwind CSS v4, with SQLite (`node:sqlite`) stored next to the executable.
+Windows desktop expense tracker: Tauri v2 (Rust) + React 19 + TypeScript + Vite +
+Tailwind CSS v4, with SQLite (`rusqlite`) stored next to the executable. Rust is at
+`~/.cargo/bin` on this machine (not on PATH by default).
 
 ## Product Goal
 

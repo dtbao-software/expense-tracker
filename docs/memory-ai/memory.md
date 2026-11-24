@@ -7,7 +7,7 @@
 > architecture -> data -> interface -> behavior -> rule (then adr/).
 > Confidence per doc: 🟢 confirmed | 🟡 inferred (verify) | 🔴 gap (needs a human).
 
-_Generated 2026-11-24 - 32 durable doc(s)._
+_Generated 2026-11-24 - 33 durable doc(s)._
 
 ## State (transient)
 
@@ -19,48 +19,80 @@ _Generated 2026-11-24 - 32 durable doc(s)._
 
 ## What works
 
+**Platform: Tauri v2** again, on branch `build/tauri-platform` (not yet merged into
+`developing`). See [rule/platform-conversion.md](rule/platform-conversion.md) for the
+Tauri → Electron → Tauri round trip.
+
 - Month calendar with per-day totals and heat shading; prev/next month and a
   "Hôm nay" jump.
 - Expense entry: grouped-digit amount field, quick-add chips, category chips,
-  native date picker, optional note. Server-side validation with Vietnamese errors.
-- **Fast keyboard entry** (2026-11-24, [rule/fast-entry-goal.md](rule/fast-entry-goal.md)):
-  caret in the amount field on open; `50k` / `2tr` suffixes; `Alt+1…9` and arrow
-  keys for the category, with badges while Alt is held; the last-used category
-  remembered across restarts (`last_category_id`); a "Đã lưu …" line that replaces
-  the hint for 3 s; Esc clears the form, or hides the window when empty; a
-  system-wide `Ctrl+Alt+N` opens the form from the tray. Walked end to end on a dev
-  run with real key events and a real OS-level Ctrl+Alt+N.
+  native date picker, optional note. Validation in Rust with Vietnamese errors;
+  impossible dates (`2026-02-31`) refused.
+- **Fast keyboard entry** ([rule/fast-entry-goal.md](rule/fast-entry-goal.md)):
+  caret in the amount field on open; `50k` / `2tr`; `Alt+1…9` and arrow keys for the
+  category, badges while Alt alone is held; last-used category remembered
+  (`last_category_id`); a "Đã lưu …" line for 3 s; Esc clears, or hides the window
+  when the form is empty (`hide_window`); system-wide `Ctrl+Alt+N`
+  (`tauri-plugin-global-shortcut`) opens the form from the tray.
 - Day detail list with per-row delete.
 - Month summary: total, average per spending day, delta vs the previous month.
 - User-defined categories: add / rename / change icon / delete, with a guard that
-  refuses to delete a category that still has expenses.
+  refuses to delete a category that still has expenses; duplicates detected by
+  SQLite extended code 2067.
 - Reminder: configurable time, on/off, fires at most once a day and only when the
   day has no expense; opens the input form via notification, tray, or Ctrl+N.
 - Tray-resident lifecycle: X or Esc-on-empty-form hides, single instance, autostart
-  with Windows, global Ctrl+Alt+N. 15 IPC channels.
-- SQLite stored next to the executable, with the path surfaced in Settings and a
-  button to open the folder.
-- Per-user NSIS installer (no admin), custom app icon.
-- CI on every branch: tsc + vite build, then `node --test`.
-- 28 Node tests: 16 over the DB layer, `validDate` and the whole `shouldRemind`
-  truth table, plus 12 over the entry helpers in `src/lib/quick-entry.ts` — 28/28
-  pass on 2026-11-24; `pnpm build` (tsc + Vite) clean.
+  with Windows, global Ctrl+Alt+N. 14 commands + 1 event.
+- SQLite next to the executable, path shown in Settings with an "open folder" button.
+- Per-user NSIS installer (no admin), ≈2.9 MB, identity unchanged from v0.1.0.
+- CI on every branch: `pnpm build`, `pnpm test`, `cargo fmt --check`,
+  `cargo clippy -D warnings`, `cargo test`.
 
-**Platform: Electron** (converted from Tauri v2 + Rust on 2026-08-16, committed as
-`d05b8ad`, `7fde288`, `5f71680`). See [rule/platform-conversion.md](rule/platform-conversion.md).
+**Verified on 2026-11-24 on `build/tauri-platform`** (commits `3eebf9e`, `b6bb3ef`,
+`cda5006`, `b188feb`, `da9c484`):
 
-**Memory bank:** bootstrap-verified against the source on 2026-11-24 — every
-durable doc re-checked claim by claim, line ranges re-derived, `verified_at` set.
-22 docs confirmed, 9 inferred (each carries at least one inline 🟡 claim).
+- Unopenable database (debug exe run where `data.db` is a directory): before
+  `da9c484` exit 101 and no dialog; after it a "Quản lý chi tiêu" message box with
+  the Vietnamese message, exit 1 when closed.
+
+- `cargo fmt --check`, `cargo clippy --all-targets -D warnings`, `cargo test` 14/14;
+  `pnpm build` clean; `pnpm test` 12/12.
+- `tauri dev` driven over CDP (WebView2 remote debugging): list/add/delete
+  expenses; duplicate category → *"Loại chi tiêu \"Ăn uống\" đã tồn tại."* as a plain
+  string (no `Error:`); `2026-02-31` refused; settings read; data path + reveal in
+  Explorer; second launch exits 0 and raises the first window; Esc on an empty form
+  hides the window (checked by window title) with the page still alive.
+- Keyboard flow: `50k` + Enter, `2tr`, `Alt+3`, Alt-held badges, Tab into the
+  category group, arrows, Enter on a chip saves; a real OS-level `Ctrl+Alt+N` from
+  the hidden state shows the window with the amount focused and `call-attention`,
+  no badge flash; the remembered category survives a page reload.
+- `build-release.py`: `Quản lý chi tiêu_0.1.0_x64-setup.exe` built (≈2.9 MB) after
+  pinning the Tauri npm packages, and rebuilt on the final commit `e459654`;
+  `build-run-dev.py --cdp` brings the app up; `bump-version.py` dry-run on a scratch
+  copy updates all four files.
+- Release binary (`target/release/quan-ly-chi-tieu.exe`, embedded frontend from
+  `tauri.localhost`, CDP via the WebView2 env): amount focused on open, `15k` +
+  Enter saved, `data.db` created next to the exe, Esc hides, a real OS-level
+  `Ctrl+Alt+N` brings it back focused with `call-attention`; `Alt+3` + `20k` saved,
+  the process killed and relaunched, and "Nhà ở" was still selected with both
+  expenses listed — the remembered category survives a real restart.
+
+**NOT RUN:** installing the new setup over an existing v0.1.0 install (would touch
+the owner's real data) — the in-place upgrade is inferred from the unchanged
+identity. The CI and release workflows have not run on GitHub for this branch.
+
+**Memory bank:** rewritten for Tauri on 2026-11-24 from the current code, the
+v0.1.0 bank (`eee2131`) and the verified corrections of the Electron-era review.
 
 ## What's left
 
-- `src/lib/format.ts` is still untested (only `quick-entry.ts` has tests). A test
-  there would have caught the `compactVnd` defect below. No component tests. See
-  [rule/testing-conventions.md](rule/testing-conventions.md).
-- No test of the IPC wiring: a channel-id typo between `main.js` and `preload.cjs`
-  fails only at runtime.
-- No linter; `electron/` is checked by nothing but its tests.
+- Merge `build/tauri-platform` into `developing` (`--no-ff`) after review; any push
+  needs the owner's authorization.
+- `src/lib/format.ts` is untested; a test there would have caught the `compactVnd`
+  defect below. No component tests. See [rule/testing-conventions.md](rule/testing-conventions.md).
+- No automated test of the IPC wiring: a command-name or argument-key typo in
+  `src/lib/api.ts` fails only at runtime.
+- No frontend linter (Rust has rustfmt + clippy).
 - No schema migration path (`CREATE TABLE IF NOT EXISTS` only, no version row).
   See [data/sqlite-schema.md](data/sqlite-schema.md).
 - No editing of an existing expense — only add and delete.
@@ -69,48 +101,37 @@ durable doc re-checked claim by claim, line ranges re-derived, `verified_at` set
 
 ## Known issues
 
-Confirmed code defects found by the 2026-11-24 review (not fixed yet; the
-expense-form `Error: ` prefix from that review is fixed):
+Confirmed (🟢) unless marked:
 
 - 🟢 `compactVnd` drops digits for amounts that round to a multiple of ten million:
-  10M → "1tr", 20M → "2tr", 100M → "1tr" in the calendar cells (run and observed).
-  See [data/date-and-money-formats.md](data/date-and-money-formats.md).
-- 🟢 The Electron `release.yml` has never produced a release: `v0.1.0` was built by
-  the Tauri-era workflow, and a re-run on 2026-08-16 failed at the publish step.
-  See [rule/release-process.md](rule/release-process.md).
+  10M → "1tr", 20M → "2tr", 100M → "1tr" in the calendar cells. See
+  [data/date-and-money-formats.md](data/date-and-money-formats.md).
 - 🟢 `bump-version.py` refuses a duplicate changelog section only after it has
-  already rewritten `package.json` and the README badge.
+  already rewritten `Cargo.toml`, `Cargo.lock` and the README badge.
 - 🟢 `main` (`6f80aba`) is behind `developing` and lacks the release commit; the
   `v0.1.0` tag sits on `developing`. See [rule/git-commit-policy.md](rule/git-commit-policy.md).
-- 🟢 `app-icon.svg`'s header comment still says to regenerate `src-tauri/icons/`
-  with `pnpm tauri icon`. See [rule/app-icon-regeneration.md](rule/app-icon-regeneration.md).
-- 🟢 `electron/main.js` hard-codes the dev URL port 1430; `build-run-dev.py` probes
-  the Vite port but sets no `ELECTRON_RENDERER_URL`, so a port change would drift.
+- 🟢 `tauri.conf.json` hard-codes `devUrl` port 1430 while `build-run-dev.py` reads
+  the port from `vite.config.ts`; changing only the Vite port drifts.
 - 🟢 `reminder_enabled` is read two ways: the scheduler fires only on `"1"`, the
-  Settings switch shows "on" for anything but `"0"`. Only a hand-edited value
-  exposes it. See [data/settings-store.md](data/settings-store.md).
-- 🟢 The autostart toast reflects the requested value, not the re-read state.
-- 🟢 A live `open-input` delivery does not clear the pending flag, so a renderer
-  reload re-opens the form. Harmless. See [interface/renderer-events.md](interface/renderer-events.md).
+  Settings switch shows "on" for anything but `"0"`. See [data/settings-store.md](data/settings-store.md).
+- 🟢 The autostart notice reflects the requested value, not the re-read state.
+- 🟢 A live `open-input` delivery does not clear the pending flag, so a page reload
+  re-opens the form. Harmless. See [interface/renderer-events.md](interface/renderer-events.md).
 - 🟢 At the default 1180×800 window the day-detail list gets about 60px: the eight
-  category chips wrap to three rows and the entry form takes the rest of the
-  sidebar. Pre-existing (the fast-entry change added 4px); measured on a dev run,
-  not fixed.
-- 🟢 The form's hint advertises `Ctrl+Alt+N` even when registering it failed
-  because another app owns the chord (the main process only logs a warning).
+  category chips wrap to three rows. Measured on the Electron build (same
+  frontend), not fixed.
+- 🟢 The form's hint advertises `Ctrl+Alt+N` even when registering it failed.
+- 🟢 After a build, `src-tauri/Cargo.toml` / `Cargo.lock` can show LF/CRLF-only
+  changes (no `.gitattributes`).
 
 Standing risks:
 
-- 🟡 `node:sqlite` is a release candidate (Stability 1.2) in Node 24, not yet
-  stable; a future Electron that changes it is the standing risk of that choice.
-- 🟡 The installer is ≈100 MB and the unpacked app ≈356 MB (measured at the
-  2026-08-16 build, not re-measured), against a few MB under Tauri.
+- A Tauri npm/crate minor mismatch passes CI and `tauri dev` and fails only at
+  `tauri build`; see [rule/dependency-pinning.md](rule/dependency-pinning.md).
 - 🟡 `docs/scripts/build-run-dev.py` writes raw SQL against the schema; renaming a
-  settings key breaks `--remind-now` silently (renaming a table or column fails
-  loudly). See [behavior/build-scripts.md](behavior/build-scripts.md).
-- CI never builds the installer, so a broken NSIS bundle is only caught locally.
-  See [rule/ci-pipeline.md](rule/ci-pipeline.md).
-- The repo has no `.gitattributes` pinning `eol`; line-ending noise can reappear.
+  settings key breaks `--remind-now` silently. See [behavior/build-scripts.md](behavior/build-scripts.md).
+- CI never builds the installer, so a broken NSIS bundle is only caught locally or
+  by the release workflow.
 
 ### active-context.md
 
@@ -120,166 +141,141 @@ Standing risks:
 
 ## Current focus
 
-Fast keyboard entry, shipped in the working tree on 2026-11-24 and not yet
-committed: the new product goal [rule/fast-entry-goal.md](rule/fast-entry-goal.md)
-("fast and clean, optimise input time", also in `CLAUDE.md`) and the code that
-meets it. Earlier the same day the memory bank was re-verified against the source
-and the first sync baseline was recorded at `5f71680`.
+Moving the app back from Electron to Tauri v2 on branch `build/tauri-platform`
+(cut from `developing` at `5333ae8`, owner decision). Code, tooling and the global
+shortcut are committed and verified; this memory-bank rewrite plus README /
+CHANGELOG / CLAUDE.md is the last commit before review and a `--no-ff` merge into
+`developing`.
 
 ## Recent changes
 
-- **Fast entry.** New `src/lib/quick-entry.ts` (+12 tests in
-  `src/lib/quick-entry.test.js`, wired into `pnpm test`); `ExpenseForm.tsx`
-  rewritten for the keyboard path (see
-  [behavior/expense-entry-form.md](behavior/expense-entry-form.md)); `main.js`
-  registers the global `Control+Alt+N` and a new `hide-window` channel
-  (preload + `api.ts`). The save error now goes through `api.errorText`, fixing the
-  `Error: ` prefix. Design guidance from `/ui-ux-pro-max` and `/apple-design`
-  applied per [rule/ui-design-skills.md](rule/ui-design-skills.md).
-- **Found while testing:** `window.close()` from the renderer destroys the page
-  instead of hiding the window — hence `hide-window`. Recorded in
-  [interface/ipc-contract.md](interface/ipc-contract.md).
-- **Environment:** `node_modules` had to be rebuilt (`CI=true pnpm install
-  --frozen-lockfile`) because the repo moved from
-  `E:\Baotd\source_code\software\expense-tracker` and pnpm's symlinks still pointed
-  there; `tsc` and Electron were unreachable until then. The lockfile is unchanged.
-- New rule [rule/ui-design-skills.md](rule/ui-design-skills.md) (project owner's
-  decision, 2026-11-24): any UI design work loads `/ui-ux-pro-max:ui-ux-pro-max`
-  and `/apple-design` first; project tokens and conventions still win. Pointer
-  added to `CLAUDE.md`.
-- `CLAUDE.md`'s Project Memory block replaced with the current skill block:
-  sessions start from `context` / state files, not the full `memory.md`.
-- Bootstrap review of all 30 pre-existing durable docs: factual fixes (14 IPC
-  channels not 15; the FK does refuse a category delete; Ctrl+N keeps the
-  selected day; the open-input dedupe flow; `openPicker` takes the event; the real
-  `src/` diff of the conversion; commit types and branches actually used), stale
-  line ranges re-derived with `grep -n`, `verified_at` added. Warning notes inside
-  confirmed docs now use ⚠️ so 🟡 only ever means inferred.
-- The review found ten confirmed defects in code, scripts and repo state; they
-  are listed in [progress.md](progress.md) under Known issues. No application
-  source was changed. (The bank's old signing advice was also wrong — electron-builder
-  26 keeps certificate options under `win.signtoolOptions` — and is corrected in
-  [rule/release-process.md](rule/release-process.md).)
+On `build/tauri-platform`:
 
-Verification actually run on 2026-11-24 for fast entry: `pnpm build` clean,
-`pnpm test` 28/28, and a dev run driven over CDP with real key events — autofocus,
-`50k`/`2tr`, Enter save + saved line, `Alt+3`, Alt-held badges, Tab into the
-group, arrows, Enter-on-chip save, the category remembered across an app restart,
-Esc clear, Esc hide (page still alive), then a real OS-level Ctrl+Alt+N bringing
-the window back with the amount focused. The test dev database was deleted
-afterwards.
+- `3eebf9e` build(tauri) — `src-tauri/` restored from `eee2131`; `valid_date` now
+  checks a real calendar day (chrono) and duplicate categories are detected by
+  extended code 2067, both with new tests; `hide_window` command added;
+  `src/lib/api.ts` back on `invoke` / `listen` / `revealItemInDir` with unchanged
+  exports; `electron/`, `electron-builder.yml`, `build/icon.ico` removed.
+- `b6bb3ef` fix(deps) — Tauri npm packages pinned to the crate minors (api/cli
+  2.11, plugin-opener 2.5); `tauri build` had refused the mismatch. See
+  [rule/dependency-pinning.md](rule/dependency-pinning.md).
+- `cda5006` ci(build) — CI, release workflow and helper scripts restored to their
+  Tauri form, with `pnpm test` added to CI, the release workflow and
+  `build-release.py`.
+- `b188feb` feat(entry) — system-wide `Ctrl+Alt+N` via
+  `tauri-plugin-global-shortcut` ~2.3.1 (held there so `tauri` stays 2.11.5).
+- `da9c484` fix(startup) — an unopenable `data.db` shows the Vietnamese message in
+  a `MessageBoxW` and exits 1, instead of a silent panic (exit 101) in release.
 
-Verification for the earlier bank review: `pnpm test` 16/16; `compactVnd` executed
-for 1.25M–100M; an in-memory SQLite raw `DELETE` of a used category fails with
-`FOREIGN KEY constraint failed`; Electron 43.4.0 reports Node 24.18.1; every
-`file:line` in the bank checked to be within its file, and a sample checked to
-point at the described code. Session record:
+Earlier the same day, on `developing` (Electron): the fast-entry feature and goal
+([rule/fast-entry-goal.md](rule/fast-entry-goal.md)), the UI design skills rule
+([rule/ui-design-skills.md](rule/ui-design-skills.md)), and a claim-by-claim
+re-verification of the bank. Session record:
 [sessions/4739417468984676989aa3d9.md](sessions/4739417468984676989aa3d9.md).
+
+What was verified on the Tauri branch, and what was not, is listed in
+[progress.md](progress.md).
 
 ## Next steps
 
-1. Commit the fast-entry work and walk the standard path once in the packaged
-   build (the global shortcut and `hide-window` were tested only in a dev run).
-2. Fix `compactVnd` and add `src/lib/format.ts` tests that pin it.
-3. Give the day-detail list room at the default window size (the category chips
-   take three rows).
-4. Fix `bump-version.py` to validate the changelog before writing anything, and
-   prove `release.yml` on a throwaway tag before the next real release.
-5. Bring `main` up to date with `developing` (the release flow assumes it).
-6. Decide on a linter and on a schema-migration approach before adding a column.
+1. Review and merge `build/tauri-platform` into `developing` with `--no-ff`; push
+   only with the owner's authorization.
+2. Before the next release: install the new setup over a real v0.1.0 install on a
+   test profile and confirm `data.db` is kept; then prove `release.yml` on the tag.
+3. Fix `compactVnd` and add `src/lib/format.ts` tests that pin it.
+4. Give the day-detail list room at the default window size.
+5. Make `bump-version.py` validate the changelog before writing anything; bring
+   `main` up to date with `developing`.
+7. Decide on a frontend linter and on a schema-migration approach before adding a
+   column.
 
 ## Active decisions
 
-- **Input time is the product metric** — see [rule/fast-entry-goal.md](rule/fast-entry-goal.md).
-- **UI design goes through two skills** — see [rule/ui-design-skills.md](rule/ui-design-skills.md).
-- **The renderer never closes the window**; it asks the main process to hide it
-  (`hide-window`).
-- **`node:sqlite` over `better-sqlite3`**: no native module to rebuild, nothing to
-  unpack from the asar. Accepted risk: not yet stable in Node 24.
-- **The version lives only in `package.json`.**
-- **`db.js` and `reminder.js` never import `electron`**, so `pnpm test` runs on
-  plain Node in CI.
-- **Preload is `.cjs`** because `sandbox: true` forbids an ESM preload.
-- The reminder relies on the single-threaded main process and a fully synchronous
-  `tick` instead of the old Rust `FireLock` — an invariant to protect. See
+- **Tauri v2 is the platform**; Electron is history. See
   [rule/platform-conversion.md](rule/platform-conversion.md).
+- **The Windows identity stays the released v0.1.0's** (`Quản lý chi tiêu`,
+  `quan-ly-chi-tieu.exe`, `com.dtbao.quanlychitieu`) so an upgrade keeps `data.db`.
+- **Input time is the product metric** — [rule/fast-entry-goal.md](rule/fast-entry-goal.md).
+- **UI design goes through two skills** — [rule/ui-design-skills.md](rule/ui-design-skills.md).
+- **The frontend never closes the window**; it asks Rust to hide it (`hide_window`).
+- **The version lives only in `src-tauri/Cargo.toml`.**
+- **Tauri npm packages move with the crates, never alone** —
+  [rule/dependency-pinning.md](rule/dependency-pinning.md).
+- **SQL functions take `&Connection`; commands only lock and forward**, which is
+  what keeps `cargo test` free of Tauri state.
 
 
 ## Memory
 
 ### [architecture] Tech Stack and Module Layout  [confirmed]
-*`architecture/tech-stack-and-layout.md` - What the product is, which stack it runs on, and how the tree is layered. - status: active - source: package.json, README.md, electron/main.js, electron/db.js, electron/reminder.js, electron/preload.cjs, src/main.tsx, src/App.tsx, src/lib/quick-entry.ts - keywords: expense-tracker, Electron, React 19, node:sqlite, preload, contextBridge, window.api, quick-entry.ts, pnpm*
+*`architecture/tech-stack-and-layout.md` - What the product is, which stack it runs on, and how the tree is layered. - status: active - source: package.json, src-tauri/Cargo.toml, src-tauri/src/lib.rs, src-tauri/src/main.rs, src-tauri/src/db.rs, src-tauri/src/reminder.rs, src/main.tsx, src/App.tsx, src/lib/api.ts, src/lib/quick-entry.ts - keywords: quan-ly-chi-tieu, quan_ly_chi_tieu_lib, Tauri v2, React 19, rusqlite, invoke, quick-entry.ts, pnpm*
 
 # Tech Stack and Module Layout
 
-> A Windows-only desktop expense tracker: a React 19 renderer talking to an Electron main process over 15 invoke channels plus one push event, with SQLite as the only store.
+> A Windows-only desktop expense tracker: a React 19 webview talking to a Rust/Tauri v2 host over 14 commands plus one event, with SQLite as the only store.
 
 ## The product
 
-`expense-tracker` (version 0.1.0), shown to the user as "Quản lý chi tiêu", tracks
-personal spending on
-Windows. A month calendar shows the total spent each day, a form logs an expense in
-a few keystrokes, categories are user-defined, the app starts with Windows, and it
-notifies the user at a chosen time if nothing was logged that day.
+"Quản lý chi tiêu" (`quan-ly-chi-tieu`, version 0.1.0) tracks personal spending on
+Windows. A month calendar shows the total spent each day, a keyboard-first form logs
+an expense in a few keys (see [fast-entry-goal](../rule/fast-entry-goal.md)),
+categories are user-defined, the app starts with Windows, and it notifies the user
+at a chosen time if nothing was logged that day.
 
-Originally built on Tauri v2 + Rust; converted to Electron with no change to the
-UI or to the database file format. See
-[platform-conversion](../rule/platform-conversion.md) for what moved where.
+The app went Tauri → Electron → Tauri; the Electron build was never released. See
+[platform-conversion](../rule/platform-conversion.md).
 
 ## Stack
 
 | Layer | Choice |
 |---|---|
-| Shell | Electron 43 (Chromium + Node 24) |
+| Shell | Tauri v2 (Rust, edition 2021); resolved `tauri` 2.11.5 |
 | UI | React 19 + TypeScript 5.8 + Vite 7 + Tailwind CSS v4 |
-| Store | SQLite through Node's built-in `node:sqlite` (`DatabaseSync`) |
-| Package manager | pnpm (`pnpm-lock.yaml` is the only lockfile) |
-| Packager | electron-builder 26, single NSIS target |
-| Target OS | Windows only |
+| Store | SQLite through `rusqlite` 0.40 (`bundled` feature — no system SQLite) |
+| Package manager | pnpm (`pnpm-lock.yaml`) for JS, Cargo (`src-tauri/Cargo.lock`) for Rust |
+| Target OS | Windows only; the sole bundle target is an NSIS installer |
 
-Runtime dependencies: `react` / `react-dom` ^19.1 — and nothing else. The main
-process imports only `electron` and Node built-ins, which is why
-`electron-builder.yml` ships no `node_modules` at all. Dev: `@vitejs/plugin-react`,
+Rust dependencies (`src-tauri/Cargo.toml`): `tauri` 2 (feature `tray-icon`),
+`tauri-plugin-opener` 2, `tauri-plugin-notification` 2.3.3,
+`tauri-plugin-single-instance` 2.4.3, `tauri-plugin-autostart` 2.5.1,
+`tauri-plugin-global-shortcut` ~2.3.1, `rusqlite` 0.40.2 (`bundled`), `chrono`
+0.4.45 (default features off, `clock` only), `serde` 1 (`derive`), `serde_json` 1;
+build-dependency `tauri-build` 2. No async runtime and no HTTP client — the app
+never talks to a network.
+
+JS dependencies (`package.json`): `react` / `react-dom` ^19.1, `@tauri-apps/api`
+~2.11.1, `@tauri-apps/plugin-opener` ~2.5.4. Dev: `@vitejs/plugin-react`,
 `tailwindcss` + `@tailwindcss/vite` ^4.1.11, `typescript` ~5.8.3, `vite` ^7.0.4,
-`electron` ^43, `electron-builder` ^26. No router, no state-management library, no
-component library, no ORM — plain hooks, hand-written components, hand-written SQL.
-
-**`node:sqlite` is the load-bearing choice.** It removes the one thing that makes
-Electron + SQLite painful: a native module (`better-sqlite3`, `node-sqlite3`) that
-must be rebuilt against Electron's ABI and unpacked from the asar. Verified working
-under Electron 43.4.0, whose bundled Node is 24.18.1: the whole `electron/*.test.js`
-suite passes on it. Node does not yet mark the module Stable — its docs list it as
-Stability 1.2, release candidate (since v24.15.0) — which is the risk that choice
-carries.
+`@tauri-apps/cli` ~2.11.4. The Tauri packages are pinned to the Rust crate minors —
+see [dependency-pinning](../rule/dependency-pinning.md). No router, no
+state-management library, no component library — plain hooks and hand-written
+components.
 
 ## Tree
 
 ```
 app-icon.svg              source of truth for the icon set
-index.html                document shell, mounts #root
-electron-builder.yml      packaging: NSIS, per-user, what ships
+index.html                document shell, mounts #root, title "Quản lý chi tiêu"
 src/
-  main.tsx                React root, imports index.css
+  main.tsx                React root (StrictMode), imports index.css
   App.tsx                 the shell; owns view/month/selection and the category list
   components/             UI; ExpenseForm and Settings keep local state and call api.ts
-  lib/api.ts              the ONLY IPC boundary; wraps window.api
+  lib/api.ts              the ONLY IPC boundary: invoke / listen / revealItemInDir
   lib/format.ts           money + date pure helpers
   lib/quick-entry.ts      entry-form pure helpers (k/tr scaling, default category,
                           Alt+digit); no imports, so node --test runs it directly
   lib/quick-entry.test.js its node:test suite (plain JS importing the .ts file)
   lib/picker.ts           native date/time picker workaround
-  vite-env.d.ts           declares window.api for TypeScript
   index.css               theme tokens + Tailwind v4 entry
-electron/
-  main.js                 composition root: window, tray, global shortcut, autostart,
-                          scheduler, IPC
-  preload.cjs             contextBridge; the whole renderer-visible surface
-  db.js                   SQLite: schema, queries, validation, Vietnamese errors
-  reminder.js             pure reminder decision + the settings keys
-  db.test.js              node:test suite over an in-memory database
-  reminder.test.js        node:test suite over the pure decision
-  icons/                  icon.png (window/notification), tray.png
-build/icon.ico            installer + exe resource icon (electron-builder resource dir)
+src-tauri/
+  src/main.rs             thin binary: hides the console in release, calls run()
+  src/lib.rs              composition root: plugins, managed state, setup, global
+                          shortcut, command registry
+  src/db.rs               SQLite: schema, queries, validation, the command wrappers
+  src/reminder.rs         scheduler thread, tray, window show/hide, autostart commands
+  capabilities/default.json  webview permission grants (core, opener)
+  icons/                  generated icon set (icon.ico embeds into the exe/installer)
+  tauri.conf.json         window, identity, NSIS bundle
 docs/scripts/             Python helpers for dev and release
 ```
 
@@ -288,47 +284,49 @@ docs/scripts/             Python helpers for dev and release
 ```mermaid
 flowchart TD
   UI[src/components/*] --> Shell[src/App.tsx]
+  UI --> Api
   Shell --> Api[src/lib/api.ts]
-  Api --> Bridge[window.api - preload.cjs]
-  Bridge -->|ipcRenderer.invoke| Handlers[ipcMain.handle in main.js]
-  Handlers --> DbFns[db.js plain functions]
+  Api -->|invoke| Cmd[#tauri::command wrappers]
+  Cmd --> DbFns[db.rs plain functions]
   DbFns --> SQLite[(data.db)]
-  Sched[scheduler setInterval in main.js] --> DbFns
-  Sched -->|webContents.send open-input| Bridge
+  Rem[reminder.rs scheduler thread] --> DbFns
+  Rem -->|emit open-input| Api
+  Hotkey[global shortcut Ctrl+Alt+N] --> Rem
 ```
 
 Rules the layering enforces:
 
-- **One IPC boundary, twice over.** No component touches `window.api` directly;
-  everything routes through `src/lib/api.ts`. And the renderer reaches the main
-  process only through `preload.cjs` — `contextIsolation` and `sandbox` are both
-  on, `nodeIntegration` is off. See [ipc-contract](../interface/ipc-contract.md).
-- **`db.js` and `reminder.js` never import `electron`.** That is what lets
-  `node --test` run them with no Electron binary and no display. `main.js` and
-  `preload.cjs` are the only modules that import `electron`. See
-  [db-module-api](../interface/db-module-api.md).
+- **One IPC boundary.** No component calls `invoke` or `listen` directly;
+  everything routes through `src/lib/api.ts`. See [ipc-contract](../interface/ipc-contract.md).
+- **SQL functions take `&Connection`, commands take state.** Every query in
+  `db.rs` is a plain function over a borrowed connection, which is what makes the
+  in-memory `cargo test` suite possible; the `#[tauri::command]` wrappers only lock
+  the mutex and forward. See [db-module-api](../interface/db-module-api.md).
 - **`src/lib/quick-entry.ts` imports nothing.** It holds the entry form's pure
   decisions so `node --test` can load it through type stripping; anything needing
   React, the DOM or `api.ts` stays in the component. See
   [testing-conventions](../rule/testing-conventions.md).
-- **`main.js` holds the wiring and the scheduler, not the SQL.** See
-  [app-startup](../behavior/app-startup.md).
+- **`lib.rs` holds no business logic** — wiring and the shortcut registration only.
+  See [app-startup](../behavior/app-startup.md).
 
 ## Naming
 
-Two names, on purpose — one for Windows, one for the user:
+One identity everywhere, the same as the released v0.1.0 (owner decision, so an
+upgrade installs into the same folder and keeps `data.db`):
 
 | Where | Value | Set by |
 |---|---|---|
-| installer filename, npm package | `expense-tracker` | `package.json` `name` |
-| Add/Remove Programs, Start menu, install folder | `expense-tracker` | `productName`, `shortcutName` |
-| executable | `expense-tracker.exe` | `win.executableName` |
-| window title, tray tooltip, notification title | `Quản lý chi tiêu` | hard-coded in `main.js` and `index.html` |
-| Windows app identity (autostart, toasts) | `com.dtbao.quanlychitieu` | `appId` |
+| Add/Remove Programs, Start menu, installer name | `Quản lý chi tiêu` | `productName` in `tauri.conf.json` |
+| executable | `quan-ly-chi-tieu.exe` | `mainBinaryName` |
+| Windows app identity (autostart, toasts, single instance) | `com.dtbao.quanlychitieu` | `identifier` |
+| window title, tray tooltip, notification title | `Quản lý chi tiêu` | `tauri.conf.json`, `reminder.rs` |
+| Cargo package / npm package | `quan-ly-chi-tieu` | `Cargo.toml`, `package.json` |
 
-`appId` deliberately keeps the original identifier: Windows keys the autostart
-registry entry and the toast identity off it, so changing it would orphan both. It
-is never shown to anyone. See [platform-conversion](../rule/platform-conversion.md).
+The library target is renamed `quan_ly_chi_tieu_lib`; the `_lib` suffix is a
+Windows workaround for a lib/bin name collision (rust-lang/cargo#8519, cited in
+`Cargo.toml`). `crate-type` is `["staticlib", "cdylib", "rlib"]`. `main.rs` calls
+`quan_ly_chi_tieu_lib::run()` and otherwise only suppresses the console window in
+release builds.
 
 ## See also
 
@@ -337,109 +335,109 @@ is never shown to anyone. See [platform-conversion](../rule/platform-conversion.
 - [platform-conversion](../rule/platform-conversion.md)
 
 ### [architecture] Build and Dev Environment  [confirmed]
-*`architecture/build-and-dev-environment.md` - How the frontend is built and served, and which knobs the dev loop depends on. - status: active - source: package.json, vite.config.ts, tsconfig.json, tsconfig.node.json, index.html, .gitignore, electron/main.js - keywords: port 1430, strictPort, ELECTRON_RENDERER_URL, base ./, isPackaged, dev-data.db, noEmit*
+*`architecture/build-and-dev-environment.md` - How the frontend is built and served, and which knobs the dev loop depends on. - status: active - source: package.json, vite.config.ts, tsconfig.json, tsconfig.node.json, src/vite-env.d.ts, index.html, .gitignore, src-tauri/.gitignore, src-tauri/tauri.conf.json, src-tauri/build.rs, src-tauri/src/db.rs:61-72 - keywords: port 1430, strictPort, devUrl, TAURI_DEV_HOST, beforeDevCommand, frontendDist, noEmit, type stripping, target/debug/data.db*
 
 # Build and Dev Environment
 
-> Vite serves the UI on a fixed port 1430 that the main process falls back to, `tsc` runs as a pure type-check gate, and the main process ships as plain JS with no build step of its own.
+> Vite serves the UI on a fixed port 1430 that Tauri hard-codes, `tsc` runs as a pure type-check gate, and the Rust side is compiled separately by cargo.
 
 ## Environment requirements
 
-Node.js 22+ and pnpm 10+. **No compiler toolchain** — the conversion off Rust
-removed the MSVC / Visual Studio Build Tools requirement, and `node:sqlite` means
-there is no native addon to compile either. Neither version is pinned by a file —
-there is no `.nvmrc` and no `engines` field; the versions live only as prose in
-`README.md`.
+Rust stable + Visual Studio 2022 Build Tools (MSVC) + WebView2 (present on
+Windows 11); Node.js 22.18+ and pnpm 10+. Node 22.18 is the floor because
+`pnpm test` imports a `.ts` module and relies on Node's default type stripping.
+None of this is pinned by a file — there is no `rust-toolchain.toml`, no `.nvmrc`
+and no `engines` field. On the owner's machine Rust lives in `~/.cargo/bin`, which
+is not on the default PATH of every shell.
 
 ## npm scripts
 
 | Script | Runs | Note |
 |---|---|---|
-| `dev` | `vite` | renderer only; Electron is a separate process |
-| `dev:app` | `electron .` | attaches to the running dev server |
+| `dev` | `vite` | frontend only; `tauri dev` starts it through `beforeDevCommand` |
 | `build` | `tsc && vite build` | `tsc` is a type-check gate (`noEmit`), Vite does the transpile |
-| `preview` | `vite preview` | serves the built bundle in a browser |
-| `test` | `node --test "electron/*.test.js"` | main-process tests, no Electron binary needed |
-| `start` | `electron .` | same as `dev:app` |
-| `dist` | `pnpm build && electron-builder --win --publish never` | the installer |
+| `preview` | `vite preview` | serves the built bundle standalone |
+| `test` | `node --test "src/lib/*.test.js"` | the pure frontend helpers; Rust tests run with `cargo test` |
+| `tauri` | the `@tauri-apps/cli` binary | `pnpm tauri dev` / `build` / `icon` |
 
-`docs/scripts/build-run-dev.py` is the preferred entry point: it runs `dev` and
-`dev:app` together and takes Vite down on exit.
-
-**The test glob is quoted on purpose.** `node --test electron/` treats the
-directory as a module to run and fails with `MODULE_NOT_FOUND`; the quoted glob
-makes Node do the expansion, which also works when npm hands the script to
+**The test glob is quoted on purpose.** `node --test src/lib/` treats the
+directory as a module and fails with `MODULE_NOT_FOUND` (checked 2026-11-24); the
+quoted glob lets Node expand it, which also works when pnpm hands the script to
 `cmd.exe`.
 
 ## The port contract
 
-`vite.config.ts` sets `port: 1430` with `strictPort: true`. `electron/main.js`
-resolves its dev URL as `process.env.ELECTRON_RENDERER_URL ?? "http://localhost:1430"`,
-so the fallback is the one place that must stay in sync with the Vite config by
-hand. 1430 was chosen over Tauri's old default 1420 because 1420 was already taken
-on the dev machine. `strictPort` means Vite **fails** rather than silently moving
-to another port — which is what keeps Electron from loading a dead URL, and why
-`docs/scripts/build-run-dev.py` probes the port before starting and again after.
+`vite.config.ts` sets `port: 1430` with `strictPort: true`, and
+`src-tauri/tauri.conf.json` sets `devUrl` to `http://localhost:1430`. The two must
+stay in sync by hand. 1430 was chosen over Tauri's usual 1420 because 1420 was
+already taken on the dev machine. `strictPort` means Vite **fails** rather than
+silently moving to another port — which keeps Tauri from pointing at a dead URL,
+and is why `docs/scripts/build-run-dev.py` probes the port before starting.
 
-Three other Vite settings matter:
+`TAURI_DEV_HOST` (env var) switches the dev server to bind that host and enables an
+explicit `ws` HMR channel on port 1431; unset, the server binds loopback with
+default HMR.
 
-- **`base: "./"`** — the packaged app loads `dist/index.html` over `file://`, where
-  an absolute `/assets/…` path resolves against the drive root and every asset
-  404s. This one line is the difference between a working and a blank window.
-- `clearScreen: false` — so Vite does not wipe main-process errors printed into the
-  same terminal.
-- the watcher ignores `**/electron/**` and `**/release/**` — reloading the renderer
-  does nothing for a main-process edit.
+Two other Vite settings matter:
 
-## Which page the main process loads
+- `clearScreen: false` — so Vite does not wipe Rust compiler errors from the same
+  terminal.
+- the watcher ignores `**/src-tauri/**` — Rust changes are `tauri dev`'s job (it
+  rebuilds and restarts the app on a `src-tauri` edit), and watching them from Vite
+  would only trigger pointless page reloads.
 
-`app.isPackaged` is the switch, nothing else:
+## Tauri build hooks
 
-| Packaged? | Loads | Database |
-|---|---|---|
-| yes | `loadFile(<app.asar>/dist/index.html)` | `<dir of the exe>/data.db` |
-| no | `loadURL(ELECTRON_RENDERER_URL ?? :1430)` | `<repo root>/dev-data.db` |
+`beforeDevCommand: pnpm dev`, `beforeBuildCommand: pnpm build`,
+`frontendDist: ../dist` (i.e. `<repo-root>/dist`). `src-tauri/build.rs` only calls
+`tauri_build::build()` — no custom codegen.
 
-The dev database is deliberately a *different file name* at the repo root, so an
-unpackaged run can never write into an installed copy's data and `--reset-db` can
-never delete real records.
+## Where the dev database lives
+
+`db_path()` is `<folder of the running exe>/data.db` with no dev/prod switch. Under
+`tauri dev` the exe is `src-tauri/target/debug/quan-ly-chi-tieu.exe`, so a dev run
+uses `src-tauri/target/debug/data.db` — inside the ignored build output, never the
+installed copy's data. `cargo clean` therefore also wipes the dev database.
 
 ## TypeScript strictness
 
 `tsconfig.json` covers `src/` only: target ES2020, `module: ESNext` with
-`moduleResolution: bundler`, `jsx: react-jsx`, `isolatedModules`, `noEmit`. On top
-of `strict: true` it enables `noUnusedLocals`, `noUnusedParameters` and
-`noFallthroughCasesInSwitch` — an unused local is a build failure, not a warning,
-so `pnpm build` in CI catches dead code.
+`moduleResolution: bundler`, `jsx: react-jsx`, `isolatedModules`, `noEmit`,
+`allowImportingTsExtensions`. On top of `strict: true` it enables `noUnusedLocals`,
+`noUnusedParameters` and `noFallthroughCasesInSwitch` — an unused local is a build
+failure, so `pnpm build` in CI catches dead code. `allowJs` is off, so the
+`src/lib/*.test.js` files are invisible to `tsc`.
 
 `tsconfig.node.json` is a separate composite project governing `vite.config.ts`
 itself; it is deliberately **not** strict.
 
-⚠️ `electron/` is **not** type-checked. It is plain ESM JavaScript with JSDoc
-annotations, outside every tsconfig include. The `window.api` surface is typed once
-in `src/lib/api.ts` (`ExpenseApi`) and declared on `Window` in `src/vite-env.d.ts`,
-so the renderer side is checked — but nothing verifies that `preload.cjs` actually
-implements that interface. A missing channel surfaces at runtime, not at build.
+`src/vite-env.d.ts` holds only the `vite/client` type reference. It declares no
+`Window` globals: the frontend reaches Rust through imported `@tauri-apps/api`
+functions, not a global bridge.
 
 ## Document shell
 
 `index.html` declares `lang="vi"`, `charset="UTF-8"` and a responsive viewport,
 titles the page "Quản lý chi tiêu", and contains exactly one mount node
 (`<div id="root">`) plus one module script pointing at `/src/main.tsx`. There is no
-`<meta http-equiv="Content-Security-Policy">` — the same deliberate relaxation the
-Tauri config expressed as `csp: null`. The defence is the sandbox, not a CSP.
+CSP meta tag; `tauri.conf.json` sets `security.csp` to `null` — the page only ever
+runs the app's own bundle inside its own webview.
 
 ## Version
 
-`package.json` owns it, and electron-builder reads it from there. See
-[release-process](../rule/release-process.md).
+Not here — `src-tauri/Cargo.toml` owns it; neither `tauri.conf.json` nor
+`package.json` carries a `version`. See [release-process](../rule/release-process.md).
 
 ## What is not tracked
 
 The root `.gitignore` covers logs, `node_modules`, `dist`/`dist-ssr`, `*.local`,
-the electron-builder output `release/`, the unpackaged run's `dev-data.db`, editor
-and Visual Studio cruft, and the local `skill-support-commit` state. There is no
-longer a second ignore file — `src-tauri/.gitignore` went with the crate.
+editor and Visual Studio cruft, and the local `skill-support-commit` state
+(`.claude/gitconfig.yml`, `.claude/commit-backup.json`). The Rust build output is
+ignored by a **separate** `src-tauri/.gitignore` (`/target/` and `/gen/schemas`).
+
+⚠️ There is no `.gitattributes`. After a build, `src-tauri/Cargo.toml` and
+`Cargo.lock` can show line-ending-only (LF/CRLF) changes in `git status` with an
+empty content diff; they are noise, not edits.
 
 ## See also
 
@@ -447,120 +445,92 @@ longer a second ignore file — `src-tauri/.gitignore` went with the crate.
 - [build-scripts](../behavior/build-scripts.md) — what the Python helpers do
 - [ci-pipeline](../rule/ci-pipeline.md)
 
-### [architecture] Packaging, Install, and Renderer Sandbox  [confirmed]
-*`architecture/packaging-and-install.md` - How the app is bundled, where it installs, and what the renderer is allowed to reach. - status: active - source: electron-builder.yml, electron/main.js, electron/preload.cjs, electron/icons/, build/icon.ico, README.md - keywords: electron-builder, nsis, expense-tracker, com.dtbao.quanlychitieu, productName, perMachine false, asar, contextIsolation, sandbox, executableName*
+### [architecture] Packaging, Install, and Webview Permissions  🟡 [inferred - verify]
+*`architecture/packaging-and-install.md` - How the app is bundled, where it installs, and what the webview is allowed to call. - status: active - source: src-tauri/tauri.conf.json, src-tauri/capabilities/default.json, src-tauri/icons/icon.ico, src-tauri/src/lib.rs:118-133, src/lib/api.ts - keywords: nsis, productName, mainBinaryName, com.dtbao.quanlychitieu, installMode currentUser, capabilities, core:default, opener:default, csp null*
 
-# Packaging, Install, and Renderer Sandbox
+# Packaging, Install, and Webview Permissions
 
-> One NSIS installer that needs no admin rights, installing into a folder the user picks — which is also where the database ends up.
+> One NSIS installer of about 3 MB that needs no admin rights, installing into a folder the user picks — which is also where the database ends up.
 
 ## Bundle
 
-Everything is in `electron-builder.yml`; `package.json` carries only `name`,
-`version`, `description`, `author` and `main`, which electron-builder reads from
-there.
-
 | Key | Value |
 |---|---|
-| `appId` | `com.dtbao.quanlychitieu` (unchanged from the Tauri identifier) |
-| `productName` | `expense-tracker` — Add/Remove Programs, Start menu, install folder |
-| `win.executableName` | `expense-tracker` |
-| `nsis.shortcutName` | `expense-tracker` |
-| `win.target` | `nsis` — Windows only |
-| `win.icon` | `build/icon.ico` |
-| `directories.output` | `release/` |
-| `directories.buildResources` | `build/` |
-| copyright | "Copyright @ 2025 dtbao. All rights reserved." |
+| `productName` | `Quản lý chi tiêu` — the installer name, Start menu and Add/Remove Programs entry |
+| `mainBinaryName` | `quan-ly-chi-tieu` (equal to the Cargo package name) |
+| `identifier` | `com.dtbao.quanlychitieu` |
+| `bundle.targets` | `["nsis"]` — Windows only, no msi/deb/dmg |
+| publisher / copyright | dtbao / "Copyright @ 2025 dtbao. All rights reserved." |
+| short / long description | Vietnamese, describing the calendar, reminder and data-next-to-exe |
+| `bundle.icon` | `icons/32x32.png`, `128x128.png`, `128x128@2x.png`, `icon.icns`, `icon.ico` |
 
-`files` is `dist/**`, `electron/**`, `package.json` — **no `node_modules`**. The
-main process imports nothing but `electron` and Node built-ins, so there is
-genuinely nothing else to ship. Everything listed goes into `app.asar`; nothing is
-unpacked, because there is no native addon to unpack.
+NSIS options: `installMode: currentUser` (no UAC prompt), `languages:
+["Vietnamese", "English"]` with `displayLanguageSelector: true`, `compression:
+lzma`.
 
-NSIS options: `oneClick: false`, `perMachine: false` (no UAC prompt),
-`allowToChangeInstallationDirectory: true`, `deleteAppDataOnUninstall: false`,
-`installerLanguages: [vi_VN, en_US]` with `displayLanguageSelector: true`,
-`artifactName: ${name}-${version}-setup.${ext}`.
+**The identity is the released v0.1.0's on purpose** (owner decision,
+2026-11-24): the same product name, binary name and identifier mean a new installer
+upgrades the existing install in place, so the `data.db` beside the old exe is kept.
+Renaming any of them would install a second app into a new folder with an empty
+database. 🟡 That in-place upgrade has not been run against a real v0.1.0 install;
+it follows from Tauri's NSIS template keying the install on these values.
 
-The installer lands at `release/expense-tracker-<version>-setup.exe`. The suggested
-install folder is not set in this repo: it is electron-builder's per-user NSIS
-default — the previous install location if the registry has one, otherwise the
-user's per-user Programs folder (normally `%LOCALAPPDATA%\Programs`) plus the app
-name. `allowToChangeInstallationDirectory` adds the page that lets the user choose
-elsewhere.
-
-**The Windows-facing name and the in-app name differ on purpose.** Windows sees
-`expense-tracker` everywhere — shortcut, uninstall entry, folder, `.exe`. The
-interface stays Vietnamese: the window title, the tray tooltip and the notification
-title all read "Quản lý chi tiêu", hard-coded in `main.js` and `index.html`, and
-none of them is derived from `productName`. Renaming one does not rename the other.
-
-**The artifact name is a contract.** Both `docs/scripts/build-release.py` and the
-`release.yml` workflow glob for `*-setup.exe`; renaming the pattern breaks both.
+The installer lands at
+`src-tauri/target/release/bundle/nsis/Quản lý chi tiêu_<version>_x64-setup.exe`
+(2.9 MB for 0.1.0, built 2026-11-24). 🟡 It defaults to installing under
+`%LOCALAPPDATA%\Quản lý chi tiêu` (Tauri's per-user NSIS default; not set in this
+repo), with a page letting the user choose elsewhere.
 
 **Consequence worth knowing:** the SQLite file is written next to the installed
 `.exe`, so an install into an admin-only folder such as `C:\Program Files` leaves
-the app unable to write its data — reported as a Vietnamese dialog at startup, not
-a silent crash. See [sqlite-schema](../data/sqlite-schema.md).
+the app unable to write its data; `db::open` then fails with a Vietnamese message
+naming the folder. See [sqlite-schema](../data/sqlite-schema.md).
 
 ## Window
 
-A single `BrowserWindow` titled "Quản lý chi tiêu" (the in-app name, not
-`productName`), 1180×800 with a minimum of
-960×640, centered, and **`show: false` at creation** — the app decides when to show
-it. The application menu is removed entirely (`Menu.setApplicationMenu(null)`),
-which matches the Tauri build having no menu; the side effect is that the default
-accelerators (Ctrl+R, F12) are gone too. See
+A single window labelled `main` (the default label), titled "Quản lý chi tiêu",
+1180×800 with a minimum of 960×640, centered, and **`visible: false` at creation** —
+the app decides when to show it. See
 [tray-and-window-lifecycle](../behavior/tray-and-window-lifecycle.md).
 
 ## Icon set
 
-| File | Size | Used by |
-|---|---|---|
-| `build/icon.ico` | 6 sizes, 16–256 | the installer and the `.exe` resource |
-| `electron/icons/icon.png` | 512×512 | `BrowserWindow.icon` and the notification |
-| `electron/icons/tray.png` | 32×32 | the `Tray` |
+`src-tauri/icons/` holds the desktop set (`32x32.png`, `128x128.png`,
+`128x128@2x.png`, `icon.png`, `icon.ico`, `icon.icns`) plus ten Windows Store tile
+assets (`Square*Logo.png`, `StoreLogo.png`). Only the five listed in `bundle.icon`
+are used by the NSIS target. `icon.ico` carries six sizes (16, 24, 32, 48, 64,
+256 — read from its header 2026-11-24). The window and the tray both use the app's
+default window icon. See [app-icon-regeneration](../rule/app-icon-regeneration.md).
 
-The window/tray icons live under `electron/` and not `build/` on purpose:
-`build/` is electron-builder's own resource directory and is **not** copied into
-the app, so an icon the running app needs must ship inside `files`. See
-[app-icon-regeneration](../rule/app-icon-regeneration.md).
+## Webview permissions
 
-## Renderer sandbox
+`src-tauri/capabilities/` contains exactly one file, `default.json`. It applies to
+`windows: ["main"]` and grants exactly two permissions:
 
-There is no capability file to grant permissions in; the boundary is enforced by
-`webPreferences` instead:
+| Permission | Allows |
+|---|---|
+| `core:default` | the default-safe bundle of core Tauri APIs, including `event` listen |
+| `opener:default` | opening a path or URL with the OS handler — `revealItemInDir` |
 
-| Setting | Value | Effect |
-|---|---|---|
-| `contextIsolation` | `true` | page JS and preload JS get separate contexts |
-| `nodeIntegration` | `false` | no `require` in the page |
-| `sandbox` | `true` | the renderer runs in the OS sandbox |
-| `preload` | `electron/preload.cjs` | the only bridge |
+The app's own 14 `#[tauri::command]`s need no capability entry; they are allowed by
+being registered in `generate_handler!`. There is deliberately **no**
+notification, autostart or global-shortcut grant: those plugins are driven from
+Rust, never from the webview. A plugin only earns a capability entry when JS calls
+it — here only `opener` (`src/lib/api.ts` `revealDataFile`). Verified at runtime on
+2026-11-24: `revealDataFile` and `hideWindow` both succeed with this file.
 
-`sandbox: true` is why the preload is **CommonJS with a `.cjs` extension** even
-though the package is `"type": "module"` — a sandboxed preload cannot be an ES
-module.
-
-The renderer's whole reachable surface is what `contextBridge.exposeInMainWorld`
-puts on `window.api`: sixteen functions and nothing else. Notifications, autostart
-and Explorer are all driven from the main process, exactly as they were driven from
-Rust before; `revealDataFile` is the single channel that reaches the shell, and it
-takes no argument — the main process supplies the path itself, so the renderer
-cannot ask Explorer to open an arbitrary location. See
-[ipc-contract](../interface/ipc-contract.md).
-
-No Content-Security-Policy is set. This is the same deliberate relaxation the Tauri
-config expressed as `csp: null`; a rebuild should either keep it consciously or
-tighten it on purpose.
+`app.security.csp` is explicitly `null`, i.e. Content-Security-Policy is disabled
+for the webview. This is a deliberate relaxation; a rebuild should either keep it
+consciously or tighten it on purpose.
 
 ## See also
 
 - [tech-stack-and-layout](tech-stack-and-layout.md)
-- [settings-screen](../behavior/settings-screen.md) — the one caller of `revealDataFile`
+- [settings-screen](../behavior/settings-screen.md) — the one JS caller of `opener`
+- [release-process](../rule/release-process.md)
 
 ### [data] SQLite Schema  [confirmed]
-*`data/sqlite-schema.md` - Every table, constraint, index and seed row the database is created with. - status: active - source: electron/db.js:66-98, electron/main.js:65-71 - keywords: categories, expenses, settings, amount_vnd, spent_on, idx_expenses_spent_on, initSchema, data.db, dev-data.db, node:sqlite*
+*`data/sqlite-schema.md` - Every table, constraint, index and seed row the database is created with. - status: active - source: src-tauri/src/db.rs:49-126, src-tauri/src/lib.rs:35-41 - keywords: categories, expenses, settings, amount_vnd, spent_on, idx_expenses_spent_on, init_schema, db_path, data.db, rusqlite, SEED_CATEGORIES*
 
 # SQLite Schema
 
@@ -568,23 +538,24 @@ tighten it on purpose.
 
 ## Where the file lives
 
-`dbPath()` in `electron/main.js` resolves to
-`<folder containing the running executable>/data.db` — a sibling of the `.exe`,
-**not** an OS app-data directory. The rationale: backing up the app means copying
-its install folder. The cost is that installing into a read-only location breaks
-writes; that path fails with a Vietnamese error dialog naming the offending path
-and suggesting a reinstall, rather than crashing.
+`db::db_path()` resolves to `<folder containing the running executable>/data.db` —
+a sibling of the `.exe`, **not** an OS app-data directory. The rationale: backing
+up the app means copying its install folder. The cost is that installing into a
+read-only location breaks writes; `db::open` turns that into a Vietnamese message
+naming the folder and suggesting a reinstall elsewhere. `lib.rs` `run()` opens the
+database before the Tauri builder exists and `expect`s on failure, so a database
+that cannot open stops the app at launch.
 
-An unpackaged run (`app.isPackaged === false`) uses `<repo root>/dev-data.db`
-instead — a different name so a dev run can never touch installed data.
+Under `tauri dev` the same rule yields `src-tauri/target/debug/data.db`; see
+[build-and-dev-environment](../architecture/build-and-dev-environment.md).
 
-The driver is Node's built-in `node:sqlite` (`DatabaseSync`), so every call is
-synchronous and there is no native module in the tree. The **file format is
-unchanged** from the `rusqlite` era: an existing `data.db` opens as-is.
+The driver is `rusqlite` 0.40 with the `bundled` feature (SQLite compiled in). The
+file format is plain SQLite and was not changed by the Tauri → Electron → Tauri
+round trip: a `data.db` from any of them opens as-is.
 
 ## Tables
 
-`PRAGMA foreign_keys = ON` is set on open.
+`PRAGMA foreign_keys = ON` is set in `init_schema`, on every open.
 
 **categories**
 
@@ -601,7 +572,7 @@ unchanged** from the `rusqlite` era: an existing `data.db` opens as-is.
 |---|---|---|
 | `id` | INTEGER | PRIMARY KEY AUTOINCREMENT |
 | `amount_vnd` | INTEGER | NOT NULL, CHECK(`amount_vnd` > 0) |
-| `category_id` | INTEGER | NOT NULL, REFERENCES `categories(id)` — **no ON DELETE clause** |
+| `category_id` | INTEGER | NOT NULL, REFERENCES `categories(id)` — no ON DELETE clause, i.e. NO ACTION |
 | `spent_on` | TEXT | NOT NULL, `YYYY-MM-DD` |
 | `note` | TEXT | NOT NULL DEFAULT `''` |
 | `created_at` | TEXT | NOT NULL DEFAULT `datetime('now','localtime')` |
@@ -619,18 +590,20 @@ groups by date.
 A free-form key/value store; the keys actually in use are listed in
 [settings-store](settings-store.md).
 
-## Invariants the schema does *not* enforce
+## What the schema does and does not enforce
 
-- Deleting a category that still has expenses is blocked **in `db.js`**, not by the
-  FK — there is no `ON DELETE` clause. See
+- Deleting a category that still has expenses would be refused by the foreign key
+  (enforced, NO ACTION) — but only with a raw driver error. `remove_category`
+  counts the expenses first and refuses with a Vietnamese message carrying the
+  count, so the FK never fires in practice. See
   [expense-and-category-rules](../behavior/expense-and-category-rules.md).
-- `spent_on` is a plain TEXT column; the `YYYY-MM-DD` shape is enforced only on
-  insert. See [date-and-money-formats](date-and-money-formats.md).
+- `spent_on` is plain TEXT; the `YYYY-MM-DD` shape and a real calendar day are
+  enforced only on insert, in Rust. See [date-and-money-formats](date-and-money-formats.md).
 
 ## Seed data
 
 On a fresh database (checked with `COUNT(*)` on `categories`, so it is idempotent
-across repeated `initSchema` calls) eight Vietnamese categories are inserted, each
+across repeated `init_schema` calls) the eight `SEED_CATEGORIES` are inserted, each
 with an emoji icon and `sort_order` equal to its index:
 
 Ăn uống 🍜 · Đi lại 🛵 · Nhà ở 🏠 · Hóa đơn 🧾 · Sức khỏe 💊 · Mua sắm 🛍️ ·
@@ -638,11 +611,10 @@ Giải trí 🎬 · Khác 📦
 
 ## Migrations
 
-🔴 **gap** — there is none. `initSchema` is `CREATE TABLE IF NOT EXISTS` plus the
+🔴 **gap** — there is none. `init_schema` is `CREATE TABLE IF NOT EXISTS` plus the
 seed check, run on every `open()`. There is no `schema_version` table and no
 upgrade path, so adding a column to an existing user's database is currently
-unsolved. A rebuild that plans to evolve the schema must add this. The platform
-conversion did not change this either way.
+unsolved. A rebuild that plans to evolve the schema must add this.
 
 ## See also
 
@@ -650,79 +622,67 @@ conversion did not change this either way.
 - [db-module-api](../interface/db-module-api.md)
 
 ### [data] Domain Types on the Wire  [confirmed]
-*`data/domain-types.md` - The three payload shapes crossing the IPC boundary, and where camelCase comes from. - status: active - source: electron/db.js:18-23, electron/db.js:172-242, electron/db.js:246-266, src/lib/api.ts:1-23, src/vite-env.d.ts, src/App.tsx:12 - keywords: Category, Expense, MonthData, sortOrder, categoryId, spentOn, dayTotals, monthTotal, camelCase, SQL alias*
+*`data/domain-types.md` - The three payload shapes crossing the IPC boundary, and where camelCase comes from. - status: active - source: src-tauri/src/db.rs:19-47, src-tauri/src/db.rs:200-243, src/lib/api.ts:5-27, src/App.tsx:12 - keywords: Category, Expense, MonthData, sortOrder, categoryId, spentOn, dayTotals, monthTotal, camelCase, serde rename_all, BTreeMap*
 
 # Domain Types on the Wire
 
-> Three plain objects, mirrored by hand as TypeScript types. The camelCase rename happens in the SQL `AS` aliases, and Electron's structured clone carries them unchanged.
+> Three Rust structs serialised by serde with `rename_all = "camelCase"`, mirrored by hand as TypeScript types in `src/lib/api.ts`.
 
 ## The shapes
 
+All three derive `Serialize` with `#[serde(rename_all = "camelCase")]`, so a
+`snake_case` Rust field arrives in JS as `camelCase`.
+
 **Category**
 
-| SQL column | Wire name | Type |
+| Rust field | Wire name | Type |
 |---|---|---|
-| `id` | `id` | number |
-| `name` | `name` | string |
-| `icon` | `icon` | string (emoji, may be empty) |
-| `sort_order` | `sortOrder` | number |
+| `id` | `id` | i64 → number |
+| `name` | `name` | String |
+| `icon` | `icon` | String (emoji, may be empty) |
+| `sort_order` | `sortOrder` | i64 → number |
 
 **Expense**
 
-| SQL column | Wire name | Type |
+| Rust field (SQL source) | Wire name | Type |
 |---|---|---|
-| `e.id` | `id` | number |
-| `e.amount_vnd` | `amount` | number — integer VND |
-| `e.category_id` | `categoryId` | number |
-| `c.name` | `categoryName` | string — denormalised from the join |
-| `c.icon` | `categoryIcon` | string — denormalised |
-| `e.spent_on` | `spentOn` | string `YYYY-MM-DD` |
-| `e.note` | `note` | string |
+| `id` (`e.id`) | `id` | number |
+| `amount` (`e.amount_vnd`) | `amount` | number — integer VND |
+| `category_id` | `categoryId` | number |
+| `category_name` (`c.name`) | `categoryName` | string — denormalised from the join |
+| `category_icon` (`c.icon`) | `categoryIcon` | string — denormalised |
+| `spent_on` | `spentOn` | string `YYYY-MM-DD` |
+| `note` | `note` | string |
 
-Note the field is `amount`, not `amount_vnd` — the `_vnd` suffix exists only as the
-SQL column name. `categoryName` / `categoryIcon` are carried on every row so the UI
-never has to look a category up while rendering a list.
+The field is `amount`, not `amount_vnd` — the `_vnd` suffix exists only as the SQL
+column name. `categoryName` / `categoryIcon` ride on every row so the UI never looks
+a category up while rendering a list.
 
 **MonthData**
 
-| Field | Type |
-|---|---|
-| `expenses` | `Expense[]` |
-| `dayTotals` | `Record<"YYYY-MM-DD", number>` |
-| `monthTotal` | number |
+| Rust field | Wire name | Type |
+|---|---|---|
+| `expenses` | `expenses` | `Vec<Expense>` → `Expense[]` |
+| `day_totals` | `dayTotals` | `BTreeMap<String, i64>` → `Record<"YYYY-MM-DD", number>` |
+| `month_total` | `monthTotal` | i64 → number |
 
-`dayTotals` and `monthTotal` are accumulated in the same pass that builds
-`expenses`, so the calendar renders per-day totals without re-summing.
+`dayTotals` and `monthTotal` are accumulated in `month_data` in the same pass that
+builds `expenses` (rows ordered `spent_on DESC, id DESC`), so the calendar renders
+per-day totals without re-summing. The `BTreeMap` serialises with keys sorted;
+nothing in the UI depends on that order — consumers do a key lookup, count
+`Object.keys`, or take an order-free maximum over `Object.entries` (the calendar's
+colour scale).
 
-⚠️ Ordering note: `dayTotals` was a Rust `BTreeMap` (sorted by key) and is now a
-plain object built in query order. Nothing depends on the order — consumers do a
-key lookup, count `Object.keys`, or take an order-free maximum over
-`Object.entries` (the calendar's colour scale) — but a rebuild that starts
-iterating it for display must sort explicitly.
-
-## Where the rename happens
-
-Serde's `rename_all = "camelCase"` is gone. Its job is now done in two places in
-`electron/db.js`:
-
-1. the SQL `SELECT … AS categoryId` aliases, and
-2. an explicit `.map()` over each row.
-
-The map is not redundant. `node:sqlite` returns rows as **null-prototype** objects,
-and the map rebuilds each one as a plain object. INTEGER columns already come back
-as `number` (the code never turns on `setReadBigInts`); a value beyond 2^53 makes
-the read throw rather than return a `bigint`. The `Number()` around every numeric
-field is therefore defensive, not a conversion the current driver settings need.
+Amounts are `i64` in Rust and become JS numbers; values beyond 2^53 would lose
+precision in the webview, far beyond any real expense (the entry form caps a
+scaled amount at 999 999 999 999).
 
 ## Frontend mirror
 
-`src/lib/api.ts` declares the same three as TypeScript types, plus `ExpenseApi` —
-the full signature of the preload bridge, re-declared on `Window` in
-`src/vite-env.d.ts`. They are written by hand; nothing generates them from
-`electron/db.js`, so **a renamed field or a renamed IPC channel is a silent break**
-until something reads `undefined`. See
-[build-and-dev-environment](../architecture/build-and-dev-environment.md) on
-`electron/` being outside the type-check.
+`src/lib/api.ts` declares the same three as TypeScript types. They are written by
+hand — nothing generates them from the Rust structs — so **a renamed Rust field is
+a silent break** until something reads `undefined`. Same for command names and
+argument keys; see [ipc-contract](../interface/ipc-contract.md).
 
 `App.tsx` keeps an `EMPTY: MonthData` sentinel (`{expenses: [], dayTotals: {},
 monthTotal: 0}`) to render before the first fetch resolves.
@@ -730,11 +690,11 @@ monthTotal: 0}`) to render before the first fetch resolves.
 ## See also
 
 - [sqlite-schema](sqlite-schema.md) — the rows behind these shapes
-- [ipc-contract](../interface/ipc-contract.md) — which channel returns which
+- [ipc-contract](../interface/ipc-contract.md) — which command returns which
 - [date-and-money-formats](date-and-money-formats.md)
 
 ### [data] Settings Key/Value Store  [confirmed]
-*`data/settings-store.md` - The keys the settings table actually holds, their formats and defaults. - status: active - source: electron/reminder.js:7-14, electron/main.js:159-163, electron/main.js:174, electron/db.js:366-411, src/components/Settings.tsx:72-114, src/lib/quick-entry.ts:8, src/components/ExpenseForm.tsx - keywords: reminder_time, reminder_enabled, reminder_last_fired, last_category_id, LAST_CATEGORY_KEY, ensureDefaults, setSetting*
+*`data/settings-store.md` - The keys the settings table actually holds, their formats and defaults. - status: active - source: src-tauri/src/reminder.rs:18-22, src-tauri/src/reminder.rs:42-50, src-tauri/src/reminder.rs:109-113, src-tauri/src/db.rs:352-385, src/components/Settings.tsx:72-114, src/lib/quick-entry.ts:8, src/components/ExpenseForm.tsx - keywords: reminder_time, reminder_enabled, reminder_last_fired, last_category_id, LAST_CATEGORY_KEY, ensure_defaults, KEY_TIME, KEY_ENABLED, KEY_LAST_FIRED, set_setting*
 
 # Settings Key/Value Store
 
@@ -744,17 +704,20 @@ monthTotal: 0}`) to render before the first fetch resolves.
 
 | Key | Format | Default | Written by |
 |---|---|---|---|
-| `reminder_time` | `"HH:MM"` | `"20:00"` | `ensureDefaults` at startup; the Settings screen via `setSetting` |
+| `reminder_time` | `"HH:MM"` | `"20:00"` (`DEFAULT_TIME`) | `ensure_defaults` at startup; the Settings screen via `setSetting` |
 | `reminder_enabled` | `"1"` / `"0"` as written; see the two readings below | `"1"` | same |
 | `reminder_last_fired` | `"YYYY-MM-DD"` | *absent* | the scheduler when it fires; cleared to `""` by the Settings screen |
 | `last_category_id` | a category id as a decimal string, e.g. `"4"` | *absent* | the entry form via `setSetting`, after each successful save |
 
+The first three are `KEY_TIME`, `KEY_ENABLED`, `KEY_LAST_FIRED` in
+`src-tauri/src/reminder.rs`.
+
 ## `last_category_id`
 
-Written only by the renderer — the main process never reads or seeds it. The
-constant is `LAST_CATEGORY_KEY` in `src/lib/quick-entry.ts`; the entry form writes
-the saved expense's category id after every successful save and ignores a failed
-write. The key is absent until the first save. On load the form reads it through
+Written only by the frontend — Rust never reads or seeds it. The constant is
+`LAST_CATEGORY_KEY` in `src/lib/quick-entry.ts`; the entry form writes the saved
+expense's category id after every successful save and ignores a failed write. The
+key is absent until the first save. On load the form reads it through
 `getSettings()` and ignores it unless it parses as a positive integer **and** names
 a category that still exists — a deleted category falls back to the first one in
 the list (`defaultCategoryId`). See
@@ -763,10 +726,10 @@ not clear the key; the stale id is simply never matched.
 
 ## How the defaults are seeded
 
-`ensureDefaults()` runs once inside `app.whenReady()`, immediately after `db.open`
-and **before** the window, the tray or the scheduler exist. It inserts a key only
-when `db.setting(conn, KEY)` returns `null`, so it never overwrites a value the
-user has chosen. `reminder_last_fired` gets no seed — it is simply absent until the
+`reminder::ensure_defaults` runs once in `lib.rs` `run()`, immediately after
+`db::open` and **before** the Tauri builder, the tray or the scheduler exist. It
+inserts a key only when `db::setting` returns `None`, so it never overwrites a value
+the user has chosen. `reminder_last_fired` gets no seed — it is absent until the
 first fire, and the scheduler reads a missing value as an empty string, which can
 never equal a real date and therefore reads as "never fired".
 
@@ -775,7 +738,8 @@ never equal a real date and therefore reads as "never fired".
 The Settings screen only ever writes `"1"` or `"0"`, but the two readers disagree
 on anything else:
 
-- the scheduler fires only when the value is exactly `"1"` — anything else is off;
+- the scheduler fires only when the value is exactly `"1"` (`as_deref() != Some("1")`
+  returns early) — anything else is off;
 - the Settings screen shows the switch **on** for anything that is not `"0"`.
 
 For a value such as `""` or `"true"` (never written by the app itself) the switch
@@ -783,15 +747,15 @@ reads on while the reminder never fires.
 
 ## The ungated write path
 
-There is **no** reminder-specific setter channel. The renderer changes the reminder
-(and records `last_category_id`) by calling the generic `setSetting` with the
+There is **no** reminder-specific setter command. The frontend changes the reminder
+(and records `last_category_id`) by calling the generic `set_setting` with the
 literal key strings. Two consequences a rebuild must keep in mind:
 
-- The exact key strings are duplicated between `electron/reminder.js` (as exported
-  consts) and `Settings.tsx` (as string literals). Nothing checks they agree.
+- The key strings are duplicated between `reminder.rs` (as consts) and
+  `Settings.tsx` (as string literals). Nothing checks they agree.
 - Nothing validates on write. A malformed `reminder_time` is accepted into the
-  table and only handled defensively at read time, where `parseHhmm` returning
-  `null` means the reminder silently never fires. See
+  table and only handled defensively at read time, where `parse_hhmm` returning
+  `None` means the reminder silently never fires. See
   [reminder-scheduler](../behavior/reminder-scheduler.md).
 
 When the user changes the reminder time, the Settings screen also clears
@@ -805,37 +769,35 @@ today's already-written stamp would suppress it.
 - [ipc-contract](../interface/ipc-contract.md)
 
 ### [data] Date and Money Formats  [confirmed]
-*`data/date-and-money-formats.md` - The date-string invariant, its known hole, and how amounts are stored and displayed. - status: active - source: electron/db.js:99-110, electron/reminder.js:38-46, src/lib/format.ts, src/components/Calendar.tsx:53, src/components/Calendar.tsx:71 - keywords: validDate, dateKey, todayKey, formatVnd, compactVnd, groupDigits, parseDigits, WEEKDAYS*
+*`data/date-and-money-formats.md` - The date-string invariant and how amounts are stored and displayed, including the known compactVnd defect. - status: active - source: src-tauri/src/db.rs:128-146, src-tauri/src/db.rs:543-569, src-tauri/src/reminder.rs:90-93, src/lib/format.ts, src/components/Calendar.tsx:71 - keywords: valid_date, NaiveDate, from_ymd_opt, dateKey, todayKey, formatVnd, compactVnd, groupDigits, parseDigits, WEEKDAYS*
 
 # Date and Money Formats
 
-> Dates are `YYYY-MM-DD` strings validated by hand, amounts are integer VND with no decimals, and both are formatted for a Vietnamese reader.
+> Dates are `YYYY-MM-DD` strings checked against the real calendar, amounts are integer VND with no decimals, and both are formatted for a Vietnamese reader.
 
 ## Dates
 
 Every date crossing a boundary is a `YYYY-MM-DD` string — the SQL column, the
 `dayTotals` key, the `spentOn` field, and `reminder_last_fired` all use it.
 
-**Main-process side.** `validDate(s)` in `electron/db.js` is two steps: a
-`/^\d{4}-\d{2}-\d{2}$/` shape test, then a round-trip —
-`new Date(s + "T00:00:00Z").toISOString().startsWith(s)`. The round-trip is what
-rejects an impossible day: JavaScript rolls `2026-02-31` forward to `2026-03-03`,
-so the prefix no longer matches.
+**Backend side.** `valid_date(s)` in `db.rs` is two steps: a shape check (exactly
+10 bytes, `-` at positions 4 and 7, ASCII digits elsewhere), then
+`chrono::NaiveDate::from_ymd_opt(year, month, day)` must return a date. The second
+step rejects a day that does not exist — `2026-02-29`, `2026-02-31`, `2026-04-31`,
+month `00`, day `00` — while accepting `2028-02-29` (a leap year). Covered by the
+`rejects_dates_that_do_not_exist` test, and observed through the real UI bridge on
+2026-11-24 (`2026-02-31` refused with "Ngày … không hợp lệ (định dạng YYYY-MM-DD).").
 
-This closes the hole the Rust version had (a bare 1..=31 day range accepted
-`2026-02-31`). Covered by `electron/db.test.js` — leap year, non-leap February,
-a 30-day month, and an unpadded month.
+History: the v0.1.0 Rust check only tested month 1..=12 and day 1..=31, so it
+accepted `2026-02-31`; the Electron rewrite fixed that and the fix was carried back
+with chrono. `valid_date` is applied on insert only. Reads never re-validate.
 
-`validDate` is applied on insert only. Reads never re-validate.
-
-**Two date helpers, deliberately separate.** `dateKey` exists twice: in
-`electron/reminder.js` for the scheduler, and in `src/lib/format.ts` for the UI.
-Both build the string from **local** date fields explicitly, and both avoid
-`toISOString()` for that purpose on purpose — it converts to UTC first, which
-shifts the day for timezones east of London, the exact bug this app would hit in
-Vietnam (UTC+7) every evening. (`validDate` uses `toISOString` safely because it
-pins the input to `T00:00:00Z` first, so no conversion happens.) Duplicating the
-helper is the price of `electron/` and `src/` sharing no module.
+**Two "today" helpers, deliberately separate.** The scheduler computes today from
+`chrono::Local::now().naive_local()` formatted `%Y-%m-%d`; the UI uses `dateKey` /
+`todayKey` in `src/lib/format.ts`, which build the string from **local** date fields
+and avoid `toISOString()` on purpose — it converts to UTC first, which would put a
+late-evening expense on the wrong day in Vietnam (UTC+7). Both sides are local time,
+so they agree on what "today" is.
 
 Display helpers: `longDate` → `"Thứ Năm, 14/08/2026"`, `shortDate` →
 `"14/08/2026"`, `monthLabel` → `"Tháng 8 năm 2026"`. `WEEKDAYS` is Monday-first
@@ -845,22 +807,25 @@ consistently with Monday = 0.
 ## Money
 
 Amounts are **integer VND**. There is no decimal component anywhere — not in the
-column (`amount_vnd INTEGER`), not in the type, not in the UI.
+column (`amount_vnd INTEGER`), not in the types (`i64` / number), not in the UI.
 
 | Helper | Output | Used by |
 |---|---|---|
-| `formatVnd` | grouped `vi-VN` digits + `" ₫"` | totals, list rows |
+| `formatVnd` | grouped `vi-VN` digits + `" ₫"` | totals, list rows, the saved line |
 | `compactVnd` | `"50k"`, `"1,25tr"` (comma decimal, trailing zeros stripped — see the defect below) | calendar cells, where space is tight |
-| `groupDigits` / `parseDigits` | strip non-digits, drop leading zeros, regroup | the amount input, on every keystroke |
+| `groupDigits` / `parseDigits` | strip non-digits, drop leading zeros, regroup | the amount input |
 
 The amount input never holds a raw number: it re-groups on every keystroke, so a
-non-digit can never be typed into it. The parse back to a number happens at submit.
+non-digit can never be typed into it (the `k` / `tr` suffixes are intercepted on
+keydown before they reach it — see [expense-entry-form](../behavior/expense-entry-form.md)).
+The parse back to a number happens at submit.
 
 🟢 **Known defect — `compactVnd` at 10 million and above.** From 10,000,000 ₫ the
 millions are rounded to a whole number with no decimal comma, and the
 trailing-zero strip then eats that number's own zeros — so any amount that rounds
 to a multiple of ten million loses one or more digits (amounts such as 15,000,000
-→ `"15tr"` are unaffected). Run against the current code (2026-11-24):
+→ `"15tr"` are unaffected). Run against the code on 2026-11-24 (the function is
+platform-independent and unchanged by the Tauri move):
 
 | Input | Output | Should read |
 |---|---|---|
@@ -873,8 +838,7 @@ to a multiple of ten million loses one or more digits (amounts such as 15,000,00
 
 The thousands branch is not affected: its strip only removes a `,0` decimal. The
 visible symptom is a calendar cell showing a day total ten or a hundred times too
-small; the full `formatVnd` figure in the day detail and the cell's accessible
-label stay correct.
+small; the full `formatVnd` figure in the day detail stays correct.
 
 ## See also
 
@@ -883,201 +847,184 @@ label stay correct.
 - [ui-conventions](../rule/ui-conventions.md)
 
 ### [interface] IPC Contract  [confirmed]
-*`interface/ipc-contract.md` - Every channel the renderer may call, with arguments, return type and error strings. - status: active - source: electron/main.js:207-249, electron/preload.cjs, src/lib/api.ts, electron/db.js - keywords: window.api, list-month, add-expense, delete-expense, list-categories, add-category, update-category, delete-category, get-settings, set-setting, data-file-path, reveal-data-file, take-pending-input, hide-window, hideWindow, is-autostart, set-autostart, contextBridge*
+*`interface/ipc-contract.md` - Every command the webview may invoke, with arguments, return type and error strings, and the api.ts function that wraps it. - status: active - source: src-tauri/src/lib.rs:118-133, src-tauri/src/db.rs:387-479, src-tauri/src/reminder.rs:189-226, src/lib/api.ts:30-90 - keywords: invoke, generate_handler, list_month, add_expense, delete_expense, list_categories, add_category, update_category, delete_category, get_settings, set_setting, data_file_path, take_pending_input, hide_window, is_autostart, set_autostart, revealItemInDir, revealDataFile, onOpenInput, errorText*
 
 # IPC Contract
 
-> Fifteen `ipcMain.handle` channels, every one returning the same `{ ok, value } | { ok, error }` envelope, where the error is a finished Vietnamese sentence; `window.api` exposes sixteen functions (fifteen invoke wrappers plus `onOpenInput`).
+> Fourteen `#[tauri::command]`s registered in one `generate_handler!` call, every fallible one returning `Result<_, String>` where the error is a finished Vietnamese sentence; `src/lib/api.ts` is their only caller.
 
-Three layers, each a thin wrapper on the one below:
-
-| Layer | File | Names look like |
-|---|---|---|
-| React | `src/lib/api.ts` | `listMonth(year, month)` |
-| bridge | `electron/preload.cjs` → `window.api` | `listMonth(year, month)` |
-| main | `electron/main.js` → `ipcMain.handle` | `"list-month"` |
-
-Channel ids are **kebab-case**; the JS functions on both sides are camelCase.
-`src/lib/api.ts` is the only module in `src/` allowed to touch `window.api`.
-
-## The envelope
-
-`ipcMain.handle` mangles a thrown error into
-`Error invoking remote method 'x': Error: <message>`, which would bury the
-Vietnamese text the UI is meant to show. So every handler is wrapped by `handle()`
-in `main.js`, which catches and returns `{ ok: false, error: e.message }`, and
-`call()` in the preload rethrows it as a plain `Error`. The renderer therefore sees
-exactly what Tauri's `invoke` used to reject with, and
-`api.errorText(e)` needs no change.
-
-The envelope normalises a handler's `undefined` result to `null` (`?? null` in
-`handle()`, `main.js:218`), so a handler returning nothing resolves to `null`.
+Registration order in `lib.rs`: the ten `db::` commands, then the four
+`reminder::` ones (`take_pending_input`, `hide_window`, `is_autostart`,
+`set_autostart`). Plus one Rust → webview event, `open-input`, covered in
+[renderer-events](renderer-events.md). No capability entry is needed for the app's
+own commands — see [packaging-and-install](../architecture/packaging-and-install.md).
 
 ## Expenses
 
-| Channel | `window.api` | Arguments | Returns |
+| Command | `api.ts` | Arguments | Returns |
 |---|---|---|---|
-| `list-month` | `listMonth` | `year: number, month: number` | `MonthData` |
-| `add-expense` | `addExpense` | one object `{ amount, categoryId, spentOn, note? }` | `number` — the new row id |
-| `delete-expense` | `deleteExpense` | `id: number` | `null` |
+| `list_month` | `listMonth` | `year: i32, month: u32` | `MonthData` |
+| `add_expense` | `addExpense` | `amount: i64, category_id: i64, spent_on: String, note: Option<String>` | `i64` — the new row id |
+| `delete_expense` | `deleteExpense` | `id: i64` | `()` |
 
-Errors: `list-month` rejects a month outside 1–12 with
-*"Tháng \"{month}\" không hợp lệ."* `add-expense` rejects a non-positive or
-non-integer amount (*"Số tiền phải lớn hơn 0."*), a malformed or impossible date
-(*"Ngày \"{date}\" không hợp lệ (định dạng YYYY-MM-DD)."*) and an unknown category
-(*"Loại chi tiêu không tồn tại."*); `note` defaults to `""` and is trimmed.
-`delete-expense` reports *"Không tìm thấy khoản chi cần xóa."* when no row was
-affected.
-
-**`add-expense` takes a single object**, unlike every other multi-argument channel,
-because `App.tsx` already builds that object. The others take positional arguments.
+Errors: `list_month` rejects a month outside 1..=12 with
+*"Tháng \"{month}\" không hợp lệ."* `add_expense` rejects a non-positive amount
+(*"Số tiền phải lớn hơn 0."*), a malformed or non-existent date (*"Ngày \"{date}\"
+không hợp lệ (định dạng YYYY-MM-DD)."*) and an unknown category (*"Loại chi tiêu
+không tồn tại."*); a missing `note` becomes `""` in the wrapper and is trimmed in
+`insert_expense`. `delete_expense` reports *"Không tìm thấy khoản chi cần xóa."*
+when no row was affected.
 
 ## Categories
 
-| Channel | `window.api` | Arguments | Returns |
+| Command | `api.ts` | Arguments | Returns |
 |---|---|---|---|
-| `list-categories` | `listCategories` | — | `Category[]`, ordered by `sort_order, id` |
-| `add-category` | `addCategory` | `name: string, icon?: string` | `number` |
-| `update-category` | `updateCategory` | `id: number, name: string, icon?: string` | `null` |
-| `delete-category` | `deleteCategory` | `id: number` | `null` |
+| `list_categories` | `listCategories` | — | `Vec<Category>`, ordered by `sort_order, id` |
+| `add_category` | `addCategory` | `name: String, icon: Option<String>` | `i64` |
+| `update_category` | `updateCategory` | `id: i64, name: String, icon: Option<String>` | `()` |
+| `delete_category` | `deleteCategory` | `id: i64` | `()` |
 
-`add-category` trims the name, rejects an empty one (*"Tên loại chi tiêu không được
-để trống."*) and a duplicate (*"Loại chi tiêu \"{name}\" đã tồn tại."*), and
-assigns `sort_order = max + 1`. `update-category` applies the same validation and
-reports *"Không tìm thấy loại chi tiêu cần sửa."* for an unknown id.
-`delete-category` refuses while expenses still reference the category:
-*"Không thể xóa: còn {n} khoản chi thuộc loại này…"*, and reports *"Không tìm thấy
+`add_category` trims the name, rejects an empty one (*"Tên loại chi tiêu không được
+để trống."*) and a duplicate (*"Loại chi tiêu \"{name}\" đã tồn tại."* — observed
+through the real bridge on 2026-11-24, arriving as a plain string with no `Error:`
+prefix), and assigns `sort_order = max + 1`. `update_category` applies the same
+validation and reports *"Không tìm thấy loại chi tiêu cần sửa."* for an unknown id.
+`delete_category` refuses while expenses still reference the category
+(*"Không thể xóa: còn {n} khoản chi thuộc loại này…"*) and reports *"Không tìm thấy
 loại chi tiêu cần xóa."* for an unknown id. See
 [expense-and-category-rules](../behavior/expense-and-category-rules.md).
 
 ## Settings and paths
 
-| Channel | `window.api` | Arguments | Returns |
+| Command | `api.ts` | Arguments | Returns |
 |---|---|---|---|
-| `get-settings` | `getSettings` | — | `Record<string, string>` |
-| `set-setting` | `setSetting` | `key: string, value: string` | `null` — upsert |
-| `data-file-path` | `dataFilePath` | — | `string` — the resolved `data.db` path |
-| `reveal-data-file` | `revealDataFile` | — | `null` |
+| `get_settings` | `getSettings` | — | `BTreeMap<String, String>` → `Record<string, string>` |
+| `set_setting` | `setSetting` | `key: String, value: String` | `()` — upsert |
+| `data_file_path` | `dataFilePath` | — | `String` — the resolved `data.db` path |
 
-`set-setting` is the **only** settings writer exposed; there is no reminder-specific
-setter, so the renderer must know the literal key strings. See
-[settings-store](../data/settings-store.md).
+`set_setting` is the **only** settings writer; there is no reminder-specific
+setter, so the frontend must know the literal key strings. See
+[settings-store](../data/settings-store.md). `data_file_path` is the one command
+that takes no `Db` state.
 
-`reveal-data-file` deliberately **takes no path**. It calls
-`shell.showItemInFolder(dbPath())` with the path the main process computes itself,
-so the renderer cannot ask Explorer to open an arbitrary location. This is a
-tightening over the Tauri build, where the Settings screen passed the path it had
-been handed into `revealItemInDir`.
+`revealDataFile` is **not** a command: `api.ts` resolves the path with
+`dataFilePath()` and hands it to the opener plugin's `revealItemInDir`, which
+Explorer opens on the file. That is the one plugin call the webview makes, hence
+the `opener:default` capability.
 
 ## Window, reminder and autostart
 
-| Channel | `window.api` | Arguments | Returns |
+| Command | `api.ts` | Arguments | Returns |
 |---|---|---|---|
-| `take-pending-input` | `takePendingInput` | — | `boolean` |
-| `hide-window` | `hideWindow` | — | `null` |
-| `is-autostart` | `isAutostart` | — | `boolean` |
-| `set-autostart` | `setAutostart` | `enabled: boolean` | `null` |
+| `take_pending_input` | `takePendingInput` | — | `bool` |
+| `hide_window` | `hideWindow` | — | `()`; error *"Không ẩn được cửa sổ: …"* |
+| `is_autostart` | `isAutostart` | — | `bool` |
+| `set_autostart` | `setAutostart` | `enabled: bool` | `()` |
 
-`take-pending-input` reads a flag and clears it — a one-shot "was an input request
-pending" read. See [renderer-events](renderer-events.md).
+`take_pending_input` atomically swaps a flag to `false` and returns its previous
+value — a one-shot "was an input request pending" read. See
+[renderer-events](renderer-events.md). `hide_window` hides the `main` window, the
+same effect as its X button; the entry form calls it on Esc over an empty form (the
+frontend never closes the window itself — see
+[tray-and-window-lifecycle](../behavior/tray-and-window-lifecycle.md)). Verified on
+2026-11-24: the window disappears while the page stays loaded. `is_autostart` /
+`set_autostart` wrap the autostart plugin's `autolaunch()` handle and map its errors
+to Vietnamese strings.
 
-`hide-window` calls `win?.hide()` — the same hide the window's X button gets, so
-the app stays in the tray and the scheduler keeps running. The entry form calls it
-on Esc over an empty form (see
-[expense-entry-form](../behavior/expense-entry-form.md)). It exists because
-`window.close()` from the renderer is **not** equivalent: verified on 2026-11-24, a
-renderer-initiated `window.close()` destroyed the page instead of reaching the
-hide-on-close handler — the CDP page target vanished and, after the window was shown
-again, it had no live page. Never close the window from the renderer.
+Every `db::` command takes the shared connection through `with_conn!`, whose only
+own error is *"Cơ sở dữ liệu đang bị khóa."* (a poisoned mutex).
 
-`is-autostart` /
-`set-autostart` wrap `app.getLoginItemSettings` / `app.setLoginItemSettings` with
-`args: ["--autostart"]`.
+## Argument naming and errors across the boundary
 
-⚠️ Unlike the Rust versions, these two do not throw a Vietnamese message on
-failure — Electron's login-item API does not report one. A registry failure is
-silent.
+Tauri maps camelCase JS argument keys onto snake_case Rust parameters, so
+`api.ts` passes `categoryId` and `spentOn` for `category_id` and `spent_on`. Getting
+this wrong fails at runtime with a missing-argument error, not at compile time —
+the command names and keys in `api.ts` are hand-written strings.
 
-## Not a channel: `onOpenInput`
-
-`window.api.onOpenInput(handler)` is the one entry that is not an invoke. It
-registers an `ipcRenderer.on("open-input", …)` listener and **returns the
-unsubscribe function**, so a React effect can `return api.onOpenInput(cb)`
-directly. See [renderer-events](renderer-events.md).
+A rejected command rejects the `invoke` promise with the Rust `String` itself.
+`errorText` returns a string error unchanged (and an `Error`'s message, or a
+generic Vietnamese fallback, for anything else), so components display the sentence
+as written. See [vietnamese-error-strings](../rule/vietnamese-error-strings.md).
 
 ## See also
 
-- [db-module-api](db-module-api.md) — what sits behind these handlers
-- [vietnamese-error-strings](../rule/vietnamese-error-strings.md)
+- [db-module-api](db-module-api.md) — what sits behind the `db::` wrappers
+- [renderer-events](renderer-events.md)
 - [domain-types](../data/domain-types.md)
 
-### [interface] Main-to-Renderer Events and the Pending-Input Handshake  [confirmed]
-*`interface/renderer-events.md` - The one message the main process pushes, and why the same intent is delivered twice. - status: active - source: electron/main.js:118-123, electron/main.js:241-245, electron/preload.cjs:40-45, src/App.tsx:75-86, src/main.tsx:7 - keywords: open-input, take-pending-input, pendingInput, webContents.send, onOpenInput, ipcRenderer.on*
+### [interface] Backend Events and the Pending-Input Handshake  [confirmed]
+*`interface/renderer-events.md` - The one event the Rust side emits, and why the same intent is also delivered as a polled flag. - status: active - source: src-tauri/src/reminder.rs:29-35, src-tauri/src/reminder.rs:135-141, src-tauri/src/reminder.rs:191-196, src-tauri/src/lib.rs:23-26, src/lib/api.ts:74-83, src/App.tsx:75-86, src/main.tsx:7 - keywords: open-input, open_input, PendingInput, AtomicBool, take_pending_input, emit, listen, onOpenInput, StrictMode*
 
-# Main-to-Renderer Events and the Pending-Input Handshake
+# Backend Events and the Pending-Input Handshake
 
-> One message, `open-input`, plus a polled flag that covers the case where the message is sent before the renderer is listening.
+> One event, `open-input`, plus a polled flag that covers the case where the event fires before the webview is listening.
 
-## The message
+## The event
 
-| Name | Payload | Sent by |
+| Name | Payload | Emitted by |
 |---|---|---|
-| `open-input` | none | `openInput()` in `electron/main.js` |
+| `open-input` | `()` — none | `reminder::open_input()` |
 
-`openInput()` does three things in order: sets the module-level `pendingInput` flag
-to `true`, shows and focuses the window, then
-`win.webContents.send("open-input")`. It has two callers — the scheduler when it
-decides to fire, and the tray menu's "Nhập khoản chi" item. Both go through the
-same path.
+`open_input` does three things in order: sets the `PendingInput` flag (an
+`AtomicBool`, managed state) to `true`, shows and focuses the window
+(`show_window`: unminimize, show, set focus), then `app.emit("open-input", ())`.
+It has three callers, all going through the same path:
 
-The renderer subscribes with `api.onOpenInput(handler)`, which wraps
-`ipcRenderer.on` in the preload and hands back the unsubscribe function. The
-handler switches to the calendar view, resets the selected day to today, and bumps
-`focusTick` so the amount field takes focus with a visual pulse.
+- the scheduler, when it decides to fire;
+- the tray menu's "Nhập khoản chi" item;
+- the global shortcut `Ctrl+Alt+N`, on its Pressed state (see
+  [tray-and-window-lifecycle](../behavior/tray-and-window-lifecycle.md)).
+
+A second launch of the exe (single-instance plugin) and a left click on the tray
+call `show_window` only — they raise the window without asking for the form.
+
+The frontend subscribes with `api.onOpenInput(handler)`, which wraps
+`listen("open-input", …)` and returns a synchronous unsubscribe function that
+awaits the `listen` promise before unlistening. The handler in `App.tsx` switches
+to the calendar view, resets the selected day to today, and bumps `focusTick` so the
+amount field takes focus with a visual pulse.
 
 ## Why the flag exists as well
 
-A message is lost if nothing is listening yet. That is not hypothetical here: on a
-cold `--autostart` launch the reminder can fire while the renderer is still
-booting, before React has mounted and attached the listener.
+An event is lost if nothing is listening yet. That is not hypothetical here: on a
+cold `--autostart` launch the reminder can fire while the webview is still booting,
+before React has mounted and attached the listener.
 
 So the same intent is delivered two ways:
 
 ```mermaid
 sequenceDiagram
-    participant M as main.js
-    participant R as renderer
-    M->>M: pendingInput = true
-    M-->>R: webContents.send("open-input")
-    Note over R: listener may not exist yet — message lost
-    R->>M: takePendingInput()  (on mount)
-    M-->>R: true (and the flag is cleared)
+    participant R as reminder.rs
+    participant W as webview
+    R->>R: PendingInput = true
+    R-->>W: emit "open-input"
+    Note over W: listener may not exist yet — event lost
+    W->>R: take_pending_input()  (on mount)
+    R-->>W: true (flag swapped to false)
 ```
 
 The two paths are not symmetric:
 
-- **Only `take-pending-input` clears the flag.** Its handler reads and resets
-  `pendingInput` in one synchronous step. The `open-input` listener in `App.tsx`
-  opens the form directly and never touches the flag.
+- **Only `take_pending_input` clears the flag.** It is an atomic
+  `swap(false)` returning the previous value. The `open-input` listener opens the
+  form directly and never touches the flag.
 - **So a live delivery leaves the flag latched.** When the window is already up,
-  the message opens the form and `pendingInput` stays `true`. Nothing polls again
-  until `App` mounts again — a renderer reload, for instance — and that mount
-  reads `true` and opens the form a second time for a reminder already handled.
+  the event opens the form and `PendingInput` stays `true`. Nothing polls again
+  until `App` mounts again — a page reload, for instance — and that mount reads
+  `true` and opens the form a second time for a request already handled.
 - **The poll runs once per mount, not once per process.** `src/main.tsx` wraps
   `App` in `<React.StrictMode>`, so in a dev run the effect runs twice on the first
-  mount: the first poll clears the flag and the second sees `false`. A packaged
+  mount: the first poll clears the flag and the second sees `false`. A release
   build polls once.
 
-A repeated open is harmless in practice — the handler only switches to the
-calendar, selects today and pulses the amount field — but "the flag and the
-message can never both fire" is not a guarantee the code makes.
+A repeated open is harmless — the handler only switches to the calendar, selects
+today and pulses the amount field — but "the flag and the event can never both
+fire" is not a guarantee the code makes. This is intentional dual delivery, not a
+redundancy to clean up.
 
-This is intentional dual delivery, not a redundancy to clean up.
-
-⚠️ One case is now looser than it was under Tauri: the flag was an
-`AtomicBool::swap`, and is a plain read-then-write on a `let` binding. It stays
-correct because the main process is single-threaded and the handler is
-synchronous — but only for that reason.
+Thread safety: the scheduler runs on its own thread and the shortcut handler and
+commands on others, so the flag must be atomic — it is (`AtomicBool`,
+`Ordering::SeqCst`).
 
 ## See also
 
@@ -1085,85 +1032,72 @@ synchronous — but only for that reason.
 - [frontend-app-shell](../behavior/frontend-app-shell.md)
 - [ipc-contract](ipc-contract.md)
 
-### [interface] db.js and reminder.js Module API  [confirmed]
-*`interface/db-module-api.md` - The plain functions behind the IPC handlers, and the rule that keeps them testable. - status: active - source: electron/db.js, electron/reminder.js - keywords: open, initSchema, insertExpense, removeExpense, monthData, dayTotal, allCategories, insertCategory, renameCategory, removeCategory, allSettings, setting, putSetting, validDate, sqlErr, shouldRemind, parseHhmm, dateKey, DatabaseSync*
+### [interface] db.rs and reminder.rs Internal API  [confirmed]
+*`interface/db-module-api.md` - The plain Rust functions behind the commands, the with_conn! macro, and the split that keeps them testable. - status: active - source: src-tauri/src/db.rs:16-17, src-tauri/src/db.rs:61-385, src-tauri/src/db.rs:389-398, src-tauri/src/reminder.rs:18-187 - keywords: with_conn, Db, db_path, open, init_schema, valid_date, sql_err, insert_expense, remove_expense, month_data, day_total, all_categories, insert_category, rename_category, remove_category, duplicate_or_sql_err, all_settings, setting, put_setting, should_remind, parse_hhmm, ensure_defaults, PendingInput, FireLock*
 
-# `db.js` and `reminder.js` Module API
+# db.rs and reminder.rs Internal API
 
-> Every query is a plain function taking a `DatabaseSync` as its first argument, and neither module imports `electron`. That is what makes the tests run under bare `node --test`.
+> Every query is a plain function over `&Connection`; the commands are one-line macro calls that lock the mutex and forward. That split is what makes the in-memory tests possible.
 
-## The rule that replaced the `with_conn!` macro
-
-The Rust version had one shared `Mutex<Connection>` and a macro that locked it for
-every command. There is no lock now: `node:sqlite` is synchronous and the Electron
-main process is single-threaded, so `let conn` in `main.js` is simply passed to each
-function. The IPC handlers are one-liners:
+## The `with_conn!` macro
 
 ```
-handle("list-month", (year, month) => db.monthData(conn, year, month));
+with_conn!($db:expr, |$conn:ident| $body:expr)
 ```
 
-The uniform error envelope lives in `main.js`'s `handle()`, not in these modules —
-they just throw. See [ipc-contract](ipc-contract.md).
+It locks `$db.0` (the `Mutex<Connection>` inside `Db`, registered as managed
+state); on a poisoned lock it returns `Err("Cơ sở dữ liệu đang bị khóa.")`, so it
+only type-checks inside a function returning `Result<_, String>`. It binds `$conn`
+to `&*guard` and evaluates `$body` as the result — `$body` must itself be the
+`Result<T, String>` the command returns. Every `db::` command is a single call into
+this macro except `data_file_path`, which takes no state and calls `db_path()`.
 
-**The hard rule: `db.js` and `reminder.js` must never import `electron`.** Anything
-needing `app`, `dialog`, `Tray` or `Notification` belongs in `main.js`. This is why
-`dbPath()` lives in `main.js` and not next to `open()`.
-
-## `electron/db.js`
-
-Everything throws an `Error` whose `message` is the Vietnamese sentence shown to
-the user; nothing returns an error value.
+## db.rs functions
 
 | Signature (as text) | Notes |
 |---|---|
-| `open(file: string) -> DatabaseSync` | opens and calls `initSchema`; both failures are reported with the "folder may not be writable" message naming the path |
-| `initSchema(db)` | exported, idempotent DDL + seed |
-| `validDate(s: string) -> boolean` | exported for its test; see [date-and-money-formats](../data/date-and-money-formats.md) |
-| `insertExpense(db, amount, categoryId, spentOn, note) -> number` | returns the new row id |
-| `removeExpense(db, id)` | |
-| `monthData(db, year, month) -> MonthData` | joins categories, orders `spent_on DESC, id DESC`, accumulates totals in one pass |
-| `dayTotal(db, spentOn) -> number` | `COALESCE(SUM(amount_vnd), 0)`; **no IPC channel exposes it** — called by the scheduler |
-| `allCategories(db) -> Category[]` | |
-| `insertCategory(db, name, icon) -> number` | |
-| `renameCategory(db, id, name, icon)` | |
-| `removeCategory(db, id)` | usage-guarded |
-| `allSettings(db) -> Record<string,string>` | |
-| `setting(db, key) -> string \| null` | single-key read; no IPC channel exposes it |
-| `putSetting(db, key, value)` | upsert |
-| `SEED_CATEGORIES` | exported so the test can assert the count without repeating it |
+| `db_path() -> Result<PathBuf, String>` | executable's folder + `data.db` |
+| `open(path: &PathBuf) -> Result<Connection, String>` | opens, then `init_schema`; Vietnamese error naming the folder |
+| `init_schema(conn) -> rusqlite::Result<()>` | public, idempotent DDL + seed |
+| `valid_date(s: &str) -> bool` | private; shape check then `NaiveDate::from_ymd_opt` — see [date-and-money-formats](../data/date-and-money-formats.md) |
+| `sql_err(e: rusqlite::Error) -> String` | private; `"Lỗi cơ sở dữ liệu: {e}"` |
+| `insert_expense(conn, amount: i64, category_id: i64, spent_on: &str, note: &str) -> Result<i64, String>` | validates, trims note |
+| `remove_expense(conn, id: i64) -> Result<(), String>` | not-found when 0 rows |
+| `month_data(conn, year: i32, month: u32) -> Result<MonthData, String>` | joins categories, orders `spent_on DESC, id DESC`, accumulates totals in one pass |
+| `day_total(conn, spent_on: &str) -> Result<i64, String>` | `COALESCE(SUM(amount_vnd), 0)`; **no command wraps it** — used by the reminder |
+| `all_categories(conn) -> Result<Vec<Category>, String>` | `ORDER BY sort_order, id` |
+| `insert_category(conn, name: &str, icon: &str) -> Result<i64, String>` | `sort_order = max + 1` |
+| `rename_category(conn, id: i64, name: &str, icon: &str) -> Result<(), String>` | not-found when 0 rows |
+| `remove_category(conn, id: i64) -> Result<(), String>` | usage-guarded, not-found when 0 rows |
+| `duplicate_or_sql_err(e: rusqlite::Error, name: &str) -> String` | private; `SqliteFailure` with `extended_code == SQLITE_CONSTRAINT_UNIQUE` (2067) → "đã tồn tại", else `sql_err` |
+| `all_settings(conn) -> Result<BTreeMap<String, String>, String>` | |
+| `setting(conn, key: &str) -> Result<Option<String>, String>` | single-key read; no command wraps it |
+| `put_setting(conn, key: &str, value: &str) -> Result<(), String>` | upsert |
 
-Private: `message(e)`, `sqlErr(e)` (`"Lỗi cơ sở dữ liệu: {e}"`),
-`duplicateOrSqlErr(e, name)`, `isSqliteError(e)`, and the constant
-`SQLITE_CONSTRAINT_UNIQUE = 2067`.
+`day_total` and `setting` exist for the reminder scheduler, not for the webview,
+which reads settings in bulk via `get_settings`.
 
-**`isSqliteError` is load-bearing.** Several functions throw their own Vietnamese
-`Error` from inside a `try` that also wraps SQL calls. The catch has to tell the
-two apart, or a deliberate message like *"Loại chi tiêu không tồn tại."* would be
-re-wrapped as *"Lỗi cơ sở dữ liệu: …"*. It distinguishes them by the presence of
-the driver's `errcode` property.
+## reminder.rs items
 
-Two functions are deliberately not on the IPC surface: `dayTotal` and `setting`
-exist for the scheduler. The renderer reads settings in bulk via `get-settings`.
-
-## `electron/reminder.js`
-
-Pure. No I/O, no `electron`, no database.
-
-| Signature (as text) | Notes |
+| Item | Notes |
 |---|---|
-| `parseHhmm(s) -> number \| null` | `"HH:MM"` as minutes since midnight; `null` for anything malformed |
-| `dateKey(d: Date) -> string` | local `YYYY-MM-DD` |
-| `shouldRemind(now: Date, reminderHhmm, hasEntryToday, lastFiredDate) -> boolean` | the whole decision |
-
-Exported constants: `KEY_TIME`, `KEY_ENABLED`, `KEY_LAST_FIRED`, `DEFAULT_TIME`
-(`"20:00"`), `POLL_MS` (30000), `AUTOSTART_FLAG` (`"--autostart"`).
+| `KEY_TIME`, `KEY_ENABLED`, `KEY_LAST_FIRED`, `AUTOSTART_FLAG` | `pub const`s: `"reminder_time"`, `"reminder_enabled"`, `"reminder_last_fired"`, `"--autostart"` |
+| `DEFAULT_TIME`, `POLL` | private: `"20:00"`, 30 s |
+| `PendingInput(pub AtomicBool)`, `FireLock(pub Mutex<()>)` | managed state, both `Default` |
+| `ensure_defaults(conn) -> Result<(), String>` | seeds the two reminder keys when absent |
+| `parse_hhmm(s: &str) -> Option<NaiveTime>` | private; trims, `split_once(':')`, so `"7:5"` parses |
+| `should_remind(now: NaiveDateTime, reminder_hhmm: &str, has_entry_today: bool, last_fired_date: &str) -> bool` | the whole decision, I/O-free |
+| `spawn(app: AppHandle)` | starts the polling thread |
+| `open_input(app)`, `show_window(app)` | see [renderer-events](renderer-events.md) |
+| `build_tray(app) -> tauri::Result<()>` | see [tray-and-window-lifecycle](../behavior/tray-and-window-lifecycle.md) |
 
 ## Why the split
 
-`monthData(db, …)` can be called against `new DatabaseSync(":memory:")` in a unit
-test, with no Electron binary, no display and no app lifecycle. All tests target
-these plain functions. See [testing-conventions](../rule/testing-conventions.md).
+`month_data(&conn, …)` and `should_remind(…)` can be called against
+`Connection::open_in_memory()` or a fixed `NaiveDateTime` in a unit test;
+`list_month(state)` and `tick(app)` cannot, because they need Tauri managed state or
+an `AppHandle`. All 14 `cargo test` cases target the plain functions. See
+[testing-conventions](../rule/testing-conventions.md).
 
 ## See also
 
@@ -1172,11 +1106,11 @@ these plain functions. See [testing-conventions](../rule/testing-conventions.md)
 - [reminder-scheduler](../behavior/reminder-scheduler.md)
 
 ### [interface] CLI Flags and Environment Variables  [confirmed]
-*`interface/cli-flags-and-env.md` - Every flag the app accepts and every env var that changes how it runs or builds. - status: active - source: electron/main.js:41, electron/main.js:266, electron/reminder.js:20, vite.config.ts, docs/scripts/build-run-dev.py:37, docs/scripts/build-run-dev.py:120, docs/scripts/build-run-dev.py:149, docs/scripts/build-run-dev.py:152 - keywords: --autostart, AUTOSTART_FLAG, ELECTRON_RENDERER_URL, --remote-debugging-port*
+*`interface/cli-flags-and-env.md` - Every flag the app accepts and every env var that changes how it runs or builds. - status: active - source: src-tauri/src/lib.rs:41-43, src-tauri/src/lib.rs:93-96, src-tauri/src/reminder.rs:25-27, vite.config.ts:5-6, docs/scripts/build-run-dev.py:34, docs/scripts/build-run-dev.py:101-105, docs/scripts/build-run-dev.py:129-136 - keywords: --autostart, AUTOSTART_FLAG, TAURI_DEV_HOST, WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS, --remote-debugging-port, --cdp*
 
 # CLI Flags and Environment Variables
 
-> The app understands exactly one flag of its own, `--autostart`; everything else here is either Chromium's or the dev loop's.
+> The app understands exactly one flag, `--autostart`; everything else here belongs to the dev loop.
 
 ## Application flags
 
@@ -1184,35 +1118,23 @@ these plain functions. See [testing-conventions](../rule/testing-conventions.md)
 |---|---|
 | `--autostart` | The window is **not** shown at startup — the app comes up hidden in the tray. |
 
-`main.js` decides with `process.argv.includes(AUTOSTART_FLAG)`. The same flag is
-registered with Windows via `app.setLoginItemSettings({ args: ["--autostart"] })`,
-so "started by the OS at login" and "started by the user" are distinguished by
-argv alone. No other flag is parsed by the app.
+`run()` decides with `std::env::args().any(|a| a == AUTOSTART_FLAG)`. The autostart
+plugin is initialised with `Some(vec![AUTOSTART_FLAG])`, so the login entry Windows
+runs carries the flag: "started by the OS" and "started by the user" are
+distinguished by argv alone. No other flag is parsed anywhere in the binary.
 
-Passing it by hand is now plain — `electron . --autostart`, or
-`docs/scripts/build-run-dev.py --autostart`. The Tauri build needed a double
-separator (`tauri dev -- -- --autostart`); that quirk is gone.
-
-## Chromium flags that pass through
-
-Anything Electron/Chromium recognises works on the command line, because the app
-parses argv only for its own flag. The one in routine use:
-
-| Flag | Effect |
-|---|---|
-| `--remote-debugging-port=<PORT>` | Exposes CDP so DevTools (or a script) can attach to the renderer. `build-run-dev.py --cdp[=PORT]` appends it, default 9222. |
-
-This replaces `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS`, which the WebView2-based
-Tauri build needed as an environment variable.
+Passing it by hand through the dev loop needs a double separator —
+`tauri dev -- -- --autostart` — because `tauri dev` consumes the first `--` for
+cargo. `docs/scripts/build-run-dev.py --autostart` does this for you.
 
 ## Environment variables
 
 | Variable | Read by | Effect |
 |---|---|---|
-| `ELECTRON_RENDERER_URL` | `electron/main.js` | The dev-server URL to load when the app is not packaged. Unset → `http://localhost:1430`. Ignored entirely when `app.isPackaged` is true. |
+| `TAURI_DEV_HOST` | `vite.config.ts` | Binds the dev server to that host and switches HMR to an explicit `ws` channel on port 1431. Unset → loopback with default HMR. |
+| `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS` | WebView2 runtime | `build-run-dev.py --cdp[=PORT]` sets it to `--remote-debugging-port=<PORT>` (default 9222) so DevTools or a CDP script can attach to the running webview. Used for the 2026-11-24 verification runs. |
 
-`TAURI_DEV_HOST` is gone; `vite.config.ts` no longer reads any environment
-variable.
+Neither is read by Rust code — both act on layers underneath it.
 
 ## See also
 
@@ -1221,76 +1143,78 @@ variable.
 - [build-and-dev-environment](../architecture/build-and-dev-environment.md)
 
 ### [behavior] Application Startup  🟡 [inferred - verify]
-*`behavior/app-startup.md` - The exact order main.js wires the app together, and which step depends on which. - status: active - source: electron/main.js:77-123, electron/main.js:159-163, electron/main.js:193-203, electron/main.js:225-249, electron/main.js:251-302, electron/db.js:50-63 - keywords: requestSingleInstanceLock, second-instance, setAppUserModelId, whenReady, ensureDefaults, startedByAutostart, globalShortcut, QUICK_ENTRY_SHORTCUT, will-quit, window-all-closed, before-quit*
+*`behavior/app-startup.md` - The exact order run() wires the app together, and which step depends on which. - status: active - source: src-tauri/src/main.rs, src-tauri/src/lib.rs:8-33, src-tauri/src/lib.rs:35-69, src-tauri/src/lib.rs:71-136 - keywords: run, main.rs, windows_subsystem, db_path, ensure_defaults, started_by_autostart, single_instance, register_quick_entry, manage, setup, on_window_event, generate_handler*
 
 # Application Startup
 
-> Take the single-instance lock *before* anything else, then inside `whenReady` open the database and seed settings before the window, the tray or the scheduler exist.
+> Open the database and seed settings *before* Tauri exists, then register plugins and managed state, and only in `setup` build the tray, register the global shortcut and start the scheduler.
 
 ## What it does
 
-At module load, before `whenReady`:
-
-1. `app.requestSingleInstanceLock()`. If it fails, `app.quit()` and nothing else
-   runs — the second process never opens the database file. If it succeeds,
-   register `second-instance` → `showWindow`, so a second launch raises the
-   existing window.
-2. `app.setAppUserModelId("com.dtbao.quanlychitieu")`. Without it Windows
-   attributes the toast to `electron.app.Electron` and can suppress it outright.
-3. Compute `startedByAutostart` from `process.argv.includes("--autostart")`.
-
-Then inside `app.whenReady()`:
-
-4. `db.open(dbPath())` and `ensureDefaults()`, in a `try`. `ensureDefaults()` seeds
-   only `reminder_time` (`"20:00"`) and `reminder_enabled` (`"1"`), each only when
-   the row is missing. A database that cannot be opened shows
-   `dialog.showErrorBox` titled "Quản lý chi tiêu" whose body is the thrown
-   `message` — the Vietnamese sentence `db.open` builds, naming the path and
-   suggesting a writable install folder — then calls `app.exit(1)`: no window, no
-   tray, no degraded mode.
-5. `Menu.setApplicationMenu(null)`.
-6. `registerHandlers()` — all fifteen `ipcMain.handle` channels.
-7. `createWindow()` — hidden (`show: false`), with the `close` → hide interceptor
-   attached, then `loadFile` or `loadURL` depending on `app.isPackaged`.
-8. `buildTray()`.
-9. `globalShortcut.register("Control+Alt+N", openInput)`; a false return (the chord
-   is owned by another app) only logs a `console.warn`. See
-   [tray-and-window-lifecycle](tray-and-window-lifecycle.md).
-10. `showWindow()` **unless** `startedByAutostart`.
-11. `startScheduler()` — one immediate tick, then `setInterval` every 30 s.
-
-Three lifecycle handlers close it out: `will-quit` calls
-`globalShortcut.unregisterAll()`; `window-all-closed` is bound to a **no-op** so a
-tray app is not killed when its window goes away; and `before-quit` sets the
-`quitting` flag so the close interceptor lets the real exit through.
+1. `main.rs` calls `quan_ly_chi_tieu_lib::run()`. In release builds it also sets
+   `windows_subsystem = "windows"`, so there is no console window; that is all it
+   does.
+2. `open_database()` resolves `db::db_path()` and `db::open()`s it. Any failure
+   goes to `fatal`: the Vietnamese message is shown in a `MessageBoxW` titled
+   "Quản lý chi tiêu" and the process exits with code 1 — a release build has no
+   console and there is no window yet, so a message box is the only place the user
+   can read why.
+3. Still inside `open_database()`, `reminder::ensure_defaults(&conn)` seeds
+   `reminder_time` and `reminder_enabled` if absent (a failure also goes to
+   `fatal`). This runs before anything else can read them.
+4. Compute `started_by_autostart` by scanning argv for `--autostart`.
+5. Build `tauri::Builder::default()` and register plugins in order:
+   - `tauri_plugin_single_instance` (desktop only) — its callback calls
+     `reminder::show_window`, so a second launch raises the existing window instead
+     of opening a second process against the same database file;
+   - `tauri_plugin_opener`;
+   - `tauri_plugin_notification`;
+   - `tauri_plugin_autostart` with `MacosLauncher::LaunchAgent` and args
+     `["--autostart"]`.
+6. `.manage()` three pieces of state: `Db(Mutex<Connection>)`,
+   `PendingInput(AtomicBool)`, `FireLock(Mutex<()>)`.
+7. `.setup(...)`:
+   - build the tray (`reminder::build_tray`, `?` — a tray failure fails setup);
+   - `register_quick_entry` (desktop only): add the global-shortcut plugin and
+     register `ctrl+alt+n` → `reminder::open_input` on Pressed; any failure is
+     printed with `eprintln!` and startup continues without the shortcut;
+   - show the window **unless** `started_by_autostart`;
+   - spawn the reminder thread.
+8. `.on_window_event` intercepts `CloseRequested` to hide instead of close.
+9. `.invoke_handler` registers all fourteen commands.
+10. `.run(tauri::generate_context!())`.
 
 ## Why the order matters
 
-- The single-instance lock is taken first, before the database is opened at all. It
-  is the guard that keeps two processes from sharing one SQLite file.
-- Settings are seeded at step 4, before the scheduler started at step 11 can read
+- Settings are seeded at step 3, before the scheduler spawned at step 7 can read
   them, so the first tick never sees a half-configured reminder.
-- The global shortcut is registered after `createWindow()` (step 9 after step 7):
-  its callback `openInput()` needs `win` to exist.
-- `registerHandlers()` runs before `createWindow()`: the renderer calls
-  `takePendingInput` and `listCategories` as soon as React mounts, and a channel
-  registered late would reject with "No handler registered".
-- `createWindow()` runs before `startScheduler()`: the first tick can call
-  `openInput()`, which needs `win` to exist.
+- Managed state is registered before `setup`, because `setup` spawns a thread that
+  immediately reaches for `Db` and `FireLock`, and the shortcut handler reaches for
+  `PendingInput`.
+- Single-instance is registered first among the plugins; it is the guard that keeps
+  two processes from sharing one SQLite file. Verified 2026-11-24: launching the
+  dev exe a second time exited with code 0 and made the first instance's hidden
+  window visible.
+- The global-shortcut plugin is added inside `setup` (through `app.plugin(...)`)
+  rather than on the builder, so a registration failure can be logged and
+  tolerated instead of failing the whole build chain.
 
 ## Edge cases
 
 - **Started at login (`--autostart`).** The window stays hidden. The user sees only
-  the tray icon until the reminder fires or they click the tray.
-- **Second launch.** The `second-instance` handler raises the first window. The
-  second process quits; it never opens the database.
-- **Unopenable database.** An error dialog, then exit code 1. See
+  the tray icon until the reminder fires, they click the tray, or they press
+  `Ctrl+Alt+N`.
+- **Second launch.** The single-instance callback raises the first window; the
+  second process exits without opening the database.
+- **`Ctrl+Alt+N` owned by another app.** Registration fails, one line goes to
+  stderr, the app runs without the shortcut. The entry form's hint still advertises
+  it — see [tray-and-window-lifecycle](tray-and-window-lifecycle.md).
+- **Unopenable database.** A message box titled "Quản lý chi tiêu" shows the
+  Vietnamese message from `db::open` (it names the folder and suggests reinstalling
+  elsewhere); closing it exits with code 1. Verified on 2026-11-24 by running the
+  debug exe from a folder where `data.db` is a directory: before `da9c484` the
+  process died with exit 101 and no dialog, after it the dialog appeared. See
   [sqlite-schema](../data/sqlite-schema.md) for the install-location cause.
-- **`window-all-closed` as a no-op** rather than omitted (🟢 the empty handler is in
-  the code). 🟡 *Inferred:* Electron's default would quit the app on Windows, which
-  is exactly wrong for a tray-resident app; and since the close interceptor hides
-  instead of closing, this handler should never actually fire — it is a guard, not
-  a path.
 
 ## See also
 
@@ -1299,94 +1223,85 @@ tray app is not killed when its window goes away; and `before-quit` sets the
 - [cli-flags-and-env](../interface/cli-flags-and-env.md)
 
 ### [behavior] Reminder Scheduler  [confirmed]
-*`behavior/reminder-scheduler.md` - The polling loop that decides whether to nag the user, and why it needs no lock. - status: active - source: electron/main.js:159-203, electron/reminder.js:7-63, src/components/Settings.tsx:94-104 - keywords: startScheduler, tick, shouldRemind, parseHhmm, POLL_MS, setInterval, reminder_last_fired, Notification*
+*`behavior/reminder-scheduler.md` - The polling thread that decides whether to nag the user, and the two locks that keep it from double-firing. - status: active - source: src-tauri/src/reminder.rs:18-133, src-tauri/src/reminder.rs:228-286, src/components/Settings.tsx:94-104 - keywords: spawn, tick, should_remind, parse_hhmm, POLL, FireLock, Db mutex, reminder_last_fired, notification, open_input*
 
 # Reminder Scheduler
 
-> A `setInterval` ticks every 30 seconds; it fires at most once per calendar day, only if the day has no expense yet and the configured time has passed.
+> A detached thread ticks every 30 seconds; it fires at most once per calendar day, only if the day has no expense yet and the configured time has passed.
 
 ## What it does
 
-`startScheduler()` calls `safeTick()` once **immediately, with no leading delay**,
-then `setInterval(safeTick, POLL_MS)` at 30 s. The immediate first tick is
-deliberate: it is what makes the app open the input form right away when you log
-into Windows after the reminder time has already passed.
+`spawn(app)` starts a detached OS thread running forever: call `tick`, print any
+error to stderr (`reminder tick failed: …`), sleep `POLL` (30 s). The first tick
+runs **immediately, with no leading sleep** — deliberate: it is what makes the app
+open the input form right away when you log into Windows after the reminder time
+has already passed.
 
-`safeTick` wraps `tick` in a `try/catch` that logs to `console.error` — a throwing
-tick must not kill the interval.
+Each `tick`:
 
-Each `tick`, entirely synchronously:
-
-1. Take `now = new Date()` and `today = dateKey(now)`.
-2. Read `reminder_enabled`; if it is not exactly `"1"`, return.
-3. Read `reminder_time` (default `"20:00"`) and `reminder_last_fired` (default `""`).
-4. Compute `hasEntry = db.dayTotal(conn, today) > 0`.
-5. Call `shouldRemind(...)`; if false, return.
-6. Write today into `reminder_last_fired`.
-7. Show an OS `Notification` (title "Quản lý chi tiêu", fixed Vietnamese body,
-   `electron/icons/icon.png`), guarded by `Notification.isSupported()`.
-8. Call `openInput()`.
+1. Take today's date from `Local::now().naive_local()`, formatted `%Y-%m-%d`.
+2. Lock `FireLock` for the whole read-decide-write section.
+3. In a **nested scope**, lock `Db` and:
+   - read `reminder_enabled`; if it is not exactly `"1"`, return early;
+   - read `reminder_time` (default `"20:00"`) and `reminder_last_fired` (default
+     `""`);
+   - compute `has_entry = day_total(conn, today)? > 0`;
+   - call `should_remind(...)`; if true, write today into `reminder_last_fired`
+     *before* releasing the database lock.
+4. Drop the database guard.
+5. If it decided to fire: show an OS notification (title "Quản lý chi tiêu", body
+   "Hôm nay bạn chưa ghi khoản chi nào. Nhập ngay nhé!") and call
+   `open_input(app)`. The notification result is ignored.
 
 ## The decision function
 
 ```
-shouldRemind(now: Date, reminderHhmm: string,
-             hasEntryToday: boolean, lastFiredDate: string) -> boolean
+should_remind(now: NaiveDateTime, reminder_hhmm: &str,
+              has_entry_today: bool, last_fired_date: &str) -> bool
 ```
 
-It is pure, which is why it is the part with real test coverage.
+It is pure, which is why it is the part with real test coverage (six tests).
 
 | Condition | Result |
 |---|---|
-| `parseHhmm(reminderHhmm)` is `null` | `false` — a malformed time never fires |
-| `hasEntryToday` | `false` — something was logged, nothing to nag about |
-| `lastFiredDate` equals today | `false` — at most once per calendar day |
-| otherwise | `now.getHours() * 60 + now.getMinutes() >= at` |
+| `reminder_hhmm` fails to parse | `false` — a malformed time never fires |
+| `has_entry_today` | `false` — something was logged, nothing to nag about |
+| `last_fired_date` equals today | `false` — at most once per calendar day |
+| otherwise | `now.time() >= at` |
 
-`parseHhmm` matches `/^(\d{1,2}):(\d{2})$/` against the trimmed string and rejects
-an hour above 23 or a minute above 59; an empty string, a missing colon,
-non-numeric parts, or an out-of-range value all yield `null`. A *previous* day's
-stamp does not block today — only an exact match on today's date does.
+`parse_hhmm` trims, splits once on `:`, parses both halves and builds a `NaiveTime`
+with seconds 0; an empty string, a missing colon, an empty half, non-numeric parts,
+or an out-of-range hour/minute (`25:00`, `20:61`) all yield `None`. Single-digit
+parts are accepted (`"7:5"` parses), and surrounding spaces are trimmed. A
+*previous* day's stamp does not block today — only an exact match on today's date
+does.
 
-Note the last row: once the time has passed, the condition stays true for the rest
-of the day. It is `reminder_last_fired` alone that stops a second notification.
+Once the time has passed, the time condition stays true for the rest of the day;
+`reminder_last_fired` alone stops a second notification.
 
-🟢 `parseHhmm` is marginally stricter than the Rust `parse_hhmm` it replaces: it
-requires two digits for the minutes, so `"7:5"` is rejected where Rust accepted it
-(the Rust version split on `:` and parsed each side as a number — checked in the
-Tauri-era source in git history, `src-tauri/src/reminder.rs`). Nothing writes that
-shape — the UI writes an `<input type="time">` value and `build-run-dev.py` writes
-`"00:01"` — so this is a tightening, not a regression.
+## Locking discipline
 
-## No lock, and why that is correct now
+Two locks, deliberately nested in this order and no other:
 
-The Rust version held two nested mutexes: a `FireLock` across the whole
-read-decide-write section so two overlapping ticks could not both fire, and the
-`Db` mutex released before any I/O so a notification could not deadlock against it.
+- **`FireLock` (a `Mutex<()>`, no data)** is held across the entire decide phase, so
+  two overlapping ticks can never both conclude "fire".
+- **The `Db` mutex** is held only inside the nested block, and is released before
+  any I/O. The source comment states the rule outright: notifications and window
+  calls must not run while the database mutex is held.
 
-Both are gone. `tick` runs to completion on the single main-process thread with no
-`await` anywhere in it — `node:sqlite` is synchronous — so no second tick can
-interleave between the decision at step 5 and the write at step 6. The interval
-callback cannot re-enter itself.
-
-**This is the invariant to protect.** Making `tick` async, or awaiting anything
-between the read and the `putSetting`, re-opens the double-fire window that the
-`FireLock` used to close, and there is no lock left to catch it.
+The commands lock the same `Db` mutex from other threads, which is why the order
+matters. Breaking it is how this app would deadlock.
 
 ## Edge cases
 
-- **Missing or empty `reminder_last_fired`.** A missing row is read as an empty
-  string, which never equals a date, so it reads as "never fired". The row is
-  absent until the first fire — but it can also exist holding `""`, because the
-  Settings screen writes an empty string to it every time the reminder time
-  changes. Both read the same way.
+- **Missing `reminder_last_fired`.** Read as an empty string, which never equals a
+  date, so it reads as "never fired". The Settings screen also writes `""` when the
+  reminder time changes, so the key can exist and be empty without ever having
+  fired — same reading, same effect.
 - **Malformed `reminder_time`.** The reminder silently never fires. Nothing
   validates on write — see [settings-store](../data/settings-store.md).
 - **Clock across midnight.** The date string is recomputed every tick, so the
   yesterday-stamp stops matching and the new day is eligible again.
-- **Machine asleep past the reminder time.** The next tick after wake fires it, the
-  same as the Rust version — the condition is "the time has passed", not "the time
-  is now".
 
 ## See also
 
@@ -1394,104 +1309,100 @@ between the read and the `putSetting`, re-opens the double-fire window that the
 - [settings-store](../data/settings-store.md)
 - [testing-conventions](../rule/testing-conventions.md)
 
-### [behavior] Tray and Window Lifecycle  🟡 [inferred - verify]
-*`behavior/tray-and-window-lifecycle.md` - How the app lives in the tray, what the X button really does, and who can raise the window. - status: active - source: electron/main.js:38-40, electron/main.js:75-144, electron/main.js:246, electron/main.js:283-301, src/components/ExpenseForm.tsx - keywords: Tray, buildTray, showWindow, openInput, close preventDefault, hide-window, hideWindow, globalShortcut, QUICK_ENTRY_SHORTCUT, Control+Alt+N, will-quit, quitting, before-quit, window-all-closed, tray.png*
+### [behavior] Tray and Window Lifecycle  [confirmed]
+*`behavior/tray-and-window-lifecycle.md` - How the app lives in the tray, what X and Esc really do, who can raise the window, and the system-wide Ctrl+Alt+N. - status: active - source: src-tauri/src/reminder.rs:135-187, src-tauri/src/reminder.rs:198-206, src-tauri/src/lib.rs:8-33, src-tauri/src/lib.rs:47-54, src-tauri/src/lib.rs:110-117, src/components/ExpenseForm.tsx - keywords: build_tray, show_window, hide_window, CloseRequested, prevent_close, main-tray, show_menu_on_left_click, default_window_icon, global shortcut, ctrl+alt+n, register_quick_entry, app.exit*
 
 # Tray and Window Lifecycle
 
-> Closing the window only hides it — the process keeps running in the tray so the scheduler survives. Only the tray's "Thoát" actually exits. A system-wide Ctrl+Alt+N brings the entry form up from anywhere; Esc on an empty form puts it away.
+> Closing the window only hides it — the process keeps running in the tray so the scheduler thread survives. Only the tray's "Thoát" actually exits. A system-wide Ctrl+Alt+N brings the entry form up from anywhere; Esc on an empty form puts it away.
 
 ## Window states
 
 ```mermaid
 stateDiagram-v2
-    [*] --> Hidden : created with show false
-    Hidden --> Shown : whenReady (unless --autostart)
+    [*] --> Hidden : created with visible false
+    Hidden --> Shown : setup (unless --autostart)
     Hidden --> Shown : tray click / menu / reminder / 2nd launch / Ctrl+Alt+N
-    Shown --> Hidden : X button (close prevented)
-    Shown --> Hidden : Esc on an empty form (hide-window)
-    Shown --> [*] : tray menu "Thoát" -> quitting = true, app.quit()
+    Shown --> Hidden : X button (CloseRequested, prevented)
+    Shown --> Hidden : Esc on an empty form (hide_window)
+    Shown --> [*] : tray menu "Thoát" -> app.exit(0)
     Hidden --> [*] : tray menu "Thoát"
 ```
 
-The X button is intercepted in the window's `close` handler: unless the
-module-level `quitting` flag is set, it calls `e.preventDefault()` and
-`win.hide()`. Closing the window must not kill the background scheduler.
+The X button is intercepted in `on_window_event`: on `CloseRequested` the handler
+calls `api.prevent_close()` and `window.hide()`. Closing the window must not kill
+the background scheduler thread.
 
-**`quitting` is the only way out.** It is set in two places — the tray's "Thoát"
-item just before `app.quit()`, and the `before-quit` handler, which covers a quit
-initiated by anything else (a Windows shutdown, `app.quit()` from elsewhere).
-Without the `before-quit` branch the interceptor would veto the OS's own shutdown
-request and leave a hung process.
+## show_window
 
-## showWindow
+`show_window(app)` looks up the webview window by the hard-coded label `"main"`,
+then calls `unminimize()`, `show()`, `set_focus()` in that order, ignoring each
+individual error. Callers:
 
-`showWindow()` is a no-op when `win` is null, then calls `restore()` if minimized,
-`show()`, `focus()`. Four callers:
-
-- the `second-instance` handler (a second launch),
-- the tray menu item "Mở ứng dụng",
-- a left-click on the tray icon itself,
-- indirectly, `openInput()` (reminder fire, the tray's "Nhập khoản chi", or the
-  global shortcut below).
+- the single-instance plugin callback (a second launch),
+- the tray menu item `open`,
+- a left-click on the tray icon,
+- `setup`, unless started with `--autostart`,
+- indirectly, `open_input` (reminder fire, the tray's `input` item, or the global
+  shortcut).
 
 ## Hiding
 
-Two paths hide the window, and both end in `win.hide()`:
+Two paths hide the window, and both end in the window's `hide()`:
 
-- the X button, through the `close` interceptor above;
-- the `hide-window` IPC channel, which the entry form calls on Esc over an empty
-  form (see [expense-entry-form](expense-entry-form.md)).
+- the X button, through `CloseRequested` above;
+- the `hide_window` command, which the entry form calls on Esc over an empty form
+  (see [expense-entry-form](expense-entry-form.md)). It errors only if `hide()`
+  itself fails (*"Không ẩn được cửa sổ: …"*); the form swallows that.
 
-The renderer must **not** call `window.close()` to get the same effect. Verified on
-2026-11-24: a renderer-initiated `window.close()` destroyed the page instead of
-reaching the hide-on-close handler — the CDP page target vanished and the window,
-shown again by the shortcut, had no live page. That is why `hide-window` exists
-(see [ipc-contract](../interface/ipc-contract.md)).
+Verified on 2026-11-24 against a dev run: Esc on an empty form left the "Quản lý
+chi tiêu" window not visible while the CDP page target stayed alive.
+
+⚠️ Measuring visibility on Windows: `Process.MainWindowHandle` for
+`quan-ly-chi-tieu` picks the single-instance plugin's hidden helper window
+(titled `com.dtbao.quanlychitieu-siw`, visible), not the app window. Check the main
+window by its title "Quản lý chi tiêu" with `IsWindowVisible` instead.
 
 ## Global shortcut
 
-`QUICK_ENTRY_SHORTCUT` is `"Control+Alt+N"`. Inside `whenReady`, right after
-`buildTray()`, `globalShortcut.register(QUICK_ENTRY_SHORTCUT, openInput)` makes the
-chord work system-wide, including while the window is hidden in the tray. If
-another application already owns the chord, `register` returns false and the app
-only logs a `console.warn`; the tray, Ctrl+N inside the window and the reminder
-still work. A `will-quit` handler calls `globalShortcut.unregisterAll()`.
+`QUICK_ENTRY_SHORTCUT` in `lib.rs` is `"ctrl+alt+n"`. `register_quick_entry`, called
+in `setup` right after the tray, adds `tauri-plugin-global-shortcut` and registers
+the chord with a handler that runs `reminder::open_input` on
+`ShortcutState::Pressed` (the Released event is ignored). It works system-wide,
+including while the window is hidden. If the plugin or the registration fails —
+another app owns the chord — the error is printed with `eprintln!` and the app runs
+without it; the tray, Ctrl+N inside the window and the reminder still work. No
+explicit unregister is done at exit; the hotkey dies with the process.
 
-The chord runs `openInput()`, so it behaves exactly like the tray's "Nhập khoản
-chi": pending flag set, window shown and focused, `open-input` sent, and the form
-focuses the amount with the attention ring. Verified on 2026-11-24 with a real
-OS-level `keybd_event` Ctrl+Alt+N while the window was hidden: the window came
-back, the amount field had focus, `.call-attention` was applied, and the page was
-still alive three seconds later.
+The chord behaves exactly like the tray's "Nhập khoản chi": pending flag set,
+window shown and focused, `open-input` emitted, and the form focuses the amount
+with the attention ring. Verified on 2026-11-24 with a real OS-level
+`keybd_event` Ctrl+Alt+N while the window was hidden: the window came back, the
+amount field had focus, `.call-attention` was applied, no Alt badge flashed, and
+the page was still alive afterwards.
 
 ⚠️ The in-app hint advertises Ctrl+Alt+N unconditionally; if registration failed,
 the hint is wrong and nothing tells the user.
 
 ## Tray
 
-`new Tray(electron/icons/tray.png)` with tooltip "Quản lý chi tiêu" and a context
-menu built from a template. The explicit `tray.on("click", showWindow)` is what
-makes a left click raise the window — the equivalent of Tauri's
-`show_menu_on_left_click(false)`. 🟡 *Inferred (Electron platform behaviour, not in
-the code):* on Windows a left click does not open the context menu by default.
+Built as `TrayIconBuilder::with_id("main-tray")` with tooltip "Quản lý chi tiêu"
+and `show_menu_on_left_click(false)`, so a left click raises the window instead of
+popping the menu.
 
-| Label | Action |
-|---|---|
-| Mở ứng dụng | `showWindow` |
-| Nhập khoản chi | `openInput` — show + send `open-input` |
-| *(separator)* | |
-| Thoát | `quitting = true; app.quit()` |
+| Menu id | Label | Action |
+|---|---|---|
+| `open` | Mở ứng dụng | `show_window` |
+| `input` | Nhập khoản chi | `open_input` — show + emit `open-input` |
+| *(separator)* | | |
+| `quit` | Thoát | `app.exit(0)` |
 
-**The tray icon is now its own asset**, `electron/icons/tray.png` (32×32). Under
-Tauri it was `app.default_window_icon()`, so the tray followed the bundle icon for
-free. It no longer does: changing the app icon means regenerating that PNG too. See
-[app-icon-regeneration](../rule/app-icon-regeneration.md).
+`on_tray_icon_event` handles `TrayIconEvent::Click` with `MouseButton::Left` +
+`MouseButtonState::Up` by calling `show_window`.
 
-The `Tray` object is held in a module-level `tray` variable for the lifetime of
-the app. 🟡 *Inferred (Electron behaviour, not in the code):* that is not
-cosmetic — a `Tray` that goes out of scope is garbage collected and the icon
-vanishes from the notification area.
+The tray icon is `app.default_window_icon()` when present — **not** a separate
+asset. Replacing the bundle icon therefore changes the tray icon too, with no code
+change. See [app-icon-regeneration](../rule/app-icon-regeneration.md).
 
 ## See also
 
@@ -1499,79 +1410,74 @@ vanishes from the notification area.
 - [renderer-events](../interface/renderer-events.md)
 
 ### [behavior] Expense and Category Rules  [confirmed]
-*`behavior/expense-and-category-rules.md` - What the write paths validate, refuse, and how they detect a duplicate. - status: active - source: electron/db.js:37-38, electron/db.js:66-170, electron/db.js:268-362, electron/main.js:227-229, electron/db.test.js - keywords: insertExpense, removeCategory, duplicateOrSqlErr, errcode, SQLITE_CONSTRAINT_UNIQUE, sort_order*
+*`behavior/expense-and-category-rules.md` - What the write paths validate, refuse, and how they detect a duplicate. - status: active - source: src-tauri/src/db.rs:154-197, src-tauri/src/db.rs:274-348, src-tauri/src/db.rs:405-420, src-tauri/src/db.rs:532-605 - keywords: insert_expense, remove_expense, insert_category, rename_category, remove_category, duplicate_or_sql_err, SQLITE_CONSTRAINT_UNIQUE, extended_code, sort_order*
 
 # Expense and Category Rules
 
-> Every readable rule lives in `db.js`. The schema enforces several rules too — the amount `CHECK`, `NOT NULL`, the `UNIQUE` category name and, with `foreign_keys = ON`, the category foreign key — but only as raw driver errors, so `db.js` checks first wherever the user needs a sentence.
+> Every readable rule lives in `db.rs`. The schema enforces several rules too — the amount `CHECK`, `NOT NULL`, the `UNIQUE` category name and, with `foreign_keys = ON`, the category foreign key — but only as raw driver errors, so `db.rs` checks first wherever the user needs a sentence.
 
 ## Adding an expense
 
-`insertExpense` checks, in order:
+`insert_expense` checks, in order:
 
-1. `Number.isInteger(amount) && amount > 0` → *"Số tiền phải lớn hơn 0."* (the
-   `CHECK` constraint backs this up, but this check is what produces the readable
-   message, and the integer test is what stops a float from reaching an INTEGER
-   column);
-2. `validDate(spentOn)` → *"Ngày \"{date}\" không hợp lệ (định dạng
-   YYYY-MM-DD)."* — this now rejects impossible days such as `2026-02-31`, which
-   the Rust version accepted;
+1. `amount > 0` → *"Số tiền phải lớn hơn 0."* (the `CHECK` constraint backs this
+   up; this check produces the readable message). `amount` is an `i64`, so a
+   non-integer never reaches it — 🟡 inferred: Tauri's argument deserialisation
+   would reject a fractional number before the command runs, with a non-Vietnamese
+   message; the UI only ever sends integers;
+2. `valid_date(spent_on)` → *"Ngày \"{date}\" không hợp lệ (định dạng
+   YYYY-MM-DD)."* — rejects impossible days such as `2026-02-31` (see
+   [date-and-money-formats](../data/date-and-money-formats.md));
 3. the category exists → *"Loại chi tiêu không tồn tại."*
 
-The note is trimmed by `insertExpense`; the empty-string default is applied one
-layer up, in the `add-expense` IPC handler in `main.js` (`insertExpense` itself has
-no default). On success the new row id is returned, forced through `Number()`
-because `node:sqlite` may hand back a `bigint`.
+The note is trimmed by `insert_expense`; the empty-string default for a missing
+note is applied one layer up, in the `add_expense` command wrapper
+(`note.as_deref().unwrap_or("")`). On success the new row id
+(`last_insert_rowid`) is returned.
 
 ## Deleting
 
-`removeExpense` reports *"Không tìm thấy khoản chi cần xóa."* when zero rows were
-affected — a delete of a missing id is an error, not a silent no-op.
+`remove_expense` reports *"Không tìm thấy khoản chi cần xóa."* when zero rows were
+affected — deleting a missing id is an error, not a silent no-op.
 
-`removeCategory` **counts referencing expenses first** and refuses while any
-remain: *"Không thể xóa: còn {n} khoản chi thuộc loại này…"*. This is the guard
-that produces the readable message. The database would refuse too: `initSchema`
-turns on `PRAGMA foreign_keys = ON` and `category_id` references `categories(id)`
-with no `ON DELETE` clause (so `NO ACTION`). A raw `DELETE` of a referenced
-category fails with `FOREIGN KEY constraint failed` (extended code 787) — checked
-against an in-memory database on 2026-11-24 — but that driver error carries no
-count and no Vietnamese sentence. The Settings screen surfaces the rule as a hint
-before the user tries.
+`remove_category` **counts referencing expenses first** and refuses while any
+remain: *"Không thể xóa: còn {n} khoản chi thuộc loại này. Hãy xóa hoặc đổi loại
+cho các khoản đó trước."* This is the guard that produces the readable message. The
+database would refuse too: `init_schema` turns on `PRAGMA foreign_keys = ON` and
+`category_id` references `categories(id)` with no `ON DELETE` clause (so
+`NO ACTION`); a raw `DELETE` of a referenced category fails with `FOREIGN KEY
+constraint failed` (checked against an in-memory database on 2026-11-24), but that
+driver error carries no count and no Vietnamese sentence. The Settings screen
+surfaces the rule as a hint before the user tries.
 
 A category id that matches no row is also an error: *"Không tìm thấy loại chi tiêu
 cần xóa."*
 
 ## Category names
 
-`insertCategory` and `renameCategory` both trim the name (and the icon) and reject
-an empty name (*"Tên loại chi tiêu không được để trống."*). A new category gets
-`sort_order = max + 1` (0 on an empty table), so it lands at the end of the list.
-`renameCategory` on an id that matches no row reports *"Không tìm thấy loại chi
-tiêu cần sửa."*
+`insert_category` and `rename_category` both trim the name (and the icon) and
+reject an empty name (*"Tên loại chi tiêu không được để trống."*). A new category
+gets `sort_order = COALESCE(MAX(sort_order), -1) + 1` (0 on an empty table), so it
+lands at the end of the list. `rename_category` on an id that matches no row
+reports *"Không tìm thấy loại chi tiêu cần sửa."*
 
 ## Duplicate detection
 
 A duplicate name is detected by **SQLite's extended result code**:
-`duplicateOrSqlErr` checks `e.errcode === 2067` (`SQLITE_CONSTRAINT_UNIQUE`) and
-reports *"Loại chi tiêu \"{name}\" đã tồn tại."*; anything else falls through to
-the generic `sqlErr` formatter.
+`duplicate_or_sql_err` matches `rusqlite::Error::SqliteFailure(err, _)` with
+`err.extended_code == rusqlite::ffi::SQLITE_CONSTRAINT_UNIQUE` (2067) and reports
+*"Loại chi tiêu \"{name}\" đã tồn tại."*; anything else falls through to `sql_err`
+(*"Lỗi cơ sở dữ liệu: …"*). The name column is the only UNIQUE constraint on
+`categories`, so a UNIQUE violation there can only mean the name is taken.
 
-This replaces the Rust version's fragile approach of stringifying the driver error
-and searching it for `"UNIQUE"`, which would have broken on any reword of the
-driver's English message. `node:sqlite` exposes `errcode` on its errors, so the
-check is now on a number that is part of SQLite's public API.
+History: v0.1.0 stringified the driver error and searched it for `"UNIQUE"`, which
+would break on any reword of the driver's English message. The Electron build
+switched to the numeric code; the Tauri code now does the same with rusqlite.
 
-`db.test.js` asserts on the Vietnamese message for both a duplicate insert and a
-rename onto an existing name, so a regression here is caught — see
-[testing-conventions](../rule/testing-conventions.md).
-
-## Telling a deliberate error from a driver error
-
-Several functions throw their own Vietnamese `Error` from inside a `try` that also
-wraps SQL calls. The catch clauses use `isSqliteError(e)` — presence of an
-`errcode` property — to decide whether to rethrow as-is or re-wrap as
-*"Lỗi cơ sở dữ liệu: …"*. Without that test, *"Loại chi tiêu không tồn tại."* would
-reach the user wrapped in a database-error prefix.
+Tests: `category_names_are_unique_and_not_blank` (duplicate insert) and
+`renaming_onto_an_existing_name_reports_the_duplicate` (rename onto an existing
+name) both assert the "đã tồn tại" message. Observed through the real UI bridge on
+2026-11-24 as well. See [testing-conventions](../rule/testing-conventions.md).
 
 ## See also
 
@@ -1609,7 +1515,7 @@ are; `ExpenseForm` keeps its own form state (amount text, chosen category, note,
 inline error, saving flag, the "saved" line, the remembered category, the Alt-held
 flag) and reads `getSettings()` itself on mount for the remembered category; and
 `Settings` keeps its own reminder, autostart, data-path, edit and notice state and
-fetches those settings itself over IPC on mount. Both mount and unmount with the
+fetches those settings itself through `api.ts` on mount. Both mount and unmount with the
 view, so their local state resets when the user switches views.
 
 ## Reload
@@ -1627,7 +1533,7 @@ funnelled through `api.errorText` into the `error` state.
 Both switch to the calendar view and bump `focusTick`, but only the first one
 moves the selection:
 
-- the `open-input` message from the main process, subscribed with
+- the `open-input` event from Rust, subscribed with
   `api.onOpenInput(openInput)` — the effect returns that call directly, because it
   hands back its own unsubscribe (see
   [renderer-events](../interface/renderer-events.md)) — plus the one-shot
@@ -1640,8 +1546,8 @@ moves the selection:
   `Ctrl+Alt+N` mở từ mọi nơi, and since the amount field is focused on mount,
   Ctrl+N mostly matters after focus has moved elsewhere.
 
-The system-wide **Ctrl+Alt+N** is not a renderer listener: the main process
-registers it and runs `openInput()`, so it arrives here as the first path above —
+The system-wide **Ctrl+Alt+N** is not a frontend listener: `lib.rs` registers it
+and runs `reminder::open_input`, so it arrives here as the first path above —
 `open-input`, selection reset to today. See
 [tray-and-window-lifecycle](tray-and-window-lifecycle.md).
 
@@ -1733,7 +1639,7 @@ deliberate choice — no comment in the code states the intent.
 - [date-and-money-formats](../data/date-and-money-formats.md)
 
 ### [behavior] Expense Entry Form and Day Detail  [confirmed]
-*`behavior/expense-entry-form.md` - How an expense is entered and validated in the UI, and how the selected day is listed. - status: active - source: src/components/ExpenseForm.tsx, src/components/DayDetail.tsx, src/lib/quick-entry.ts, src/lib/format.ts, src/lib/api.ts, electron/preload.cjs:13-17 - keywords: ExpenseForm, DayDetail, QUICK_AMOUNTS, groupDigits, scaleAmount, MAX_AMOUNT, defaultCategoryId, categoryAtShortcut, LAST_CATEGORY_KEY, last_category_id, SAVED_MS, hideWindow, requestSubmit, aria-keyshortcuts, focusTick, radiogroup, onDelete*
+*`behavior/expense-entry-form.md` - How an expense is entered and validated in the UI, and how the selected day is listed. - status: active - source: src/components/ExpenseForm.tsx, src/components/DayDetail.tsx, src/lib/quick-entry.ts, src/lib/format.ts, src/lib/api.ts:86-90, src-tauri/src/reminder.rs:198-206 - keywords: ExpenseForm, DayDetail, QUICK_AMOUNTS, groupDigits, scaleAmount, MAX_AMOUNT, defaultCategoryId, categoryAtShortcut, LAST_CATEGORY_KEY, last_category_id, SAVED_MS, hideWindow, requestSubmit, aria-keyshortcuts, focusTick, radiogroup, onDelete*
 
 # Expense Entry Form and Day Detail
 
@@ -1805,9 +1711,10 @@ the calendar view:
 - `Escape` (not already handled, no modifiers): when the form is dirty (amount,
   note or error non-empty) it clears amount, note and error and refocuses the
   amount; otherwise it calls `api.hideWindow()`, which puts the window in the tray
-  exactly like its X button. See
-  [tray-and-window-lifecycle](tray-and-window-lifecycle.md) for why this is an IPC
-  call and not `window.close()`.
+  exactly like its X button. `hideWindow` invokes the `hide_window` command — see
+  [tray-and-window-lifecycle](tray-and-window-lifecycle.md). The frontend never
+  closes the window itself (a lesson from the Electron period, recorded in
+  [platform-conversion](../rule/platform-conversion.md)).
 
 **Default category.** On mount the form reads `api.getSettings()` once and takes
 `last_category_id` (`LAST_CATEGORY_KEY`) as the remembered category when it parses
@@ -1834,8 +1741,9 @@ day is not today). The form then writes the category id to `last_category_id` wi
 category is a convenience and must not turn a successful save into an error.
 
 **On failure** the form shows `api.errorText(err)`, the bare Vietnamese sentence
-from the main process (`ExpenseForm.tsx:194-223`). This replaced the earlier
-`String(err)` path that showed an `Error: ` prefix.
+the Rust command rejected with (`ExpenseForm.tsx:194-223`). A Tauri rejection is
+already a plain string, so `errorText` passes it through; the earlier `String(err)`
+path (which showed an `Error: ` prefix under Electron) is gone.
 
 **The saved line.** It shares one fixed-height (20px) slot under the submit button
 with the shortcut hint (`Enter` lưu · `Esc` đóng · `Ctrl+Alt+N` mở từ mọi nơi). The
@@ -1869,7 +1777,7 @@ displayed total always matches the visible rows even mid-refetch.
 - [date-and-money-formats](../data/date-and-money-formats.md)
 
 ### [behavior] Settings Screen  🟡 [inferred - verify]
-*`behavior/settings-screen.md` - The single admin surface — categories, reminder, autostart, and the data folder. - status: active - source: src/components/Settings.tsx, electron/main.js:148-155 - keywords: Settings, Switch, revealDataFile, reminder_time, reminder_enabled, isAutostart, dataFilePath*
+*`behavior/settings-screen.md` - The single admin surface — categories, reminder, autostart, and the data folder. - status: active - source: src/components/Settings.tsx, src-tauri/src/reminder.rs:208-226, src/lib/api.ts:59-62 - keywords: Settings, Switch, revealDataFile, reminder_time, reminder_enabled, isAutostart, dataFilePath*
 
 # Settings Screen
 
@@ -1879,7 +1787,7 @@ displayed total always matches the visible rows even mid-refetch.
 
 Add (name required, icon optional and capped at `maxLength=4` for an emoji), inline
 edit of name + icon, and delete. A hint states that a category with existing
-expenses cannot be deleted; that guard is enforced in `electron/db.js`, and the
+expenses cannot be deleted; that guard is enforced in `src-tauri/src/db.rs`, and the
 failure arrives as a Vietnamese message through `api.errorText`. See
 [expense-and-category-rules](expense-and-category-rules.md).
 
@@ -1897,26 +1805,27 @@ See [settings-store](../data/settings-store.md).
 
 The "Khởi động cùng Windows" `Switch` calls `setAutostart`, then **re-reads**
 `isAutostart` and renders that result rather than the optimistic local value.
-🟡 *Inferred:* this is defensive — the underlying registry write can fail
-silently, and showing the toggle as on when the OS disagrees would be worse than
-showing it off. It matters more now than it did under Tauri, because
-`app.setLoginItemSettings` returns nothing and reports no error — the re-read is the
-*only* feedback.
+🟡 *Inferred:* this is defensive — showing the toggle as on when the OS disagrees
+would be worse than showing it off. Under Tauri `set_autostart` does report the
+plugin's error as a Vietnamese string (*"Không đổi được cài đặt khởi động cùng
+Windows: …"*), which the screen shows; the re-read additionally catches a write
+that "succeeded" without taking effect.
 
 The success notice does **not** follow the re-read: it is chosen from the value the
 user *requested*, so after a write the OS ignored, the switch can show off while
 the notice still says *"Ứng dụng sẽ khởi động cùng Windows."* Trust the switch,
 not the notice.
 
-🟡 *Inferred (Electron behaviour, not in the code):* in an unpackaged run this registers `electron.exe` from `node_modules`, not the
-app. Harmless in dev, but the toggle's state there says nothing about a real
-install.
+🟡 *Inferred (plugin behaviour, not in the code):* in a `tauri dev` run this
+registers `src-tauri/target/debug/quan-ly-chi-tieu.exe`, not the installed app.
+Harmless in dev, but the toggle's state there says nothing about a real install.
 
 ## Data location
 
 Shows the path from `dataFilePath` and a button calling `revealDataFile()` to open
-the containing folder. That call takes no argument — the main process supplies the
-path itself, so the renderer cannot point Explorer anywhere else. See
+the containing folder. That call takes no argument: `api.ts` asks Rust for the
+path (`data_file_path`) and hands it to the opener plugin's `revealItemInDir`, so
+the screen cannot point Explorer anywhere else. Verified working on 2026-11-24. See
 [ipc-contract](../interface/ipc-contract.md).
 
 ## Layout note
@@ -1936,30 +1845,34 @@ manual override — see [theme-tokens](../rule/theme-tokens.md).
 - [frontend-app-shell](frontend-app-shell.md)
 
 ### [behavior] Build and Dev Helper Scripts  [confirmed]
-*`behavior/build-scripts.md` - What the two Python helpers do, and which confusing failure each guard prevents. - status: active - source: docs/scripts/build-release.py, docs/scripts/build-run-dev.py, electron/main.js:41, vite.config.ts - keywords: build-release.py, build-run-dev.py, app_is_running, port_in_use, wait_for_vite, make_reminder_due, dev_port, dev-data.db*
+*`behavior/build-scripts.md` - What the two Python helpers do, and which confusing failure each guard prevents. - status: active - source: docs/scripts/build-release.py, docs/scripts/build-run-dev.py, src-tauri/tauri.conf.json - keywords: build-release.py, build-run-dev.py, app_is_running, port_in_use, make_reminder_due, dev_port, DEV_DB, NSIS_DIR, LNK1104, WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS*
 
 # Build and Dev Helper Scripts
 
 > Two scripts that exist almost entirely for their guards: each one turns a cryptic downstream failure into a sentence you can act on.
 
 Both derive the repo root from their own path (`parents[2]`), so they work from any
-working directory, and both resolve `pnpm` with `shutil.which` rather than running
-through a shell.
+working directory; both resolve `pnpm` / `cargo` with `shutil.which` rather than
+running through a shell, and reconfigure stdout/stderr to UTF-8 so Vietnamese text
+survives the Windows console. Neither puts Rust on PATH: on a machine where
+`cargo` lives only in `~/.cargo/bin`, the caller must add it first (the
+2026-11-24 runs exported it).
 
 ## build-release.py
 
 Stages, aborting immediately on any non-zero exit:
 
-1. **Guard:** check `expense-tracker.exe` is not already running (`tasklist /FI
-   IMAGENAME eq …`). *Prevents:* electron-builder failing mid-package on a locked
-   file, because the previous build's `release/win-unpacked/expense-tracker.exe`
-   is still executing.
-2. Snapshot the mtimes of existing `release/*-setup.exe` files.
+1. **Guard:** `quan-ly-chi-tieu.exe` must not be running (`tasklist /FI "IMAGENAME
+   eq …"`). *Prevents:* a bare `LNK1104` linker error — the running exe holds a
+   lock on its own file, and the linker's message never says so.
+2. Snapshot the mtimes of existing `*-setup.exe` files under
+   `src-tauri/target/release/bundle/nsis`.
 3. Resolve `pnpm`; run `pnpm install` if `node_modules` is missing.
-4. `pnpm test` (`node --test`) — skipped with `--skip-tests`.
+4. `cargo test --manifest-path src-tauri/Cargo.toml`, then `pnpm test` — both
+   skipped with `--skip-tests`.
 5. `pnpm build` (frontend bundle).
-6. `pnpm exec electron-builder --win` (NSIS installer).
-7. Find the newest `release/*-setup.exe`; fail if none exists.
+6. `pnpm tauri build` (NSIS installer).
+7. Find the newest `*-setup.exe`; fail if none exists.
 8. Print its path, size in MB, and — by comparing against the step-2 snapshot —
    whether it is actually fresh or a stale artifact from an earlier run.
 9. `--open` reveals it with `explorer.exe /select,<setup>`.
@@ -1969,68 +1882,54 @@ Stages, aborting immediately on any non-zero exit:
 | `--skip-tests` | skip stage 4 |
 | `--open` | reveal the installer in Explorer afterwards |
 
+Run on 2026-11-24: 14 cargo tests and 12 node tests passed and
+`Quản lý chi tiêu_0.1.0_x64-setup.exe` (≈2.9 MB) was produced. A first attempt
+failed at stage 6 because `tauri build` refuses mismatched Tauri npm/crate minors —
+see [dependency-pinning](../rule/dependency-pinning.md).
+
 ## build-run-dev.py
 
-This script now runs **both halves of the dev loop**, which the Tauri CLI used to do
-via `beforeDevCommand`. It starts `pnpm dev` as a child, waits for the port, runs
-Electron against it in the foreground, and terminates Vite in a `finally` block
-(escalating to `kill()` after a 5 s grace). Before that it runs `pnpm install` when
-`node_modules` is missing, and stops with an error when
-`node_modules/.bin/electron.cmd` does not exist.
+Runs `pnpm tauri dev`, which itself starts Vite through `beforeDevCommand` and
+rebuilds/restarts the app on a `src-tauri` edit. The dev database is
+`src-tauri/target/debug/data.db` (`DEV_DB`).
 
-The dev port is **read live** from `vite.config.ts` by regex (`port:\s*(\d+)`,
-fallback 1430), so the script's own probe and wait cannot drift from the real
-config. The dev database is
-`dev-data.db` at the repo root — the same path `electron/main.js` uses whenever
-`app.isPackaged` is false.
-
-**Guard 1:** before starting, probe the port across *every* address
+**Guard:** before starting, probe the Vite port across *every* address
 `socket.getaddrinfo("localhost", port)` returns. An IPv4-only probe would report the
-port free because Vite binds `[::1]`. *Prevents:* starting a second dev server that
-dies on `strictPort`, with the real cause buried.
-
-**Guard 2:** `wait_for_vite` polls the same probe for up to 60 s and, on each pass,
-checks whether the Vite child has already exited. *Prevents:* Electron opening a
-window on a dead URL and showing a blank page — the symptom that looks like a
-frontend bug and is not.
-
-**What the probe does not cover — the hard-coded 1430.** Electron does not learn
-the port from the script: `electron/main.js` loads `ELECTRON_RENDERER_URL` and
-falls back to a literal `http://localhost:1430`, and the script sets no
-`ELECTRON_RENDERER_URL` (it passes its own environment through unchanged). Change
-the port in `vite.config.ts` and both guards follow the new port and pass, while
-Electron still loads 1430 and opens a blank window. The only link between the two
-numbers is a comment in `vite.config.ts`.
+port free because Vite binds `[::1]`. *Prevents:* a second dev server that dies on
+`strictPort`, with the real cause buried. The port is read from `vite.config.ts`
+by regex (`port:\s*(\d+)`, fallback 1430).
 
 | Flag | Effect |
 |---|---|
-| `--reset-db` | delete `dev-data.db` first |
-| `--autostart` | append `--autostart` to the Electron command line |
-| `--remind-now` | force the reminder due (below); needs an existing dev database |
-| `--cdp[=PORT]` | append `--remote-debugging-port=<PORT>`, default 9222 |
+| `--reset-db` | delete the dev database first |
+| `--autostart` | pass `--autostart` through as `tauri dev -- -- --autostart` (the first `--` is eaten by `tauri dev`) |
+| `--remind-now` | force the reminder due (below) |
+| `--cdp[=PORT]` | set `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS=--remote-debugging-port=<PORT>`, default 9222 |
 
-`--reset-db` and `--remind-now` together is a hard error, checked before anything
-runs: the reminder settings live in the database that `--reset-db` deletes.
+Also: runs `pnpm install` when `node_modules` is missing. `--reset-db` together with
+`--remind-now` is a hard error, checked before anything runs — the reminder
+settings live in the database `--reset-db` deletes. Verified 2026-11-24:
+`--cdp` brought the app up with its page on `http://127.0.0.1:9222/json`.
 
-Without a dev database, `--remind-now` prints a warning (*"no dev database yet"*)
-and skips the reminder setup; the dev run itself still continues.
+**`make_reminder_due()`** opens the dev database with `sqlite3` and: upserts
+`reminder_time = "00:01"`, upserts `reminder_enabled = "1"`, deletes the
+`reminder_last_fired` row, deletes every `expenses` row whose `spent_on` is today
+(printing the count), then commits. The app should fire within 30 seconds — see
+[reminder-scheduler](reminder-scheduler.md). Without a dev database it only prints
+a warning and the dev run continues without the reminder setup.
 
-**`make_reminder_due()`** opens the dev database with `sqlite3` and, in one
-transaction: upserts `reminder_time = "00:01"`, upserts `reminder_enabled = "1"`,
-deletes the `reminder_last_fired` row, and deletes every `expenses` row whose
-`spent_on` is today (printing the count). The app should then fire within 30
-seconds — see [reminder-scheduler](reminder-scheduler.md).
+## The couplings to watch
 
-## The coupling to watch
-
-🟢 `make_reminder_due` writes **raw SQL against the real schema** — the `settings`
-key/value convention, the three reminder key names, and `expenses.spent_on`. There
-is no shared constant and no schema-version check between this script and
-`electron/db.js`. Rename a reminder **key** and the script keeps exiting zero while
-silently failing to make the reminder fire. Rename the `settings` or `expenses`
-**table**, or a column it names, and `sqlite3` raises instead, so the script stops
-with a traceback and a non-zero exit before the dev run starts. A schema rename
-should grep `docs/scripts/build-run-dev.py` as a caller.
+- 🟢 `make_reminder_due` writes **raw SQL against the real schema** — the
+  `settings` key/value convention, the three reminder key names, and
+  `expenses.spent_on`. There is no shared constant. Renaming a **key** makes the
+  script keep exiting zero while silently failing to make the reminder fire;
+  renaming the `settings` / `expenses` table or the `spent_on` column fails
+  loudly instead (`sqlite3.OperationalError`). A schema rename should grep this
+  script as a caller.
+- 🟢 The port probe reads `vite.config.ts`, but `tauri.conf.json` hard-codes
+  `devUrl: http://localhost:1430`. Changing the Vite port alone gives a probe that
+  agrees with Vite and a webview pointed at the old, dead URL.
 
 ## See also
 
@@ -2039,7 +1938,7 @@ should grep `docs/scripts/build-run-dev.py` as a caller.
 - [settings-store](../data/settings-store.md)
 
 ### [rule] Fast, Clean Expense Entry  [confirmed]
-*`rule/fast-entry-goal.md` - The product goal every change is judged against - logging an expense must be fast, keyboard-only and uncluttered. - status: active - source: conversation, src/components/ExpenseForm.tsx, src/lib/quick-entry.ts, electron/main.js:38-40, electron/main.js:246, electron/main.js:283-294 - keywords: product goal, input time, fast entry, keyboard-first, quick capture, clean UI, Ctrl+Alt+N*
+*`rule/fast-entry-goal.md` - The product goal every change is judged against - logging an expense must be fast, keyboard-only and uncluttered. - status: active - source: conversation, src/components/ExpenseForm.tsx, src/lib/quick-entry.ts, src-tauri/src/lib.rs:8-33, src-tauri/src/lib.rs:100-109, src-tauri/src/reminder.rs:198-206 - keywords: product goal, input time, fast entry, keyboard-first, quick capture, clean UI, Ctrl+Alt+N*
 
 # Fast, Clean Expense Entry
 
@@ -2089,11 +1988,13 @@ The decision is the owner's (source `conversation`); the code that meets it, as 
 - `src/components/ExpenseForm.tsx` — focus on open, `k`/`tr` suffixes, the
   category radiogroup and `Alt+1…9`, the remembered category, the saved line, Esc.
 - `src/lib/quick-entry.ts` — the pure decisions behind those, unit-tested.
-- `electron/main.js` — the system-wide `Control+Alt+N` registration and the
-  `hide-window` channel.
+- `src-tauri/src/lib.rs` — the system-wide `ctrl+alt+n` registration
+  (`register_quick_entry`); `src-tauri/src/reminder.rs` — the `hide_window`
+  command Esc uses.
 
-The standard path was walked end to end on 2026-11-24 against a dev run: real
-Ctrl+Alt+N from the hidden tray state, `15k`, Enter, Esc; see
+The standard path was walked end to end on 2026-11-24 against a `tauri dev` run
+(and before that against the Electron build): Esc to the tray, a real OS-level
+Ctrl+Alt+N from the hidden state, `50k`, Enter; see
 [expense-entry-form](../behavior/expense-entry-form.md) and
 [tray-and-window-lifecycle](../behavior/tray-and-window-lifecycle.md).
 
@@ -2113,49 +2014,42 @@ this goal decides between their suggestions when they conflict.
 - [ui-conventions](ui-conventions.md)
 
 ### [rule] Errors Are Vietnamese Sentences  [confirmed]
-*`rule/vietnamese-error-strings.md` - Every failure that can reach a user is a finished Vietnamese sentence, not a code. - status: active - source: electron/db.js, electron/main.js:193-223, electron/main.js:268-278, electron/preload.cjs:13-17, src/lib/api.ts:103-108, src/App.tsx, src/components/ExpenseForm.tsx:194-223, src/components/Settings.tsx:84-92 - keywords: errorText, ok error envelope, sqlErr, showErrorBox, role alert, setSetting*
+*`rule/vietnamese-error-strings.md` - Every failure that can reach a user is a finished Vietnamese sentence, not a code. - status: active - source: src-tauri/src/db.rs, src-tauri/src/reminder.rs:198-226, src-tauri/src/lib.rs:35-69, src/lib/api.ts:85-90, src/App.tsx, src/components/ExpenseForm.tsx:194-223, src/components/Settings.tsx:84-92 - keywords: errorText, Result String, sql_err, with_conn, role alert, setSetting, hideWindow*
 
 # Errors Are Vietnamese Sentences
 
-> The main process throws an `Error` whose `message` is a finished Vietnamese sentence meant for direct display; anything else arriving at the renderer is a bug.
+> Every Rust command returns `Result<_, String>` where the error is a finished Vietnamese sentence meant for direct display; anything else arriving at the webview is a bug.
 
 ## The convention
 
-Every error `electron/db.js` throws is `new Error(<Vietnamese sentence>)` — a
-complete sentence a user can act on, never an error code, never an enum, never
-English. Where it helps, the message names the offending value or path and suggests
-the fix (the database-open failure names the path and suggests reinstalling
-somewhere writable).
+Every error `db.rs` and `reminder.rs` return to the webview is a `String` holding a
+complete sentence a user can act on — never an error code, never an enum, never
+English. Where it helps, the message names the offending value or path and
+suggests the fix (the database-open failure names the folder and suggests
+reinstalling somewhere writable).
 
-Internal failures are wrapped the same way: `sqlErr` formats any driver error as
-*"Lỗi cơ sở dữ liệu: {e.message}"*. The Rust-era *"Cơ sở dữ liệu đang bị khóa."*
-is gone with the mutex that produced it.
+Internal failures are wrapped the same way: `sql_err` formats any rusqlite error as
+*"Lỗi cơ sở dữ liệu: {e}"*; a poisoned connection mutex becomes *"Cơ sở dữ liệu
+đang bị khóa."* (`with_conn!`); plugin failures in `hide_window`, `is_autostart`
+and `set_autostart` are prefixed with a Vietnamese sentence before the detail.
 
 ## Carrying the message across IPC
 
-`ipcMain.handle` does **not** preserve a thrown message: it reaches the renderer as
-`Error invoking remote method 'x': Error: <message>`, with the Vietnamese buried in
-the middle. So the message is carried as data, not as a throw:
+Tauri rejects the `invoke` promise with the command's `Err` value itself, so the
+webview receives the bare Vietnamese string — no wrapper, no `Error:` prefix.
+Observed on 2026-11-24 for a duplicate category name (`typeof e === "string"`).
+There is no envelope to maintain; see [ipc-contract](../interface/ipc-contract.md).
 
-```
-main.js   handle()  ->  { ok: false, error: e.message }
-preload   call()    ->  throw new Error(result.error)
-```
+One failure never reaches the webview at all: a database that will not open (or
+settings that cannot be seeded) fails in `run()` before the builder exists. `fatal`
+shows that Vietnamese message in a native message box and exits — a release build
+has no console — see [app-startup](../behavior/app-startup.md).
 
-The renderer therefore sees exactly what Tauri's `invoke` used to reject with. This
-envelope exists for this reason alone — it is not defensive plumbing to simplify
-away. See [ipc-contract](../interface/ipc-contract.md).
+## The frontend gate
 
-One failure never reaches the renderer at all: a database that will not open
-happens before any window exists, so it goes to `dialog.showErrorBox` and the app
-exits with code 1.
-
-## The renderer gate
-
-`api.errorText(e)` is the one place a rejection is turned into display text.
-Its documented invariant is exactly the rule above: a `string` rejection *is* the
-message; an `Error` object contributes its `.message`; anything else falls back to a
-generic Vietnamese "unknown error".
+`api.errorText(e)` is the one place a rejection is turned into display text. A
+`string` rejection *is* the message; an `Error` object contributes its `.message`;
+anything else falls back to a generic Vietnamese "unknown error".
 
 `App.tsx` routes its load and delete failures through it into an `error` string
 rendered with `role="alert"`. `Settings.tsx` routes every failure through a local
@@ -2164,48 +2058,42 @@ error/notice line with `role="status"`. `ExpenseForm.tsx` keeps its own `error`
 string, rendered with `role="alert"`, and fills it with `api.errorText(err)` when a
 save is rejected.
 
-Do not format a main-process error inside a component — add it in `electron/db.js`,
-or route the rejection through `errorText`.
+Do not format a backend error inside a component — add it in Rust, or route the
+rejection through `errorText`.
 
 **Exception: checks made before any call.** A component may set its own Vietnamese
-message when it refuses input without calling the main process at all: the amount
-and category checks in `ExpenseForm` and the blank-name check when adding a category
-in `Settings`. Those strings are written in the component.
+message when it refuses input without calling Rust at all: the amount and category
+checks in `ExpenseForm` and the blank-name check when adding a category in
+`Settings`. Those strings are written in the component.
 
-## Known violations
+## Deliberately silent
 
-Fixed on 2026-11-24: `ExpenseForm` used to store `String(err)`, which rendered as
-`"Error: <message>"`; it now goes through `errorText`.
+Not violations, but worth knowing:
 
-Deliberately silent, not a violation: after a successful save the form writes the
-remembered category with `setSetting` and swallows a failure — a convenience write
-must not turn a saved expense into an error. The same goes for `hideWindow()` on
-Esc. See [expense-entry-form](../behavior/expense-entry-form.md).
-
-- 🟢 **The pending-input check is swallowed.** `App.tsx` calls `takePendingInput()`
-  on mount with an empty `catch`, so a failure there shows nothing at all.
-- 🟢 **Autostart reports no error of its own.** `setAutostart` / `isAutostart`
-  surface no Vietnamese message on failure, because `app.setLoginItemSettings`
-  reports none; the Settings screen's re-read is the only feedback.
-- 🟢 **The reminder tick logs in English.** `safeTick` writes a failed tick to
-  `console.error` — deliberately, since it is a developer signal with no
-  user-facing surface.
+- after a successful save the form writes the remembered category with
+  `setSetting` and swallows a failure — a convenience write must not turn a saved
+  expense into an error; the same for `hideWindow()` on Esc. See
+  [expense-entry-form](../behavior/expense-entry-form.md);
+- `App.tsx` calls `takePendingInput()` on mount with an empty `catch`, so a failure
+  there shows nothing;
+- the reminder thread prints a failed tick to stderr in English
+  (`reminder tick failed: …`), and a global-shortcut registration failure likewise
+  — developer signals with no user-facing surface.
 
 ## Consequences to keep in mind
 
-- **Some messages are load-bearing for tests.** `electron/db.test.js` matches
-  message substrings for the delete guard, missing rows and duplicate names (e.g.
-  `/đã tồn tại/`), so rewording those can fail a test. That is intentional — see
+- **Some messages are load-bearing for tests.** The Rust tests match substrings for
+  the delete guard (`"Không thể xóa"`) and duplicate names (`"đã tồn tại"`), so
+  rewording those fails `cargo test`. That is intentional — see
   [testing-conventions](testing-conventions.md).
-- **Rewording is a user-visible change.** Treat a message edit as a UI change, not a
-  refactor.
+- **Rewording is a user-visible change.** Treat a message edit as a UI change, not
+  a refactor.
 - **There is no i18n layer.** The app is Vietnamese-only; the NSIS installer offers
-  an English option (`installerLanguages` includes `en_US`), but the application
-  itself does not.
+  Vietnamese and English (`languages`), but the application itself does not.
 
 ## See also
 
-- [ipc-contract](../interface/ipc-contract.md) — the exact strings per channel
+- [ipc-contract](../interface/ipc-contract.md) — the exact strings per command
 - [expense-and-category-rules](../behavior/expense-and-category-rules.md)
 
 ### [rule] Theme Tokens and Global CSS  [confirmed]
@@ -2324,82 +2212,79 @@ amount also carries the `.money` class for tabular figures.
 - [date-and-money-formats](../data/date-and-money-formats.md)
 - [expense-entry-form](../behavior/expense-entry-form.md)
 
-### [rule] Dev and Release Commands  🟡 [inferred - verify]
-*`rule/dev-and-release-commands.md` - Which command to run for which job, and when to prefer the Python helper. - status: active - source: README.md, package.json, docs/scripts/build-release.py, docs/scripts/build-run-dev.py, docs/scripts/bump-version.py - keywords: pnpm dev, pnpm dev:app, pnpm test, pnpm dist, build-release.py, build-run-dev.py*
+### [rule] Dev and Release Commands  [confirmed]
+*`rule/dev-and-release-commands.md` - Which command to run for which job, and when to prefer the Python helper. - status: active - source: package.json, src-tauri/tauri.conf.json, docs/scripts/build-release.py, docs/scripts/build-run-dev.py, docs/scripts/bump-version.py - keywords: pnpm tauri dev, pnpm tauri build, pnpm build, pnpm test, cargo test, cargo fmt, cargo clippy, build-release.py, build-run-dev.py, --cdp*
 
 # Dev and Release Commands
 
-> A dev run needs **two** processes now, which is exactly why `build-run-dev.py` is the sanctioned path — it starts both and adds the guards that turn a cryptic failure into a sentence.
+> The raw commands work, but the two Python helpers are the sanctioned path — they add the guards that turn a cryptic failure into a sentence.
 
 ## Raw commands
 
 ```
-pnpm install     # dependencies (downloads Electron once, ~100 MB)
-pnpm dev         # Vite dev server on :1430 — half of a dev run
-pnpm dev:app     # Electron against that server — the other half, second terminal
-pnpm build       # tsc + vite build — frontend check only, not an app build
-pnpm test        # node --test over electron/*.test.js
-pnpm dist        # pnpm build + electron-builder --win --publish never → release/
+pnpm install                     # frontend dependencies
+pnpm tauri dev                   # run the whole app in dev (starts Vite itself)
+pnpm build                       # tsc + vite build — frontend check only, not an app build
+pnpm test                        # node --test over src/lib/*.test.js
+cd src-tauri && cargo test       # the Rust tests
+cd src-tauri && cargo fmt --check && cargo clippy --all-targets -- -D warnings
+pnpm tauri build                 # release build + NSIS installer
+pnpm tauri icon app-icon.svg     # regenerate the icon set
 ```
 
-`pnpm dist` passes `--publish never`, so electron-builder never tries to upload
-anything; the release workflow publishes with `gh` instead.
-
-The Tauri CLI used to start Vite for you via `beforeDevCommand`. Nothing does that
-now: `pnpm dev:app` against no dev server opens a window on a dead URL and shows a
-blank page. Run both, or use the helper.
+`pnpm dev` alone starts only Vite — useful almost never; use `pnpm tauri dev`.
+Rust must be on PATH for anything that compiles (`~/.cargo/bin` on the owner's
+machine is not on every shell's default PATH).
 
 ## Preferred: the helpers
 
 ```
-python docs/scripts/build-release.py              # tests -> frontend -> NSIS
+python docs/scripts/build-release.py              # cargo test + pnpm test -> frontend -> NSIS
 python docs/scripts/build-release.py --skip-tests --open
 
-python docs/scripts/build-run-dev.py              # starts BOTH halves
+python docs/scripts/build-run-dev.py              # run dev
 python docs/scripts/build-run-dev.py --reset-db   # wipe the dev DB, start from empty
 python docs/scripts/build-run-dev.py --remind-now --autostart
-python docs/scripts/build-run-dev.py --cdp        # DevTools at http://127.0.0.1:9222
+python docs/scripts/build-run-dev.py --cdp        # DevTools / CDP at http://127.0.0.1:9222
 ```
 
 Use `--remind-now --autostart` to reproduce the awkward case by hand: logged into
-Windows, reminder time already passed, nothing entered yet. `--remind-now` sets the
-reminder to 00:01 and deletes today's entries, and it needs an existing
-`dev-data.db` — with no dev database yet it only prints a warning, so run once
-first. `--reset-db` and `--remind-now` cannot be combined: the script refuses,
-because the reminder settings live in the database `--reset-db` deletes.
+Windows, reminder time already passed, nothing entered yet. `--remind-now` needs an
+existing dev database — with none it only prints a warning, so run once first.
+`--reset-db` and `--remind-now` cannot be combined.
 
-`build-release.py` does **not** call `pnpm dist`. It runs `pnpm test` (unless
-`--skip-tests`), `pnpm build`, then `pnpm exec electron-builder --win` directly —
-without `--publish never`. It also refuses to start while `expense-tracker.exe` is
-running, since the running copy locks its own `.exe` under `release/win-unpacked`.
-
-What the helpers add over the raw commands, and why it is worth the indirection, is
-in [build-scripts](../behavior/build-scripts.md).
+What the helpers add over the raw commands is in
+[build-scripts](../behavior/build-scripts.md).
 
 ## Where the artifacts land
 
 | Thing | Path |
 |---|---|
-| Installer | `release/expense-tracker-<version>-setup.exe` |
-| Unpacked app | `release/win-unpacked/` |
-| Dev database | `dev-data.db` at the repo root |
+| Installer | `src-tauri/target/release/bundle/nsis/Quản lý chi tiêu_<version>_x64-setup.exe` |
+| Dev exe | `src-tauri/target/debug/quan-ly-chi-tieu.exe` |
+| Dev database | `src-tauri/target/debug/data.db` |
 | Installed database | next to the installed `.exe` |
 
-`release/` and `dev-data.db` are both gitignored.
+All of `src-tauri/target/` is ignored by `src-tauri/.gitignore`.
 
-## Debugging the renderer
+## Debugging and driving the webview
 
-There is no menu and therefore no F12. Append `--remote-debugging-port=9222`
-(or use `--cdp`) and attach a Chromium DevTools client to
-`http://127.0.0.1:9222`. That also makes the renderer scriptable over CDP.
-🟡 inferred: this is said to be how the Electron port was verified end to end; no
-commit or file records that run.
+There is no menu and therefore no F12. `build-run-dev.py --cdp` sets
+`WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS=--remote-debugging-port=9222`; attach a
+Chromium DevTools client to `http://127.0.0.1:9222`, or drive the page over CDP
+(real key events via `Input.dispatchKeyEvent`, state via `Runtime.evaluate`). That
+is how the Tauri build was verified on 2026-11-24. In dev, `import('/src/lib/api.ts')`
+from the page reaches the same bridge the components use. For an OS-level check of
+the global shortcut, send the keys with Win32 `keybd_event` and read the window by
+its title — see [tray-and-window-lifecycle](../behavior/tray-and-window-lifecycle.md).
 
 ## Version numbers
 
-The version lives in `package.json` and nowhere else. Set it with
-`python docs/scripts/bump-version.py <version>`, which also writes the README badge
-and the changelog section. Full flow in [release-process](release-process.md).
+The version lives in `src-tauri/Cargo.toml` and nowhere else. Set it with
+`python docs/scripts/bump-version.py <version>`, which also writes `Cargo.lock`,
+the README badge and the changelog section (dry-run on a scratch copy 2026-11-24:
+all four updated). Full flow in [release-process](release-process.md). Dependency
+versions follow [dependency-pinning](dependency-pinning.md).
 
 ## See also
 
@@ -2407,21 +2292,21 @@ and the changelog section. Full flow in [release-process](release-process.md).
 - [ci-pipeline](ci-pipeline.md)
 - [release-process](release-process.md)
 
-### [rule] CI Pipeline  🟡 [inferred - verify]
-*`rule/ci-pipeline.md` - When CI runs, which gates it applies in what order, and what it deliberately skips. - status: active - source: .github/workflows/ci.yml, package.json, src/lib/quick-entry.ts - keywords: check job, windows-latest, cancel-in-progress, pnpm build, pnpm test, frozen-lockfile*
+### [rule] CI Pipeline  [confirmed]
+*`rule/ci-pipeline.md` - When CI runs, which gates it applies in what order, and what it deliberately skips. - status: active - source: .github/workflows/ci.yml, package.json - keywords: check job, windows-latest, cancel-in-progress, pnpm build, pnpm test, cargo fmt, clippy, cargo test, rust-cache, frozen-lockfile*
 
 # CI Pipeline
 
-> One `check` job on `windows-latest` with six steps: checkout, pnpm, node, install, type-check + bundle, test. It skips the installer, which is the whole reason it stays short.
+> One `check` job on `windows-latest`: install, type-check + bundle the frontend, run the frontend unit tests, then rustfmt, clippy and the Rust tests. It skips the installer, which is the whole reason it stays short.
 
 This doc covers the **check** workflow. The separate release workflow is in
 [release-process](release-process.md).
 
 ## Triggers
 
-Runs on `push` to **every branch** (`branches: ['**']` — deliberate, so a branch is
+Runs on `push` to **every branch** (`branches: ["**"]` — deliberate, so a branch is
 checked before it ever becomes a PR) and on `pull_request`. Tags are excluded: a
-version tag belongs to the release workflow, which runs the same gates itself.
+version tag belongs to the release workflow, which runs the tests itself.
 
 A `concurrency` group keyed `${{ github.workflow }}-${{ github.ref }}` with
 `cancel-in-progress: true` kills a stale run when a newer push lands on the same
@@ -2429,19 +2314,13 @@ ref.
 
 The job carries an `if` guard so a **same-repo** pull request does not run twice:
 it executes on `pull_request` only when the head repo differs from the base repo,
-i.e. only for fork PRs. A same-repo PR is already covered by its push run, which
-reports on the same head commit.
+i.e. only for fork PRs. A same-repo PR is already covered by its push run.
 
 ## Runner
 
-`windows-latest`, because the product ships only a Windows NSIS installer. Note
-this repo is private, so Windows minutes bill at 2×.
-
-🟡 Nothing in the check job is actually Windows-specific any more — the Rust
-toolchain that made the choice load-bearing is gone, and `pnpm test` runs on plain
-Node. Moving to `ubuntu-latest` would cut the bill; the cost is that CI would then
-run on an OS the product never ships to. Left on Windows deliberately, not by
-inertia.
+`windows-latest`, because the product ships only a Windows NSIS installer and, on
+Windows, Tauri needs no system packages installed first. The repo is private, so
+Windows minutes bill at 2×.
 
 ## Gates, in order
 
@@ -2452,39 +2331,39 @@ inertia.
 | 3 | `actions/setup-node@v4` | node 22, `cache: pnpm` |
 | 4 | `pnpm install --frozen-lockfile` | |
 | 5 | `pnpm build` | tsc + vite — catches type errors and unused locals |
-| 6 | `pnpm test` | `node --test` over `electron/*.test.js` and `src/lib/*.test.js` |
+| 6 | `pnpm test` | `node --test` over `src/lib/*.test.js` |
+| 7 | `dtolnay/rust-toolchain@stable` | components `rustfmt`, `clippy` |
+| 8 | `Swatinem/rust-cache@v2` | workspace `src-tauri` |
+| 9 | `cargo fmt --check` | in `src-tauri` |
+| 10 | `cargo clippy --all-targets -- -D warnings` | any warning fails the job |
+| 11 | `cargo test` | in `src-tauri` |
 
-Any failing step fails the job.
+Any failing step fails the job. Every one of these commands passed locally on
+2026-11-24 on the `build/tauri-platform` branch; the workflow itself has not yet run
+on GitHub for that branch (not pushed).
 
-**Step 6 needs no Electron binary and no display.** Neither `db.js` nor
-`reminder.js` imports `electron`: `db.js` uses only `node:sqlite`, and
-`reminder.js` imports nothing at all. That is exactly what makes this one line
-instead of a headless-display setup. Breaking that rule breaks CI. The same holds
-for `src/lib/quick-entry.ts`, which imports nothing; its tests load the `.ts` file
-through Node's type stripping (default from Node 22.18), so `node-version: 22`
-must keep resolving to a 22.x at or past that release.
-See [tech-stack-and-layout](../architecture/tech-stack-and-layout.md).
-
-Step 4 runs Electron's postinstall, because `package.json` lists `electron` under
-`pnpm.onlyBuiltDependencies`; that postinstall downloads the Electron binary
-(~100 MB). 🟡 inferred: `cache: pnpm` caches the pnpm store, not Electron's own
-download cache, so the download likely happens on every run even though the tests
-never use the binary. The logs of past runs have expired, so this is unconfirmed;
-on the 2026-08-16 run the whole install step took 14 s.
+**Step 6 needs no display and no Rust.** `src/lib/quick-entry.ts` imports nothing,
+and its tests load the `.ts` file through Node's type stripping (default from Node
+22.18), so `node-version: 22` must keep resolving to a 22.x at or past that
+release. See [testing-conventions](testing-conventions.md).
 
 ## Deliberately not in the check job
 
-electron-builder / NSIS bundling. It costs minutes of Windows runner time on every
-push, and it is the release workflow's job. There is also no Linux or macOS leg —
-the product does not ship there.
+`tauri build` / NSIS bundling. It costs minutes of Windows runner time on every
+push, and `docs/scripts/build-release.py` produces the installer on demand. There
+is also no Linux or macOS leg — the product does not ship there.
 
-The consequence: **a normal push never proves the installer builds.** That only
-happens on a version tag, or from a local `build-release.py` run.
+The consequences:
 
-🟡 Also absent: any linter or formatter. The Rust side had `cargo fmt --check` and
-`clippy -D warnings`; there is no ESLint or Prettier equivalent configured, so
-`electron/` is checked by nothing but the tests, and `src/` by nothing but `tsc`.
-That is a real gate the conversion dropped.
+- **A normal push never proves the installer builds.** That only happens on a
+  version tag or a local `build-release.py` run.
+- **A Tauri npm/crate version mismatch passes CI.** Only the bundle step checks it
+  (see [dependency-pinning](dependency-pinning.md)), so it would first fail in the
+  release workflow.
+
+🟡 Also absent on the frontend: any linter or formatter (no ESLint, no Prettier) —
+`src/` is checked by `tsc` and the unit tests only. The Rust side has rustfmt and
+clippy.
 
 ## See also
 
@@ -2508,7 +2387,7 @@ commit records the branch. Topic branches are kept after merging, not deleted.
 - 🟡 inferred: `main` is meant to be the release branch. No history supports this
   yet (see below).
 - 🟡 inferred: the prefixes `fix/`, `ci/` and `docs/` follow the same naming. Only
-  `feat/` and `chore/` branches have ever existed.
+  `feat/`, `chore/` and `build/` branches have ever existed.
 
 ## Branch flow — what history shows
 
@@ -2524,7 +2403,12 @@ As of 2026-11-24:
   merge commit.
 - **The Electron conversion went straight onto `developing`** as three commits
   (`build(electron)`, `ci(build)`, `docs(memory)`), with no topic branch and no
-  merge commit — an exception to the topic-branch flow above.
+  merge commit — an exception to the topic-branch flow above. So did the
+  fast-entry work on 2026-11-24 (`feat(entry)`, `docs(memory)`, `docs(readme)`).
+- **The move back to Tauri uses a topic branch**, `build/tauri-platform`, cut from
+  `developing` at `5333ae8` (owner decision, 2026-11-24): `build(tauri)`,
+  `fix(deps)`, `ci(build)`, `feat(entry)`, then the docs commit; to be merged into
+  `developing` with `--no-ff` after review. `build/` is a new prefix in this repo.
 
 ## Commit messages
 
@@ -2536,8 +2420,9 @@ Types actually used so far: `feat`, `fix`, `chore`, `build`, `ci`, `style`,
 used yet.
 
 Scopes actually used so far: `ui`, `db`, `reminder`, `settings`, `icon`,
-`installer`, `scripts`, `dev`, `app`, `release`, `memory`, `build`, `src-tauri`
-(the Rust crate, now removed) and `electron` (the main process that replaced it).
+`installer`, `scripts`, `dev`, `app`, `release`, `memory`, `build`, `entry`,
+`readme`, `deps`, `src-tauri` and `tauri` (the Rust crate), and `electron` (the
+main process of the Electron period, since removed).
 Two commits carry no scope (`chore: initialize repository` and the first `ci:`
 commit).
 
@@ -2572,149 +2457,114 @@ gets to run on it.
 - [dev-and-release-commands](dev-and-release-commands.md)
 - [release-process](release-process.md)
 
-### [rule] Testing Conventions  🟡 [inferred - verify]
-*`rule/testing-conventions.md` - Where tests live, what they run against, and what they deliberately assert on. - status: active - source: electron/db.test.js, electron/reminder.test.js, src/lib/quick-entry.test.js, package.json, tsconfig.json - keywords: node:test, node --test, DatabaseSync :memory:, initSchema, shouldRemind, assert.throws, quick-entry.test.js, type stripping*
+### [rule] Testing Conventions  [confirmed]
+*`rule/testing-conventions.md` - Where tests live, what they run against, and what they deliberately assert on. - status: active - source: src-tauri/src/db.rs:481-618, src-tauri/src/reminder.rs:228-286, src/lib/quick-entry.test.js, src/lib/quick-entry.ts, package.json, tsconfig.json - keywords: cargo test, cfg(test), open_in_memory, init_schema, should_remind, node:test, node --test, type stripping, quick-entry.test.js, assert contains*
 
 # Testing Conventions
 
-> `node:test` only, one file per module under test, running against an in-memory SQLite and, where the wording matters, asserting on the Vietnamese message text. No framework, no fixtures, no mocks.
+> Rust unit tests beside the code they cover, against an in-memory SQLite and pure functions; plain `node:test` for the frontend's pure helpers. No framework, no fixtures, no mocks.
 
 ## What exists
 
-28 tests in three files beside the modules they cover (9 + 7 in `electron/`, 12 in
-`src/lib/`):
+26 tests: 14 in Rust (`cargo test` — 8 in `db.rs`, 6 in `reminder.rs`), 12 in
+`src/lib/quick-entry.test.js` (`pnpm test`). All passed on 2026-11-24.
 
-- **`electron/db.test.js`** — seeding idempotence, month aggregation, the joined
-  row shape and ordering, insert/delete validation, `validDate` including impossible
-  days, the delete-guard, deleting a missing row, the duplicate-name path (both on
-  insert and on rename), settings round-trip.
-- **`electron/reminder.test.js`** — `shouldRemind` across its whole truth table:
+- **`db.rs` `mod tests`** — seeding idempotence, month aggregation (per-day and
+  per-month totals, another month not leaking in, `day_total`), insert validation
+  (amount, malformed date, month 13, unknown category), `rejects_dates_that_do_not_exist`
+  (Feb 29/31 in a common year, Apr 31, month 00, day 00; Feb 29 in a leap year
+  accepted), `renaming_onto_an_existing_name_reports_the_duplicate`, the delete
+  guard (refused while an expense remains, allowed after), unique and non-blank
+  names, settings round-trip.
+- **`reminder.rs` `mod tests`** — `should_remind` across its whole truth table:
   silent before the time, fires at and after it, a previous day's stamp does not
-  block, silent once something is logged, fires only once per day, a table test for
-  malformed times, boundary parsing (`00:00`, `23:59`, whitespace-padded), and
-  `dateKey` staying on the local day.
-- **`src/lib/quick-entry.test.js`** — the entry form's pure helpers: `k` / `t` /
-  `m` scaling (case-insensitive), non-multiplier keys, an empty amount, the
-  `MAX_AMOUNT` cap; `defaultCategoryId` keeping a live selection, preferring a live
-  remembered id, falling back to the first category, and returning `null` for no
-  categories; `categoryAtShortcut` mapping `1`–`9` and ignoring everything else.
+  block, silent once something is logged, fires only once per day, a table of
+  malformed times, and `parse_hhmm` boundaries (`00:00`, `23:59`, space-padded).
+- **`src/lib/quick-entry.test.js`** — `k` / `t` / `m` scaling (case-insensitive),
+  non-multiplier keys, an empty amount, the `MAX_AMOUNT` cap; `defaultCategoryId`
+  keeping a live selection, preferring a live remembered id, falling back to the
+  first, `null` for no categories; `categoryAtShortcut` mapping `1`–`9` and
+  ignoring everything else.
 
-Run with `pnpm test`, which is `node --test "electron/*.test.js"
-"src/lib/*.test.js"`. The runner is Node's built-in — there is no vitest, no jest,
-and no test dependency in `package.json`.
+CI runs all three — see [ci-pipeline](ci-pipeline.md).
 
-**Frontend tests are plain `.js` importing the `.ts` module** (`./quick-entry.ts`,
-extension included). They rely on Node's built-in type stripping, on by default
-from Node 22.18; the local Node is 22.23 and CI's `node-version: 22` resolves to a
-current 22.x. `tsc` never sees the test files — `tsconfig.json` includes only
-`src` without `allowJs`, so `.js` files are skipped — and Vite never bundles them
-because nothing imports them. The module under test must therefore stay
-type-strippable: no enums, namespaces or parameter properties, no imports that need
-a bundler. `src/lib/quick-entry.ts` has no imports at all.
+## The conventions
 
-## The four conventions
+1. **Tests target the plain functions, never the `#[tauri::command]` wrappers.** A
+   command needs `tauri::State` or an `AppHandle`; a plain function takes a
+   `&Connection` or plain values. That split is why every query in `db.rs` takes
+   `&Connection` — see [db-module-api](../interface/db-module-api.md).
+2. **The Rust fixture is `mem()`:** `Connection::open_in_memory()` +
+   `init_schema`. No temp files, no migration step — every test starts from the
+   same eight seeded categories.
+3. **Where the wording matters, assertions match the Vietnamese text** with
+   `err.contains("…")` — the delete guard (`"Không thể xóa"`) and the duplicate name
+   on insert and on rename (`"đã tồn tại"`). That couples those tests to
+   user-facing wording on purpose: a broken error path shows up as a failing test,
+   not as a raw database string reaching the user. Input-validation cases only
+   assert `is_err()`. See [vietnamese-error-strings](vietnamese-error-strings.md).
+4. **Frontend tests are plain `.js` importing the `.ts` module** (`./quick-entry.ts`,
+   extension included), relying on Node's type stripping (default from Node 22.18).
+   `tsc` never sees them (`allowJs` off) and Vite never bundles them (nothing
+   imports them). The module under test must stay type-strippable and import-free:
+   no enums, namespaces or parameter properties, no bundler-only imports.
+5. **The node glob is quoted** in the `test` script — `node --test src/lib/` fails
+   with `MODULE_NOT_FOUND`; the quoted glob lets Node expand it.
 
-1. **Tests target the plain module functions, never the IPC handlers.** A handler
-   needs a live `app`, a `conn` and an `ipcMain`; a plain function takes a
-   `DatabaseSync`. This is the whole reason `db.js` and `reminder.js` never import
-   `electron` — see [db-module-api](../interface/db-module-api.md).
-2. **The fixture is `new DatabaseSync(":memory:")` + `initSchema`.** No temp files,
-   no fixture directory, no migration step — `initSchema` is idempotent DDL plus
-   the seed, so every test starts from the same eight seeded categories.
-3. **Where the wording matters, assertions match the Vietnamese text**, e.g.
-   `assert.throws(fn, /đã tồn tại/)`, rather than an error class or code. That
-   covers the delete guard (`/Không thể xóa/`), the missing-row messages
-   (`/Không tìm thấy …/`) and the duplicate name on insert and on rename. It is a
-   deliberate trade: it couples those tests to user-facing wording, and it is what
-   makes a broken error path visible as a failing test rather than as a raw
-   database string reaching the user. The input-validation cases — bad amount, bad
-   date, unknown category, month 13, blank category name — only assert that the
-   call throws, not what it says. See
-   [expense-and-category-rules](../behavior/expense-and-category-rules.md).
-4. **The glob is quoted in the script.** `node --test electron/` treats the
-   directory as a module and fails with `MODULE_NOT_FOUND`; `node --test
-   "electron/*.test.js"` makes Node expand it, which also survives npm handing the
-   line to `cmd.exe`.
-
-`shouldRemind` is a pure function precisely so it can be tested without a clock, a
-database, or a running app. Keep new scheduling logic on that side of the line.
+`should_remind` and the `quick-entry.ts` helpers are pure precisely so they can be
+tested without a clock, a database, a DOM or a running app. Keep new logic on that
+side of the line.
 
 ## Gaps
 
-🔴 **`src/lib/format.ts` is still untested.** The first frontend tests cover only
-`quick-entry.ts`. The compact-money formatter (with its confirmed ≥10M defect) and
-the local-date key that avoids the UTC shift are pure and can be tested the same
-way — that is the obvious next gap to close. No React component is tested.
+🔴 **`src/lib/format.ts` is untested.** Its compact-money formatter carries a
+confirmed defect at ≥10M (see [date-and-money-formats](../data/date-and-money-formats.md));
+it and the local-date helpers are pure and can be tested the same way as
+`quick-entry.ts`. No React component is tested.
 
-🔴 **Nothing tests the IPC wiring.** A channel id typo between `main.js` and
-`preload.cjs`, or a preload function missing from the `ExpenseApi` type, fails only
-at runtime — `electron/` is outside the TypeScript project (`tsconfig.json`
-includes only `src`). 🟡 inferred: the conversion is said to have checked this once
-by driving the running renderer over CDP (`window.api.listCategories()` etc.,
-against both a dev run and the packaged build); no commit or file records that run.
-Either way the check is not automated. An Electron-aware runner such as
-Playwright's `_electron` would close it.
-
-🟡 The `validDate` gap the Rust version had is now closed and covered — see
-[date-and-money-formats](../data/date-and-money-formats.md).
+🔴 **Nothing automated tests the IPC wiring.** Command names and argument keys in
+`src/lib/api.ts` are hand-written strings; a typo fails only at runtime. On
+2026-11-24 the whole bridge was exercised once by hand over CDP against a
+`tauri dev` run (every `api.ts` function, plus the keyboard flow and the global
+shortcut) — that is evidence for that commit, not a regression test.
 
 ## See also
 
-- [ci-pipeline](ci-pipeline.md) — where `pnpm test` runs
+- [ci-pipeline](ci-pipeline.md)
 - [vietnamese-error-strings](vietnamese-error-strings.md)
 
-### [rule] App Icon Regeneration  [confirmed]
-*`rule/app-icon-regeneration.md` - How to change the app icon without breaking the tray, and which three files must move together. - status: active - source: app-icon.svg, README.md, electron-builder.yml, electron/main.js:73, electron/main.js:126-127 - keywords: app-icon.svg, build/icon.ico, electron/icons/icon.png, electron/icons/tray.png, nativeImage, Tray*
+### [rule] App Icon Regeneration  🟡 [inferred - verify]
+*`rule/app-icon-regeneration.md` - How to change the app icon, which generated files to keep, and how to confirm the exe picked it up. - status: active - source: app-icon.svg, src-tauri/tauri.conf.json, src-tauri/icons/icon.ico, src-tauri/src/reminder.rs:182-184 - keywords: app-icon.svg, pnpm tauri icon, src-tauri/icons, icon.ico, default_window_icon, tray icon, cargo clean*
 
 # App Icon Regeneration
 
-> `app-icon.svg` at the repo root is the single source; the three raster files derived from it are generated and should never be hand-edited.
-
-## The three files
-
-| File | Size | Used by | Lives under `files`? |
-|---|---|---|---|
-| `build/icon.ico` | 6 sizes, 16–256 | the NSIS installer and the `.exe` version resource | **no** — `build/` is electron-builder's resource dir, not app content |
-| `electron/icons/icon.png` | 512×512 | `BrowserWindow.icon`, the notification icon | yes |
-| `electron/icons/tray.png` | 32×32 | `new Tray(...)` | yes |
-
-**This is the trap the conversion introduced.** Under Tauri the tray reused
-`app.default_window_icon()`, so changing the bundle icon changed the tray for free.
-It does not any more: `tray.png` is its own asset, and an icon change that updates
-only `build/icon.ico` leaves a stale tray icon with no error anywhere.
-
-The split between `build/` and `electron/icons/` is not cosmetic either. Anything
-the *running app* loads must be inside `files:` in `electron-builder.yml`;
-`build/` is consumed by the packager and never copied into `app.asar`. An icon put
-only in `build/` and referenced from `main.js` works in dev, where `build/` is on
-disk, and breaks in the packaged app. How it breaks depends on the consumer:
-`new Tray(...)` throws *"Failed to load image from path …"*, while a
-`BrowserWindow` `icon` with a bad path is silently ignored (both checked against
-Electron 43.4.0).
+> `app-icon.svg` at the repo root is the single source; everything under `src-tauri/icons/` is generated and should never be hand-edited.
 
 ## The procedure
 
 1. Edit `app-icon.svg`.
-2. Rasterise it to the three files above. The repo carries no rasteriser — use
-   Inkscape, `npx svgexport`, or any tool that produces a multi-size `.ico`.
-   **Ignore the header comment in `app-icon.svg`:** it still says to regenerate
-   `src-tauri/icons/` with `pnpm tauri icon app-icon.svg`. That is a known stale
-   instruction from the Tauri era — there is no `src-tauri/` and no Tauri CLI any
-   more.
-3. Check `electron/icons/tray.png` at 100 % before committing. It is the smallest
-   and the one most likely to turn to mud.
-4. Commit all three together with the SVG.
+2. Run `pnpm tauri icon app-icon.svg` (the command the SVG's own header comment
+   names).
+3. **Delete what the app does not use**: the command also writes
+   `src-tauri/icons/android/`, `src-tauri/icons/ios/` and
+   `src-tauri/icons/64x64.png`. None is referenced by any bundle target. Remove
+   them before committing.
+4. Commit the regenerated set together with the SVG.
+
+No config edit is needed: `bundle.icon` already points at the generated paths, and
+the tray reuses `app.default_window_icon()`, so the tray icon follows the bundle
+icon automatically — there is no separate tray asset.
 
 ## Two constraints on the SVG itself
 
-**No `<text>` elements.** A rasteriser may resolve no webfont, so a glyph can come
-out empty while the command still exits zero. The ₫ mark is drawn from primitives —
-a stroked circle for the bowl, a rounded rect for the stem, a short rect for the
-crossbar of đ. Anything textual must be drawn the same way.
+**No `<text>` elements.** The renderer inside `tauri icon` resolves no webfont, so
+a glyph can come out empty while the command still exits zero. The ₫ mark is drawn
+from primitives — a stroked circle for the bowl, a rounded rect for the stem, a
+short rect for the crossbar of đ. Anything textual must be drawn the same way.
 
 **Legible at 32 px.** The icon appears in the taskbar and the tray at small sizes.
-The current design uses a ~11 % stroke width and a solid accent dot for exactly that
-reason. Check the generated 32 px file, not just the 1024 source.
+The current design uses a ~11 % stroke width (112/1024) and a solid accent dot for
+exactly that reason. Check the generated `32x32.png`, not just the 1024 source.
 
 Colours follow the app theme: the background gradient is the primary blue
 (`#3b82f6` → `#1e40af`) and the corner dot is the accent green (`#059669`). See
@@ -2722,13 +2572,16 @@ Colours follow the app theme: the background gradient is the primary blue
 
 ## Verifying it actually took
 
-The Tauri-era hazard is gone: `cargo build` used to leave a changed `.ico`
-un-embedded while the build stayed green, which needed a `cargo clean` to force.
-electron-builder re-embeds `build/icon.ico` on every package, so the installer and
-the `.exe` always reflect the current file.
+⚠️ 🟡 Recorded in the v0.1.0 era, not re-tested since: `cargo build` alone did not
+always re-embed a changed `.ico` into the executable — the build script did not
+rerun on the icon change, so the binary kept the old icon while the build stayed
+green. Force it with `cargo clean -p quan-ly-chi-tieu` before rebuilding, or use
+`pnpm tauri build`, and confirm by extracting the icon from the built exe rather
+than trusting the build output.
 
-What replaces it is the tray-icon divergence above — the failure mode moved from
-"stale exe icon" to "stale tray icon", and only the second one is silent.
+`icon.ico` carries six sizes (16, 24, 32, 48, 64, 256 — read from its header on
+2026-11-24). The icon files are byte-identical to the set the Electron build used,
+so the mark did not change across the round trip.
 
 ## See also
 
@@ -2736,30 +2589,25 @@ What replaces it is the tray-icon divergence above — the failure mode moved fr
 - [tray-and-window-lifecycle](../behavior/tray-and-window-lifecycle.md)
 
 ### [rule] Release Process  [confirmed]
-*`rule/release-process.md` - Where the version lives, how to cut a release, and what the tag push triggers. - status: active - source: package.json, docs/scripts/bump-version.py:55-90, docs/scripts/bump-version.py:105-116, docs/scripts/release-notes.py, .github/workflows/release.yml, electron-builder.yml, CHANGELOG.md - keywords: bump-version.py, release-notes.py, release.yml, CHANGELOG.md, git tag, gh release create, electron-builder*
+*`rule/release-process.md` - Where the version lives, how to cut a release, and what the tag push triggers. - status: active - source: src-tauri/Cargo.toml, src-tauri/tauri.conf.json, docs/scripts/bump-version.py:23-143, docs/scripts/release-notes.py, .github/workflows/release.yml, CHANGELOG.md - keywords: bump-version.py, release-notes.py, release.yml, CHANGELOG.md, Cargo.toml, Cargo.lock, git tag, gh release create, pnpm tauri build, --allow-same*
 
 # Release Process
 
-> `package.json` owns the version; everything else either derives it or is checked against it. Pushing a tag `v*` is the only thing that publishes.
+> `src-tauri/Cargo.toml` owns the version; everything else either derives it or is checked against it. Pushing a tag `v*` is the only thing that publishes.
 
 ## The single source of truth
 
 | Place | Holds the version? |
 |---|---|
-| `package.json` | **yes — the only one** |
-| `pnpm-lock.yaml` | **no** — pnpm does not record the root package's own version |
-| `electron-builder.yml` | **no key at all** — electron-builder reads `package.json` |
+| `src-tauri/Cargo.toml` `[package]` | **yes — the only one** |
+| `src-tauri/Cargo.lock` | a copy of the package's own version; the bump script patches it in place |
+| `tauri.conf.json` | **no key at all** — Tauri falls back to the Cargo package version |
+| `package.json` | **no key** — the npm package is private |
 | README badge, `CHANGELOG.md` | display only, written by the bump script |
-| the git tag | checked against `package.json` by CI, never a source |
+| the git tag | checked against `Cargo.toml` by the release workflow, never a source |
 
-electron-builder uses that one value for the installer filename
-(`artifactName: ${name}-${version}-setup.${ext}`), the product metadata, and the
-`.exe` version resource.
-
-This moved from `src-tauri/Cargo.toml` in the Electron conversion. The property
-that made the old arrangement work — exactly one file to edit, and a lockfile the
-script had to patch alongside it — is now simpler: there is no lockfile entry to
-keep in step.
+Tauri uses that one value for the installer filename
+(`Quản lý chi tiêu_<version>_x64-setup.exe`) and the exe version resource.
 
 ## Cutting a release
 
@@ -2769,60 +2617,59 @@ git commit -am "chore(release): v0.2.0"
 git tag v0.2.0 && git push origin v0.2.0
 ```
 
-`bump-version.py` rewrites the `"version"` key in `package.json` **with a regex,
-not `json.dump`** — reformatting the whole manifest for a three-character change
-would bury the diff. It also rewrites the README badge and turns `## [Unreleased]`
-into `## [X.Y.Z] - <today>` with a fresh empty `Unreleased` above it.
+`bump-version.py` rewrites the version line inside `[package]` of `Cargo.toml`
+**with a regex scoped to that section** (a dependency's `version = …` must not
+match), patches the `quan-ly-chi-tieu` entry in `Cargo.lock` in place (no cargo
+call, so it works offline; if the entry is not found it prints a warning instead of
+failing), rewrites the README badge, and turns `## [Unreleased]` into
+`## [X.Y.Z] - <today>` with a fresh empty `Unreleased` above it. A dry run on a
+scratch copy (2026-11-24) updated all four files.
 
 It refuses in two places, and they behave differently:
 
-- **Before writing anything:** a version lower than the current one, or the current
-  version itself without `--allow-same`. Nothing is touched.
-- **Halfway through:** the writes run in the order `package.json` → README badge →
-  `CHANGELOG.md`, and the changelog step is where it refuses a version that
-  already has a `## [X.Y.Z]` section, or a changelog with no `## [Unreleased]`
-  heading. By then `package.json` and the README badge have **already been
-  rewritten**. After such a refusal, check `git diff` and revert those two files
-  (or fix the changelog and re-run with `--allow-same`).
+- **Before writing anything:** a non-semver argument, a version lower than the
+  current one, or the current version itself without `--allow-same`.
+- **Halfway through:** the writes run in the order `Cargo.toml` → `Cargo.lock` →
+  README badge → `CHANGELOG.md`, and the changelog step is where it refuses a
+  version that already has a `## [X.Y.Z]` section, or a changelog with no
+  `## [Unreleased]` heading. By then the first three files have **already been
+  rewritten**. After such a refusal, check `git diff` and revert them (or fix the
+  changelog and re-run with `--allow-same`).
 
 It deliberately does **not** commit and does **not** tag: an edited file can be
 reviewed with `git diff`, a pushed tag cannot be taken back.
 
 ## What the tag triggers
 
-`.github/workflows/release.yml`, on `windows-latest`:
+`.github/workflows/release.yml`, on `windows-latest`, `permissions: contents: write`:
 
-1. **Guard** — the tag with `v` stripped must equal
-   `node -p "require('./package.json').version"`, otherwise the job fails before
-   anything is built. This is what makes the single source of truth real rather
-   than aspirational.
-2. pnpm 10 + node 22.
-3. `pnpm install --frozen-lockfile`, then `pnpm test` — nothing ships untested.
-4. `pnpm dist` → `release/expense-tracker-<version>-setup.exe`. The script passes
-   `--publish never`, so electron-builder never uploads anything itself; publishing
-   is step 6's job and nothing else's.
+1. **Guard** — the tag with `v` stripped must equal the `[package]` version read
+   from `src-tauri/Cargo.toml` (by `sed`), otherwise the job fails before anything
+   is built.
+2. pnpm 10 + node 22 (`cache: pnpm`), the stable Rust toolchain, `rust-cache` on
+   `src-tauri`.
+3. `pnpm install --frozen-lockfile`, then `pnpm test` and `cargo test` — nothing
+   ships untested.
+4. `pnpm tauri build` → the NSIS setup under
+   `src-tauri/target/release/bundle/nsis/`. This is also the step that checks the
+   Tauri npm/crate minors agree — see [dependency-pinning](dependency-pinning.md).
 5. `release-notes.py <version>` extracts that version's changelog section, failing
    if the section is missing or empty.
-6. `gh release create` publishes the release with the installer attached and those
+6. `gh release create` publishes the release with the setup attached and those
    notes. `gh` ships on the runner, so no third-party action is involved.
 
-The job needs `permissions: contents: write`.
+`ci.yml` is scoped to `branches: ["**"]`, so a tag push does not also run the check
+workflow.
 
-`ci.yml` is scoped to `branches: ['**']` so a tag push does not also run the check
-workflow — the release job runs the same gates itself.
+History: this is the workflow that published `v0.1.0` (2026-08-15). During the
+Electron period it was replaced, and the Electron version never produced a release
+(its one run failed at the publish step); it was restored from `eee2131` on
+2026-11-24 with `pnpm test` added. It has not run since the restore.
 
 ## What is still missing
 
-⚠️ The installer is **unsigned**. Windows SmartScreen warns on first run. This was
-true of the Tauri build too and the conversion did not change it. In the installed
-electron-builder 26 the certificate options live under `win.signtoolOptions`
-(`certificateFile`, `certificateSubjectName`), not directly under `win`.
-
-**The Electron release workflow has never run.** The only published release,
-`v0.1.0`, was built by the Tauri-era workflow (its guard step compared the tag
-against `Cargo.toml`). A second run on the same tag, on 2026-08-16, rebuilt
-successfully and then failed at the publish step. The current `release.yml` will
-run for the first time on the next tag push.
+⚠️ The installer is **unsigned**. Windows SmartScreen warns on first run. There is
+no signing configuration in `tauri.conf.json`.
 
 ## Changelog
 
@@ -2836,96 +2683,87 @@ section for the version being released fails the release, by design.
 - [dev-and-release-commands](dev-and-release-commands.md)
 - [git-commit-policy](git-commit-policy.md)
 
-### [rule] Tauri to Electron Conversion Map  🟡 [inferred - verify]
-*`rule/platform-conversion.md` - Where every Tauri concept landed in Electron, and which invariants the move quietly changed. - status: active - source: electron/, electron-builder.yml, CHANGELOG.md, vite.config.ts, src/lib/api.ts - keywords: Tauri, Electron, conversion, migration, invoke, listen, plugin, node:sqlite, rusqlite, FireLock*
+### [rule] Platform Round Trip - Tauri, Electron, Tauri  🟡 [inferred - verify]
+*`rule/platform-conversion.md` - Why the app went Tauri to Electron and back, what the Electron period added that was carried back, and what it taught. - status: active - source: conversation, src-tauri/src/lib.rs, src-tauri/src/db.rs:128-146, src-tauri/src/db.rs:336-348, src-tauri/src/reminder.rs:198-206, src/lib/api.ts, src/lib/quick-entry.ts, CHANGELOG.md - keywords: Tauri, Electron, conversion, round trip, build/tauri-platform, window.close, installer size, node:sqlite, eee2131, 3eebf9e*
 
-# Tauri to Electron Conversion Map
+# Platform Round Trip — Tauri, Electron, Tauri
 
-> Feature parity, unchanged UI, unchanged database file. What moved is the host; what changed underneath is a handful of concurrency and packaging assumptions worth knowing before editing.
+> The app shipped on Tauri (v0.1.0), was rewritten on Electron (never released), and came back to Tauri on 2026-11-24 carrying the Electron period's improvements. The UI and the `data.db` format were identical in all three.
 
-The conversion changed four files under `src/`; every other file there is
-byte-identical to the last Tauri commit (`eee2131`):
+## Timeline
 
-- `src/App.tsx` — the `listen` import from `@tauri-apps/api/event` is gone, and the
-  `listen("open-input", …)` subscription became `api.onOpenInput(…)`.
-- `src/components/Settings.tsx` — the `revealItemInDir` import from
-  `@tauri-apps/plugin-opener` is gone, and the call became
-  `api.revealDataFile()`.
-- `src/lib/api.ts` — rewritten: the `invoke` wrappers became forwarders onto
-  `window.api`, and the file now declares the `ExpenseApi` type for the bridge.
-- `src/vite-env.d.ts` — gained the global `Window.api: ExpenseApi` declaration.
-
-No other component changed, and no layout or styling changed.
-
-## Concept map
-
-| Tauri v2 | Electron | Notes |
+| When | State | Commits |
 |---|---|---|
-| `#[tauri::command]` + `invoke_handler` | `ipcMain.handle` + `handle()` wrapper | error envelope added; see [vietnamese-error-strings](vietnamese-error-strings.md) |
-| `@tauri-apps/api` `invoke` | `window.api.*` via `contextBridge` | one preload, sandboxed |
-| `app.emit("open-input")` / `listen` | `webContents.send` / `ipcRenderer.on` | `onOpenInput` returns its own unsubscribe |
-| capabilities `default.json` | `webPreferences` + what the preload exposes | no allowlist file; the bridge *is* the allowlist |
-| `rusqlite` (`bundled`) | `node:sqlite` `DatabaseSync` | no native module, no rebuild, no asar unpack |
-| `chrono` | `Date` + `parseHhmm` / `dateKey` | |
-| `tauri-plugin-single-instance` | `app.requestSingleInstanceLock()` | built in |
-| `tauri-plugin-notification` | `new Notification()` | needs `setAppUserModelId` on Windows |
-| `tauri-plugin-autostart` | `app.setLoginItemSettings({ args })` | built in, but reports no error |
-| `tauri-plugin-opener` `revealItemInDir` | `shell.showItemInFolder` | now argument-free; main supplies the path |
-| `TrayIconBuilder` | `new Tray(...)` | needs its own PNG, and must be kept referenced |
-| `on_window_event` `CloseRequested` | `win.on("close")` + `quitting` flag | plus `before-quit`, which Tauri did not need |
-| Tauri bundler (`nsis`) | electron-builder (`nsis`) | a few MB → ~100 MB installer (see the cost below) |
-| `beforeDevCommand` | `build-run-dev.py` starts Vite itself | `pnpm dev:app` alone is not a dev run |
-| `src-tauri/Cargo.toml` version | `package.json` version | see [release-process](release-process.md) |
+| 2026-08-15 | **Tauri v2** — v0.1.0 built and published (2.8 MB installer) | tag `v0.1.0` → `eee2131` |
+| 2026-08-16 | **Electron 43** — backend rewritten in `electron/` with `node:sqlite`; installer ≈96 MB; never released (its release run failed at the publish step) | `d05b8ad`, `7fde288`, `5f71680` |
+| 2026-11-24 | fast keyboard entry and a re-verified memory bank, on Electron | `b525144`, `6a75180`, `5333ae8` |
+| 2026-11-24 | **Back to Tauri v2** on branch `build/tauri-platform` | `3eebf9e`, `b6bb3ef`, `cda5006`, `b188feb` |
 
-## Five invariants that changed underneath
+## Why back
 
-These are the places where the new code is correct for a *different reason* than
-the old code was. Each is a thing a future edit can silently break.
+The owner decided to return to Tauri. The size difference is the visible reason:
+the Tauri NSIS setup is ≈2.9 MB (built 2026-11-24), the Electron one was ≈96 MB with
+a ≈356 MB unpacked app (🟡 measured at the 2026-08-16 build, not re-measured). The
+Electron build also never reached users, so returning had no migration cost: the
+released identity (`Quản lý chi tiêu`, `quan-ly-chi-tieu.exe`,
+`com.dtbao.quanlychitieu`) was kept so an upgrade lands in the v0.1.0 install
+folder and keeps `data.db` (owner decision; see
+[packaging-and-install](../architecture/packaging-and-install.md)).
 
-1. **No lock protects the reminder's read-decide-write.** The `FireLock` mutex is
-   gone; correctness now rests on `tick` being fully synchronous on a
-   single-threaded main process. Introducing an `await` into `tick` re-opens the
-   double-fire window. See [reminder-scheduler](../behavior/reminder-scheduler.md).
-2. **`pendingInput` is a plain boolean, not an `AtomicBool::swap`.** Same reason,
-   same fragility. See [renderer-events](../interface/renderer-events.md).
-3. **The tray icon no longer follows the app icon.** It is a separate PNG that must
-   be regenerated by hand. See [app-icon-regeneration](app-icon-regeneration.md).
-4. **`electron/` is outside the type-check.** Rust checked the whole backend at
-   compile time; nothing checks `preload.cjs` against `ExpenseApi`. See
-   [testing-conventions](testing-conventions.md).
-5. **`vite.config.ts` needs `base: "./"`.** The packaged app loads over `file://`,
-   where an absolute asset path resolves to the drive root. Dev cannot catch this —
-   dev serves over `http://`. See
-   [build-and-dev-environment](../architecture/build-and-dev-environment.md).
+## How it was done
 
-## What the move fixed for free
+`src-tauri/` was restored from `eee2131` rather than rewritten, and the Electron
+period's work was ported forward onto it. `src/lib/api.ts` went back to
+`invoke` / `listen` / `revealItemInDir` while keeping the exact exported function
+names the components call, so no component changed for the move itself.
+`electron/`, `electron-builder.yml`, `build/icon.ico` and the Electron dependencies
+were removed; the icon files under `src-tauri/icons/` are byte-identical to the ones
+the Electron build used.
 
-- Impossible dates such as `2026-02-31` are rejected (a `Date` round-trip is
-  shorter than the buggy range check it replaced).
-- Duplicate categories are detected by SQLite's `errcode`, not by grepping the
-  driver's English error text.
-- A changed app icon can no longer fail to reach the `.exe` while the build stays
-  green.
-- No compiler toolchain is needed to build the project at all.
+## Carried back from the Electron period
 
-## What the move cost
+| Improvement | Tauri form | Where |
+|---|---|---|
+| Impossible dates (`2026-02-31`) refused | `chrono::NaiveDate::from_ymd_opt` in `valid_date` + test | [date-and-money-formats](../data/date-and-money-formats.md) |
+| Duplicate category by SQLite extended code, not message text | `SqliteFailure` with `extended_code == SQLITE_CONSTRAINT_UNIQUE` + test | [expense-and-category-rules](../behavior/expense-and-category-rules.md) |
+| Fast keyboard entry (k/tr, Alt+digit, remembered category, saved line) | frontend unchanged | [expense-entry-form](../behavior/expense-entry-form.md) |
+| Esc hides the window | `hide_window` command | [ipc-contract](../interface/ipc-contract.md) |
+| System-wide `Ctrl+Alt+N` | `tauri-plugin-global-shortcut` in `lib.rs` | [tray-and-window-lifecycle](../behavior/tray-and-window-lifecycle.md) |
+| `src/lib` unit tests on plain Node | `pnpm test`, now in CI and the release workflow too | [testing-conventions](testing-conventions.md) |
+| A claim-by-claim re-verified memory bank | rewritten for Tauri | this bank |
 
-- The installer grew from a few MB to roughly 100 MB. 🟡 inferred (measured at the
-  2026-08-16 build): the commit history records about 2.8 MB for the Tauri setup
-  and about 96 MB for the Electron one, and the unpacked app at ≈356 MB. There is
-  no `release/` build in the tree to re-measure.
-- `cargo fmt --check` and `clippy -D warnings` had no replacement configured, so
-  the project now has no linter. See [ci-pipeline](ci-pipeline.md).
-- `node:sqlite` is the standing risk. The installed Electron is 43.4.0, which
-  bundles Node 24.18.1; under it `node:sqlite` loads and runs a query without
-  printing an `ExperimentalWarning` (checked 2026-11-24). 🟡 inferred: Node still
-  does not list the module as stable, so a future Electron that changes or drops
-  it would break the data layer.
+The v0.1.0 Tauri pieces that the Electron period had to work around come back for
+free: `FireLock` and `AtomicBool` replace "correct only because the main process
+is single-threaded"; the tray reuses the window icon instead of a separate PNG;
+the whole backend is compile-checked again; `rustfmt` and `clippy` gate CI again;
+there is no `base: "./"` / `file://` trap.
+
+## What the round trip taught
+
+- **The renderer must not close its own window.** Under Electron, a
+  renderer-initiated `window.close()` destroyed the page instead of reaching the
+  hide-on-close handler (verified 2026-11-24: the CDP target vanished, and the
+  window shown again had no live page). The fix was an explicit hide command, kept
+  as `hide_window` under Tauri — the frontend never closes the window itself.
+- **`tauri build` checks npm/crate minors, `tauri dev` does not.** The first Tauri
+  bundle after the move failed on that check; see
+  [dependency-pinning](dependency-pinning.md).
+- **The startup error dialog came back separately.** Electron showed a dialog when
+  the database could not be opened; the restored Tauri `run()` panicked instead,
+  invisibly in a windowless release build. Found during the move and fixed in
+  `da9c484` with a `MessageBoxW` (see [app-startup](../behavior/app-startup.md)).
+
+## Not done
+
+🟡 Installing the new setup over a real v0.1.0 install has not been run (it would
+touch the owner's data); the in-place upgrade is inferred from the unchanged
+identity.
 
 ## See also
 
 - [tech-stack-and-layout](../architecture/tech-stack-and-layout.md)
 - [packaging-and-install](../architecture/packaging-and-install.md)
+- [git-commit-policy](git-commit-policy.md)
 
 ### [rule] UI Design Skills  [confirmed]
 *`rule/ui-design-skills.md` - Which design skills to load before any UI design work, and how their advice yields to the project's own UI rules. - status: active - source: conversation - keywords: apple-design, ui-ux-pro-max, UI design, redesign, animation, motion, layout, typography, accessibility*
@@ -2944,7 +2782,7 @@ user sees: a new screen or component, a layout change, colours, typography,
 spacing, motion, transitions, interaction feel, or a visual review of
 `src/components/`, `src/App.tsx` or `src/index.css`.
 
-It does not apply to logic-only changes: `src/lib/` helpers, `electron/`, IPC,
+It does not apply to logic-only changes: `src/lib/` helpers, `src-tauri/`, IPC,
 the database, build scripts.
 
 ## Which skill covers what
@@ -2978,3 +2816,56 @@ deliberately updates that rule's doc in the same commit:
 - [theme-tokens](theme-tokens.md)
 - [ui-conventions](ui-conventions.md)
 - [frontend-app-shell](../behavior/frontend-app-shell.md)
+
+### [rule] Tauri Dependency Pinning  [confirmed]
+*`rule/dependency-pinning.md` - Why the Tauri npm packages and the global-shortcut crate are held to specific minors, and how to upgrade them safely. - status: active - source: package.json, src-tauri/Cargo.toml, src-tauri/Cargo.lock - keywords: version mismatch, @tauri-apps/api, @tauri-apps/cli, @tauri-apps/plugin-opener, tauri-plugin-global-shortcut, tauri 2.11, Cargo.lock, tauri build*
+
+# Tauri Dependency Pinning
+
+> `tauri build` refuses to bundle when a Tauri npm package and its Rust crate sit on different minor versions, so the JS side is pinned to whatever minors `Cargo.lock` resolved, and Rust additions must not drag `tauri` forward.
+
+## The constraint
+
+Before bundling, `tauri build` compares each Tauri npm package with its Rust crate
+and fails when the major/minor differ ("Found version mismatched Tauri
+packages…"). `tauri dev` does not check, so a mismatch shows up only at release
+time. Observed on 2026-11-24: with `@tauri-apps/api` ^2 resolving to 2.12.5 and
+`@tauri-apps/plugin-opener` to 2.7.3 against `tauri` 2.11.5 and
+`tauri-plugin-opener` 2.5.4 in `Cargo.lock`, the bundle step failed.
+
+## Current pins
+
+| Package | Spec | Resolved | Matches crate |
+|---|---|---|---|
+| `@tauri-apps/api` | `~2.11.1` | 2.11.1 | `tauri` 2.11.5 |
+| `@tauri-apps/cli` | `~2.11.4` | 2.11.5 | `tauri` 2.11.x |
+| `@tauri-apps/plugin-opener` | `~2.5.4` | 2.5.5 | `tauri-plugin-opener` 2.5.4 |
+| `tauri-plugin-global-shortcut` (crate) | `~2.3.1` | 2.3.2 | keeps `tauri` at 2.11.5 |
+
+The JS pins are the versions the released v0.1.0 shipped with. The tilde keeps
+patch updates and blocks the next minor.
+
+**Why the global-shortcut crate is held too.** Adding it as `@2` resolved a release
+that requires a newer `tauri`, which bumped `tauri` to 2.12.7 and moved `wry` and a
+string of other crates — breaking the JS pins above and widening the change far
+beyond one plugin. `2.3.x` resolves against the existing `tauri` 2.11.5 with only
+the plugin's own dependencies added.
+
+## How to upgrade
+
+Move both sides together, in one change:
+
+1. pick the target `tauri` minor and update the crates (`cargo update -p tauri`
+   plus every `tauri-plugin-*` that needs it);
+2. set the matching `@tauri-apps/*` npm minors in `package.json` and reinstall;
+3. run `python docs/scripts/build-release.py` — the bundle step is the check that
+   proves the pair agrees; a green `tauri dev` proves nothing here.
+
+When adding any new Tauri plugin, check `Cargo.lock` afterwards: if the `tauri`
+entry moved, pin the plugin to an older minor or do a full upgrade as above.
+
+## See also
+
+- [release-process](release-process.md)
+- [dev-and-release-commands](dev-and-release-commands.md)
+- [tech-stack-and-layout](../architecture/tech-stack-and-layout.md)

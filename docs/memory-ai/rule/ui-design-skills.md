@@ -25,7 +25,7 @@ user sees: a new screen or component, a layout change, colours, typography,
 spacing, motion, transitions, interaction feel, or a visual review of
 `src/components/`, `src/App.tsx` or `src/index.css`.
 
-It does not apply to logic-only changes: `src/lib/` helpers, `electron/`, IPC,
+It does not apply to logic-only changes: `src/lib/` helpers, `src-tauri/`, IPC,
 the database, build scripts.
 
 ## Which skill covers what

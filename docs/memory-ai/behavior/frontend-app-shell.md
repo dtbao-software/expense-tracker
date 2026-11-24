@@ -38,7 +38,7 @@ are; `ExpenseForm` keeps its own form state (amount text, chosen category, note,
 inline error, saving flag, the "saved" line, the remembered category, the Alt-held
 flag) and reads `getSettings()` itself on mount for the remembered category; and
 `Settings` keeps its own reminder, autostart, data-path, edit and notice state and
-fetches those settings itself over IPC on mount. Both mount and unmount with the
+fetches those settings itself through `api.ts` on mount. Both mount and unmount with the
 view, so their local state resets when the user switches views.
 
 ## Reload
@@ -56,7 +56,7 @@ funnelled through `api.errorText` into the `error` state.
 Both switch to the calendar view and bump `focusTick`, but only the first one
 moves the selection:
 
-- the `open-input` message from the main process, subscribed with
+- the `open-input` event from Rust, subscribed with
   `api.onOpenInput(openInput)` — the effect returns that call directly, because it
   hands back its own unsubscribe (see
   [renderer-events](../interface/renderer-events.md)) — plus the one-shot
@@ -69,8 +69,8 @@ moves the selection:
   `Ctrl+Alt+N` mở từ mọi nơi, and since the amount field is focused on mount,
   Ctrl+N mostly matters after focus has moved elsewhere.
 
-The system-wide **Ctrl+Alt+N** is not a renderer listener: the main process
-registers it and runs `openInput()`, so it arrives here as the first path above —
+The system-wide **Ctrl+Alt+N** is not a frontend listener: `lib.rs` registers it
+and runs `reminder::open_input`, so it arrives here as the first path above —
 `open-input`, selection reset to today. See
 [tray-and-window-lifecycle](tray-and-window-lifecycle.md).
 

@@ -12,12 +12,6 @@ dist
 dist-ssr
 *.local
 
-# electron-builder output
-release
-
-# the database an unpackaged run writes at the repo root
-dev-data.db
-
 # Editor directories and files
 .vscode/*
 !.vscode/extensions.json

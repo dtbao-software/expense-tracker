@@ -24,7 +24,7 @@ commit records the branch. Topic branches are kept after merging, not deleted.
 - 🟡 inferred: `main` is meant to be the release branch. No history supports this
   yet (see below).
 - 🟡 inferred: the prefixes `fix/`, `ci/` and `docs/` follow the same naming. Only
-  `feat/` and `chore/` branches have ever existed.
+  `feat/`, `chore/` and `build/` branches have ever existed.
 
 ## Branch flow — what history shows
 
@@ -40,7 +40,12 @@ As of 2026-11-24:
   merge commit.
 - **The Electron conversion went straight onto `developing`** as three commits
   (`build(electron)`, `ci(build)`, `docs(memory)`), with no topic branch and no
-  merge commit — an exception to the topic-branch flow above.
+  merge commit — an exception to the topic-branch flow above. So did the
+  fast-entry work on 2026-11-24 (`feat(entry)`, `docs(memory)`, `docs(readme)`).
+- **The move back to Tauri uses a topic branch**, `build/tauri-platform`, cut from
+  `developing` at `5333ae8` (owner decision, 2026-11-24): `build(tauri)`,
+  `fix(deps)`, `ci(build)`, `feat(entry)`, then the docs commit; to be merged into
+  `developing` with `--no-ff` after review. `build/` is a new prefix in this repo.
 
 ## Commit messages
 
@@ -52,8 +57,9 @@ Types actually used so far: `feat`, `fix`, `chore`, `build`, `ci`, `style`,
 used yet.
 
 Scopes actually used so far: `ui`, `db`, `reminder`, `settings`, `icon`,
-`installer`, `scripts`, `dev`, `app`, `release`, `memory`, `build`, `src-tauri`
-(the Rust crate, now removed) and `electron` (the main process that replaced it).
+`installer`, `scripts`, `dev`, `app`, `release`, `memory`, `build`, `entry`,
+`readme`, `deps`, `src-tauri` and `tauri` (the Rust crate), and `electron` (the
+main process of the Electron period, since removed).
 Two commits carry no scope (`chore: initialize repository` and the first `ci:`
 commit).
 

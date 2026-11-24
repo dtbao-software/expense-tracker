@@ -1,0 +1,51 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "Quản lý chi tiêu",
+  "mainBinaryName": "quan-ly-chi-tieu",
+  "identifier": "com.dtbao.quanlychitieu",
+  "build": {
+    "beforeDevCommand": "pnpm dev",
+    "devUrl": "http://localhost:1430",
+    "beforeBuildCommand": "pnpm build",
+    "frontendDist": "../dist"
+  },
+  "app": {
+    "windows": [
+      {
+        "title": "Quản lý chi tiêu",
+        "width": 1180,
+        "height": 800,
+        "minWidth": 960,
+        "minHeight": 640,
+        "center": true,
+        "visible": false
+      }
+    ],
+    "security": {
+      "csp": null
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": ["nsis"],
+    "publisher": "dtbao",
+    "copyright": "Copyright @ 2025 dtbao. All rights reserved.",
+    "shortDescription": "Quản lý chi tiêu cá nhân",
+    "longDescription": "Ứng dụng quản lý chi tiêu cá nhân: lịch tháng hiện số tiền từng ngày, nhắc nhở khi chưa nhập, dữ liệu lưu ngay trong thư mục cài đặt.",
+    "icon": [
+      "icons/32x32.png",
+      "icons/128x128.png",
+      "icons/128x128@2x.png",
+      "icons/icon.icns",
+      "icons/icon.ico"
+    ],
+    "windows": {
+      "nsis": {
+        "installMode": "currentUser",
+        "languages": ["Vietnamese", "English"],
+        "displayLanguageSelector": true,
+        "compression": "lzma"
+      }
+    }
+  }
+}
