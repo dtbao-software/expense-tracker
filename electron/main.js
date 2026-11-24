@@ -10,7 +10,17 @@
  * stay plain Node so `node --test` can run them without an Electron binary.
  */
 
-import { app, BrowserWindow, Menu, Notification, Tray, dialog, ipcMain, shell } from "electron";
+import {
+  app,
+  BrowserWindow,
+  Menu,
+  Notification,
+  Tray,
+  dialog,
+  globalShortcut,
+  ipcMain,
+  shell,
+} from "electron";
 import path from "node:path";
 import * as db from "./db.js";
 import {
@@ -25,6 +35,9 @@ import {
 } from "./reminder.js";
 
 const APP_ID = "com.dtbao.quanlychitieu";
+
+/** System-wide: brings the entry form up from any app, even with the window hidden. */
+const QUICK_ENTRY_SHORTCUT = "Control+Alt+N";
 const DEV_URL = process.env.ELECTRON_RENDERER_URL ?? "http://localhost:1430";
 
 /** @type {BrowserWindow | null} */
@@ -230,6 +243,7 @@ function registerHandlers() {
     pendingInput = false;
     return was;
   });
+  handle("hide-window", () => win?.hide());
   handle("is-autostart", () => isAutostart());
   handle("set-autostart", (enabled) => setAutostart(enabled));
 }
@@ -267,8 +281,16 @@ if (!app.requestSingleInstanceLock()) {
     registerHandlers();
     createWindow();
     buildTray();
+    // Another app may already own the chord; the tray and Ctrl+N still work then.
+    if (!globalShortcut.register(QUICK_ENTRY_SHORTCUT, openInput)) {
+      console.warn(`global shortcut ${QUICK_ENTRY_SHORTCUT} is taken by another app`);
+    }
     if (!startedByAutostart) showWindow();
     startScheduler();
+  });
+
+  app.on("will-quit", () => {
+    globalShortcut.unregisterAll();
   });
 
   // A tray app outlives its window; quitting is the tray menu's job.

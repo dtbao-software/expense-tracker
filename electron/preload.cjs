@@ -33,6 +33,7 @@ contextBridge.exposeInMainWorld("api", {
   revealDataFile: () => call("reveal-data-file"),
 
   takePendingInput: () => call("take-pending-input"),
+  hideWindow: () => call("hide-window"),
   isAutostart: () => call("is-autostart"),
   setAutostart: (enabled) => call("set-autostart", enabled),
 

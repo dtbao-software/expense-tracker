@@ -45,6 +45,7 @@ export type ExpenseApi = {
   revealDataFile(): Promise<void>;
 
   takePendingInput(): Promise<boolean>;
+  hideWindow(): Promise<void>;
   isAutostart(): Promise<boolean>;
   setAutostart(enabled: boolean): Promise<void>;
 
@@ -84,6 +85,12 @@ export const revealDataFile: ExpenseApi["revealDataFile"] = () => bridge.revealD
 /** True once, right after the reminder asked for the input form. */
 export const takePendingInput: ExpenseApi["takePendingInput"] = () =>
   bridge.takePendingInput();
+
+/**
+ * Put the window away to the tray, the same as its X button. Not `window.close()`:
+ * a renderer-initiated close destroys the page instead of reaching the hide handler.
+ */
+export const hideWindow: ExpenseApi["hideWindow"] = () => bridge.hideWindow();
 
 export const isAutostart: ExpenseApi["isAutostart"] = () => bridge.isAutostart();
 
