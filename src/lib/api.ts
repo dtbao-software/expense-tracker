@@ -1,3 +1,7 @@
+import { invoke } from "@tauri-apps/api/core";
+import { listen } from "@tauri-apps/api/event";
+import { revealItemInDir } from "@tauri-apps/plugin-opener";
+
 export type Category = {
   id: number;
   name: string;
@@ -22,85 +26,63 @@ export type MonthData = {
   monthTotal: number;
 };
 
-/** What `electron/preload.cjs` puts on `window`. */
-export type ExpenseApi = {
-  listMonth(year: number, month: number): Promise<MonthData>;
-  addExpense(args: {
-    amount: number;
-    categoryId: number;
-    spentOn: string;
-    note?: string;
-  }): Promise<number>;
-  deleteExpense(id: number): Promise<void>;
+// Every call below is a `#[tauri::command]` in src-tauri/src (db.rs, reminder.rs).
+// Tauri maps the camelCase argument keys onto the Rust snake_case parameters.
 
-  listCategories(): Promise<Category[]>;
-  addCategory(name: string, icon?: string): Promise<number>;
-  updateCategory(id: number, name: string, icon?: string): Promise<void>;
-  deleteCategory(id: number): Promise<void>;
+export const listMonth = (year: number, month: number) =>
+  invoke<MonthData>("list_month", { year, month });
 
-  getSettings(): Promise<Record<string, string>>;
-  setSetting(key: string, value: string): Promise<void>;
+export const addExpense = (args: {
+  amount: number;
+  categoryId: number;
+  spentOn: string;
+  note?: string;
+}) => invoke<number>("add_expense", args);
 
-  dataFilePath(): Promise<string>;
-  revealDataFile(): Promise<void>;
+export const deleteExpense = (id: number) => invoke<void>("delete_expense", { id });
 
-  takePendingInput(): Promise<boolean>;
-  hideWindow(): Promise<void>;
-  isAutostart(): Promise<boolean>;
-  setAutostart(enabled: boolean): Promise<void>;
+export const listCategories = () => invoke<Category[]>("list_categories");
 
-  /** Returns the unsubscribe function. */
-  onOpenInput(handler: () => void): () => void;
-};
+export const addCategory = (name: string, icon?: string) =>
+  invoke<number>("add_category", { name, icon });
 
-const bridge = window.api;
+export const updateCategory = (id: number, name: string, icon?: string) =>
+  invoke<void>("update_category", { id, name, icon });
 
-export const listMonth: ExpenseApi["listMonth"] = (year, month) =>
-  bridge.listMonth(year, month);
+export const deleteCategory = (id: number) => invoke<void>("delete_category", { id });
 
-export const addExpense: ExpenseApi["addExpense"] = (args) => bridge.addExpense(args);
+export const getSettings = () => invoke<Record<string, string>>("get_settings");
 
-export const deleteExpense: ExpenseApi["deleteExpense"] = (id) => bridge.deleteExpense(id);
+export const setSetting = (key: string, value: string) =>
+  invoke<void>("set_setting", { key, value });
 
-export const listCategories: ExpenseApi["listCategories"] = () => bridge.listCategories();
-
-export const addCategory: ExpenseApi["addCategory"] = (name, icon) =>
-  bridge.addCategory(name, icon);
-
-export const updateCategory: ExpenseApi["updateCategory"] = (id, name, icon) =>
-  bridge.updateCategory(id, name, icon);
-
-export const deleteCategory: ExpenseApi["deleteCategory"] = (id) => bridge.deleteCategory(id);
-
-export const getSettings: ExpenseApi["getSettings"] = () => bridge.getSettings();
-
-export const setSetting: ExpenseApi["setSetting"] = (key, value) =>
-  bridge.setSetting(key, value);
-
-export const dataFilePath: ExpenseApi["dataFilePath"] = () => bridge.dataFilePath();
+export const dataFilePath = () => invoke<string>("data_file_path");
 
 /** Open Explorer on the data file. */
-export const revealDataFile: ExpenseApi["revealDataFile"] = () => bridge.revealDataFile();
+export const revealDataFile = async () => revealItemInDir(await dataFilePath());
 
 /** True once, right after the reminder asked for the input form. */
-export const takePendingInput: ExpenseApi["takePendingInput"] = () =>
-  bridge.takePendingInput();
+export const takePendingInput = () => invoke<boolean>("take_pending_input");
+
+/** Put the window away to the tray, the same as its X button. */
+export const hideWindow = () => invoke<void>("hide_window");
+
+export const isAutostart = () => invoke<boolean>("is_autostart");
+
+export const setAutostart = (enabled: boolean) => invoke<void>("set_autostart", { enabled });
 
 /**
- * Put the window away to the tray, the same as its X button. Not `window.close()`:
- * a renderer-initiated close destroys the page instead of reaching the hide handler.
+ * The reminder, the tray and the global shortcut ask for the input form with an
+ * `open-input` event. Returns the unsubscribe function, so a React effect can clean up.
  */
-export const hideWindow: ExpenseApi["hideWindow"] = () => bridge.hideWindow();
+export function onOpenInput(handler: () => void): () => void {
+  const stop = listen("open-input", () => handler());
+  return () => {
+    void stop.then((unlisten) => unlisten());
+  };
+}
 
-export const isAutostart: ExpenseApi["isAutostart"] = () => bridge.isAutostart();
-
-export const setAutostart: ExpenseApi["setAutostart"] = (enabled) =>
-  bridge.setAutostart(enabled);
-
-export const onOpenInput: ExpenseApi["onOpenInput"] = (handler) =>
-  bridge.onOpenInput(handler);
-
-/** The main process rejects with a plain Vietnamese message; anything else is a bug. */
+/** Rust commands reject with a plain Vietnamese string; anything else is a bug. */
 export function errorText(e: unknown): string {
   if (typeof e === "string") return e;
   if (e instanceof Error) return e.message;
