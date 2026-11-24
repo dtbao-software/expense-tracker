@@ -91,13 +91,21 @@ pub fn normalize_server_url(input: &str) -> Result<String, String> {
 
 /// Only API paths go through the proxy: `/api/...`, no traversal, no query, no
 /// other host.
+///
+/// Characters are allow-listed rather than bad ones denied: the URL parser drops
+/// tabs and newlines before it resolves `.` segments, so a deny-list check on the
+/// raw string can be walked around (`/api/.\t./x` becomes `/api/../x`).
 pub fn api_path_allowed(path: &str) -> bool {
-    let lower = path.to_ascii_lowercase();
-    path.starts_with("/api/")
-        && !path.contains("..")
-        && !lower.contains("%2e")
-        && !path.contains("//")
-        && !path.contains(['?', '#', '\\'])
+    let Some(rest) = path.strip_prefix("/api/") else {
+        return false;
+    };
+    let chars_ok = path
+        .chars()
+        .all(|c| c.is_ascii_alphanumeric() || "-._~%/".contains(c));
+    let segments_ok = rest
+        .split('/')
+        .all(|s| !s.is_empty() && s != "." && s != ".." && !s.to_ascii_lowercase().contains("%2e"));
+    chars_ok && segments_ok
 }
 
 /// A failed call. `Unauthorized` means the session is gone: the token has been
@@ -154,6 +162,9 @@ impl Client {
             .connect_timeout(Duration::from_secs(8))
             .timeout(Duration::from_secs(20))
             .user_agent(concat!("QuanLyChiTieu-Desktop/", env!("CARGO_PKG_VERSION")))
+            // The API never redirects. Following one would re-send the sign-in body
+            // (the password) or the bearer token to wherever it points.
+            .redirect(reqwest::redirect::Policy::none())
             .build()
             .unwrap_or_default();
         let config = load_config(&path);
@@ -186,7 +197,7 @@ impl Client {
         body: Option<Value>,
     ) -> Result<Value, CallError> {
         let config = self.config();
-        let Some(token) = config.token.clone() else {
+        let Some(sent_token) = config.token.clone() else {
             return Err(CallError::Unauthorized(
                 "Chưa đăng nhập máy chủ.".to_string(),
             ));
@@ -197,7 +208,7 @@ impl Client {
         let mut request = self
             .http
             .request(method, format!("{base}{path}"))
-            .bearer_auth(token);
+            .bearer_auth(&sent_token);
         if let Some(body) = body {
             request = request.json(&body);
         }
@@ -211,9 +222,14 @@ impl Client {
             .await
             .map_err(|_| CallError::Other(unreachable(&base)))?;
         if status == 401 {
+            // Only the token this call used is dead. A slow call (the reminder, a
+            // 20 s timeout) can come back after the user has signed in again; that
+            // newer session must survive.
             let _ = self.update(|c| {
-                c.token = None;
-                c.user = None;
+                if c.token.as_deref() == Some(sent_token.as_str()) {
+                    c.token = None;
+                    c.user = None;
+                }
             });
             return Err(CallError::Unauthorized(error_text(&base, status, &text)));
         }
@@ -358,7 +374,31 @@ pub fn save_config(path: &Path, config: &ClientConfig) -> Result<(), String> {
             .map_err(|e| format!("Không tạo được thư mục cấu hình: {e}"))?;
     }
     let text = serde_json::to_string_pretty(config).map_err(|e| e.to_string())?;
-    std::fs::write(path, text).map_err(|e| format!("Không lưu được cấu hình kết nối: {e}"))
+    write_private(path, text.as_bytes())
+        .map_err(|e| format!("Không lưu được cấu hình kết nối: {e}"))
+}
+
+/// The file holds the session token: readable by its owner only. On Windows the
+/// user's config folder is already private to the user.
+fn write_private(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
+    #[cfg(unix)]
+    {
+        use std::io::Write;
+        use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
+        let mut file = std::fs::OpenOptions::new()
+            .write(true)
+            .create(true)
+            .truncate(true)
+            .mode(0o600)
+            .open(path)?;
+        // `mode` only applies on creation; tighten a file an older version wrote.
+        file.set_permissions(std::fs::Permissions::from_mode(0o600))?;
+        file.write_all(bytes)
+    }
+    #[cfg(not(unix))]
+    {
+        std::fs::write(path, bytes)
+    }
 }
 
 #[cfg(test)]
@@ -415,6 +455,13 @@ mod tests {
             "//evil.com/api/x",
             "/api/x?redirect=https://evil.com",
             "https://evil.com/api/x",
+            // The URL parser drops tabs and newlines before resolving dot
+            // segments, so these become `/api/../../x` after the check.
+            "/api/.\t./.\t./x",
+            "/api/.\n./x",
+            "/api/./x",
+            "/api/a b",
+            "/api/x@evil.com",
         ] {
             assert!(!api_path_allowed(bad), "{bad:?} must be refused");
         }
