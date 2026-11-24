@@ -4,7 +4,7 @@ import * as api from "@/lib/api";
 import type { Category, MonthData, User } from "@/lib/api";
 import { addMonths, monthLabel, todayKey } from "@/lib/format";
 import Calendar from "@/components/Calendar";
-import DayDetail from "@/components/DayDetail";
+import DayDetail, { type Removed } from "@/components/DayDetail";
 import ExpenseForm from "@/components/ExpenseForm";
 import Login from "@/components/Login";
 import MonthSummary from "@/components/MonthSummary";
@@ -21,6 +21,9 @@ const VIEWS: View[] = ["calendar", "settings"];
 
 /** How long a just-saved row keeps its entrance class (longer than the animation). */
 const JUST_ADDED_MS = 1600;
+
+/** How long a deleted expense can be brought back. */
+const UNDO_MS = 5000;
 
 /** Month title with the Apple Calendar "‹ Hôm nay ›" cluster beside it. */
 function MonthNav({
@@ -89,6 +92,8 @@ function Shell({ user, onLoggedOut }: { user: User; onLoggedOut: () => void }) {
   /** Which way the calendar last moved, so the new month slides in from that side. */
   const [direction, setDirection] = useState<-1 | 0 | 1>(0);
   const [justAddedId, setJustAddedId] = useState<number | null>(null);
+  const [removed, setRemoved] = useState<Removed | null>(null);
+  const [restoring, setRestoring] = useState(false);
 
   const reloadCategories = useCallback(async () => {
     setCategories(await api.listCategories());
@@ -165,6 +170,12 @@ function Shell({ user, onLoggedOut }: { user: User; onLoggedOut: () => void }) {
   }, []);
 
   useEffect(() => {
+    if (removed === null) return;
+    const timer = window.setTimeout(() => setRemoved(null), UNDO_MS);
+    return () => window.clearTimeout(timer);
+  }, [removed]);
+
+  useEffect(() => {
     if (justAddedId === null) return;
     const timer = window.setTimeout(() => setJustAddedId(null), JUST_ADDED_MS);
     return () => window.clearTimeout(timer);
@@ -207,16 +218,35 @@ function Shell({ user, onLoggedOut }: { user: User; onLoggedOut: () => void }) {
     setJustAddedId(id);
   }
 
-  async function removeExpense(id: number) {
+  async function removeExpense(target: Removed) {
     try {
-      await api.deleteExpense(id);
+      await api.deleteExpense(target.expense.id);
+      setRemoved(target);
       await reload();
     } catch (e) {
       setError(api.errorText(e));
     }
   }
 
-  const dayExpenses = data.expenses.filter((e) => e.spentOn === selected);
+  /** Brings the deleted expense back as a new one with the same fields. */
+  async function undoRemove() {
+    if (removed === null) return;
+    const { amount, categoryId, spentOn, note } = removed.expense;
+    setRestoring(true);
+    try {
+      const id = await api.addExpense({ amount, categoryId, spentOn, note });
+      setRemoved(null);
+      await reload();
+      setJustAddedId(id);
+    } catch (e) {
+      setError(api.errorText(e));
+    } finally {
+      setRestoring(false);
+    }
+  }
+
+  // The deleted row leaves at once, even before the reload confirms it.
+  const dayExpenses = data.expenses.filter((e) => e.spentOn === selected && e.id !== removed?.expense.id);
   const daysWithSpending = Object.keys(data.dayTotals).length;
 
   return (
@@ -286,6 +316,9 @@ function Shell({ user, onLoggedOut }: { user: User; onLoggedOut: () => void }) {
             expenses={dayExpenses}
             onDelete={removeExpense}
             justAddedId={justAddedId}
+            removed={removed}
+            onUndo={undoRemove}
+            restoring={restoring}
           />
         </aside>
       </TabsContent>

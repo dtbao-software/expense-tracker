@@ -205,6 +205,18 @@ body {
     flash-row 1.4s ease-out backwards;
 }
 
+/* A line that replaces something in place (the undo line of a deleted row) fades
+   in instead of popping, without moving anything around it. */
+@keyframes fade-in {
+  from {
+    opacity: 0;
+  }
+}
+
+.fade-in {
+  animation: fade-in 200ms ease-out backwards;
+}
+
 /* Scroll-edge effect instead of a divider: the list fades out only at an edge
    that actually has more content past it. */
 @property --fade-top {

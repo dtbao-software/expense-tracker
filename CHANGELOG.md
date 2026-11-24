@@ -28,6 +28,10 @@ here.
   field (for example `23k ☕`, up to 10 of them, most frequent first). A click fills
   that exact amount and its category; Enter saves. Until an account has such
   amounts, the `+20k` … `+200k` chips stay as before. The keyboard path is unchanged.
+- **Undo after deleting an expense.** The deleted row turns into "Đã xóa … ·
+  Hoàn tác" for 5 seconds; *Hoàn tác* brings the expense back with the same amount,
+  category, day and note. Still one click and no dialog to delete. When the delete
+  was done from the keyboard, the focus moves to *Hoàn tác*.
 
 ## [0.2.0] - 2026-11-24
 
