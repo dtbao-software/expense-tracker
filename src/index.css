@@ -3,36 +3,61 @@
 /* Semantic tokens. Defined as plain custom properties so the dark variant is a
    media-query override, then exposed to Tailwind through `@theme inline` — that
    keeps utilities like `bg-surface` pointing at the variable instead of baking a
-   value in at build time. */
+   value in at build time.
+
+   The palette follows Apple's grouped-content look: a soft canvas, white cards
+   lifted by shadow instead of outlined, translucent neutral fills for controls,
+   and one blue for action and selection. Every text pairing below is >= 4.5:1 in
+   both schemes (white on --primary included); --primary is >= 3:1 against the
+   cards so the focus ring and the selected-day ring stay visible. */
 :root {
-  --canvas: #f4f6fb;
+  color-scheme: light dark;
+
+  --canvas: #f5f5f7;
   --surface: #ffffff;
-  --surface-2: #eef1f7;
-  --border: rgba(15, 23, 42, 0.1);
-  --text: #0f172a;
-  --text-muted: #5b6478;
-  --primary: #1e40af;
-  --primary-soft: #e0e7ff;
+  --surface-2: #ebebf0;
+  --surface-raised: #ffffff;
+  --fill: rgba(118, 118, 128, 0.12);
+  --fill-strong: rgba(118, 118, 128, 0.2);
+  --border: rgba(60, 60, 67, 0.14);
+  --text: #1d1d1f;
+  --text-muted: #6a6a6f;
+  --primary: #0066cc;
+  --primary-soft: #e5f0fb;
   --on-primary: #ffffff;
-  --accent: #059669;
-  --danger: #dc2626;
-  --heat: 30, 64, 175;
+  --accent: #1d7533;
+  --danger: #d70015;
+  --heat: 0, 102, 204;
+
+  --elevation-card: 0 1px 2px rgba(0, 0, 0, 0.04), 0 4px 12px rgba(0, 0, 0, 0.04);
+  --elevation-raised: 0 1px 2px rgba(0, 0, 0, 0.1), 0 2px 6px rgba(0, 0, 0, 0.08);
+
+  /* Motion knobs, zeroed by prefers-reduced-motion below. */
+  --press-scale: 0.97;
+  --travel: 1;
 }
 
 @media (prefers-color-scheme: dark) {
   :root {
-    --canvas: #0b1120;
-    --surface: #0f172a;
-    --surface-2: #16203a;
-    --border: rgba(255, 255, 255, 0.09);
-    --text: #f8fafc;
-    --text-muted: #94a3b8;
-    --primary: #3b82f6;
-    --primary-soft: #1e293b;
+    --canvas: #000000;
+    --surface: #1c1c1e;
+    --surface-2: #2c2c2e;
+    --surface-raised: #636366;
+    --fill: rgba(118, 118, 128, 0.24);
+    --fill-strong: rgba(118, 118, 128, 0.32);
+    --border: rgba(255, 255, 255, 0.1);
+    --text: #f5f5f7;
+    --text-muted: #98989d;
+    --primary: #0071e3;
+    --primary-soft: #0f2742;
     --on-primary: #ffffff;
-    --accent: #34d399;
-    --danger: #f87171;
-    --heat: 59, 130, 246;
+    --accent: #30d158;
+    --danger: #ff453a;
+    --heat: 10, 132, 255;
+
+    /* In the dark, depth reads from lightness, not from shadow. */
+    --elevation-card: 0 0 0 1px rgba(255, 255, 255, 0.05);
+    --elevation-raised: 0 1px 3px rgba(0, 0, 0, 0.5);
   }
 }
 
@@ -40,6 +65,9 @@
   --color-canvas: var(--canvas);
   --color-surface: var(--surface);
   --color-surface-2: var(--surface-2);
+  --color-surface-raised: var(--surface-raised);
+  --color-fill: var(--fill);
+  --color-fill-strong: var(--fill-strong);
   --color-line: var(--border);
   --color-ink: var(--text);
   --color-ink-muted: var(--text-muted);
@@ -49,7 +77,32 @@
   --color-accent: var(--accent);
   --color-danger: var(--danger);
 
+  --shadow-card: var(--elevation-card);
+  --shadow-raised: var(--elevation-raised);
+
+  /* Windows 11's own system face, cut per optical size: Text for UI copy,
+     Display for the big numbers and titles (>= 20px). */
   --font-sans: "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+  --font-display: "Segoe UI Variable Display", "Segoe UI", system-ui, sans-serif;
+}
+
+@theme {
+  /* A critically damped spring (Apple damping 1.0) sampled into linear(). The
+     curve's shape depends only on ωt, so one easing serves every response:
+     pair it with 440ms for response 0.3s. */
+  --ease-spring: linear(
+    0, 0.0575, 0.1804, 0.3209, 0.4553, 0.5731, 0.6712, 0.7502, 0.8123, 0.8602, 0.8967, 0.9241,
+    0.9445, 0.9597, 0.9708, 0.9789, 0.9848, 0.9891, 0.9922, 0.9945, 0.996, 0.9972, 0.998,
+    0.9986, 1
+  );
+
+  /* Tracking is size-specific: small text opens up slightly, large text tightens. */
+  --text-xs--letter-spacing: 0.01em;
+  --text-lg--letter-spacing: -0.01em;
+  --text-xl--letter-spacing: -0.012em;
+  --text-2xl--letter-spacing: -0.016em;
+  --text-3xl--letter-spacing: -0.02em;
+  --text-3xl--line-height: 1.1;
 }
 
 html,
@@ -71,11 +124,11 @@ body {
   font-variant-numeric: tabular-nums;
 }
 
-/* Focus stays visible everywhere — never removed, only restyled. */
+/* Focus stays visible everywhere — never removed, only restyled. The ring follows
+   each control's own corner radius. */
 :focus-visible {
   outline: 2px solid var(--primary);
   outline-offset: 2px;
-  border-radius: 6px;
 }
 
 ::selection {
@@ -86,15 +139,136 @@ body {
 /* Scrollbars that do not look like Windows 95 in dark mode. */
 * {
   scrollbar-width: thin;
-  scrollbar-color: var(--border) transparent;
+  scrollbar-color: var(--fill-strong) transparent;
 }
 
+/* Feedback on pointer-down, not on release: the press lands in 100ms and springs
+   back when the pointer lifts. Elements using it carry no other transition utility. */
+@utility press {
+  transition:
+    scale 440ms var(--ease-spring),
+    background-color 200ms ease,
+    color 200ms ease,
+    opacity 200ms ease,
+    box-shadow 200ms ease;
+
+  &:active:not(:disabled) {
+    scale: var(--press-scale);
+    transition-duration: 100ms, 200ms, 200ms, 200ms, 200ms;
+    transition-timing-function: ease-out;
+  }
+}
+
+/* A new month slides in from the side it was asked for (prev from the left, next
+   from the right), so the grid's movement matches the arrow that was pressed. */
+@keyframes enter-month {
+  from {
+    opacity: 0;
+    translate: calc(var(--from-x, 0px) * var(--travel)) 0;
+  }
+}
+
+.enter-month {
+  animation: enter-month 440ms var(--ease-spring) backwards;
+}
+
+/* A just-saved row drops in from the form above it and glows once, so the eye
+   follows the expense from the amount field into the day's list. */
+@keyframes enter-row {
+  from {
+    opacity: 0;
+    translate: 0 calc(-6px * var(--travel));
+  }
+}
+
+@keyframes flash-row {
+  from {
+    background-color: var(--primary-soft);
+  }
+}
+
+.enter-row {
+  animation:
+    enter-row 440ms var(--ease-spring) backwards,
+    flash-row 1.4s ease-out backwards;
+}
+
+/* Scroll-edge effect instead of a divider: the list fades out only at an edge
+   that actually has more content past it. */
+@property --fade-top {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 0px;
+}
+
+@property --fade-bottom {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 0px;
+}
+
+.scroll-fade {
+  mask-image: linear-gradient(
+    to bottom,
+    transparent 0,
+    black var(--fade-top),
+    black calc(100% - var(--fade-bottom)),
+    transparent 100%
+  );
+}
+
+@supports (animation-timeline: scroll()) {
+  @keyframes scroll-fade {
+    0% {
+      --fade-top: 0px;
+      --fade-bottom: 20px;
+    }
+    8% {
+      --fade-top: 20px;
+    }
+    92% {
+      --fade-bottom: 20px;
+    }
+    100% {
+      --fade-top: 20px;
+      --fade-bottom: 0px;
+    }
+  }
+
+  .scroll-fade {
+    animation: scroll-fade linear both;
+    animation-timeline: scroll(self);
+  }
+}
+
+/* Reduced motion keeps the feedback, drops the travel: presses stop scaling,
+   slides become cross-fades, and transitions keep only colour and opacity. */
 @media (prefers-reduced-motion: reduce) {
+  :root {
+    --press-scale: 1;
+    --travel: 0;
+  }
+
   *,
   *::before,
   *::after {
-    animation-duration: 0.01ms !important;
-    transition-duration: 0.01ms !important;
+    transition-property: color, background-color, border-color, opacity, box-shadow !important;
+  }
+}
+
+@media (prefers-contrast: more) {
+  :root {
+    --border: rgba(0, 0, 0, 0.45);
+    --fill: rgba(118, 118, 128, 0.22);
+    --fill-strong: rgba(118, 118, 128, 0.32);
+    --elevation-card: 0 0 0 1px rgba(0, 0, 0, 0.45);
+  }
+}
+
+@media (prefers-contrast: more) and (prefers-color-scheme: dark) {
+  :root {
+    --border: rgba(255, 255, 255, 0.45);
+    --elevation-card: 0 0 0 1px rgba(255, 255, 255, 0.45);
   }
 }
 
