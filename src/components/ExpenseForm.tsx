@@ -1,30 +1,17 @@
 import { useEffect, useRef, useState } from "react";
-import * as api from "../lib/api";
-import type { Category } from "../lib/api";
-import { categoryHue, formatVnd, groupDigits, parseDigits, shortDate, todayKey } from "../lib/format";
-import { openPicker, openPickerOnKey } from "../lib/picker";
-import { LAST_CATEGORY_KEY, categoryAtShortcut, defaultCategoryId, scaleAmount } from "../lib/quick-entry";
-
-function CalendarIcon() {
-  return (
-    <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden className="shrink-0 text-ink-muted">
-      <rect x="3" y="5" width="18" height="16" rx="2" />
-      <path d="M8 3v4M16 3v4M3 10h18" />
-    </svg>
-  );
-}
-
-function CheckIcon() {
-  return (
-    <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden className="shrink-0 text-accent">
-      <path d="M5 12.5l4.5 4.5L19 7.5" />
-    </svg>
-  );
-}
-
-function Kbd({ children }: { children: React.ReactNode }) {
-  return <kbd className="rounded border border-line px-1 font-sans">{children}</kbd>;
-}
+import { CalendarDays, Check, CircleAlert } from "lucide-react";
+import * as api from "@/lib/api";
+import type { Category } from "@/lib/api";
+import { dayLabel, formatVnd, groupDigits, parseDigits, todayKey } from "@/lib/format";
+import { openPicker, openPickerOnKey } from "@/lib/picker";
+import { LAST_CATEGORY_KEY, categoryAtShortcut, defaultCategoryId, scaleAmount } from "@/lib/quick-entry";
+import { cn } from "@/lib/utils";
+import { Alert, AlertDescription } from "@/components/ui/alert";
+import { Button } from "@/components/ui/button";
+import { Card } from "@/components/ui/card";
+import { Input } from "@/components/ui/input";
+import { Kbd } from "@/components/ui/kbd";
+import { Label } from "@/components/ui/label";
 
 type Props = {
   categories: Category[];
@@ -40,6 +27,13 @@ const QUICK_AMOUNTS = [20_000, 50_000, 100_000, 200_000];
 
 /** How long the "saved" line replaces the shortcut hint. */
 const SAVED_MS = 3000;
+
+/** The amount is the hero; long figures step down a size instead of clipping. */
+function amountSize(text: string): string {
+  if (text.length <= 11) return "text-[32px]";
+  if (text.length <= 15) return "text-2xl";
+  return "text-xl";
+}
 
 export default function ExpenseForm({
   categories,
@@ -210,7 +204,8 @@ export default function ExpenseForm({
       setAmountText("");
       setNote("");
       setError("");
-      const day = spentOn === todayKey() ? "" : ` · ${shortDate(spentOn)}`;
+      const today = todayKey();
+      const day = spentOn === today ? "" : ` · ${dayLabel(spentOn, today)}`;
       setSaved(`Đã lưu ${formatVnd(amount)} · ${category.icon} ${category.name}${day}`);
       // Remembering the category is a convenience; a failure must not block the save.
       api.setSetting(LAST_CATEGORY_KEY, String(category.id)).catch(() => {});
@@ -225,178 +220,186 @@ export default function ExpenseForm({
   const selectedIndex = categories.findIndex((c) => c.id === categoryId);
 
   return (
-    <form ref={formRef} onSubmit={submit} className="rounded-2xl border border-line bg-surface p-4">
-      <h3 className="text-sm font-semibold">Thêm khoản chi</h3>
-
-      <div className="mt-3 flex items-baseline justify-between gap-2">
-        <label htmlFor="amount" className="text-xs font-medium text-ink-muted">
-          Số tiền
-        </label>
-        <span id="amount-hint" className="text-xs text-ink-muted">
-          <Kbd>k</Kbd> nghìn · <Kbd>tr</Kbd> triệu
-        </span>
-      </div>
-      <div className="relative mt-1">
-        <input
-          id="amount"
-          ref={amountRef}
-          value={amountText}
-          onChange={(e) => {
-            setAmountText(groupDigits(e.target.value));
-            setSaved(null);
-          }}
-          onKeyDown={onAmountKeyDown}
-          inputMode="numeric"
-          autoComplete="off"
-          placeholder="0"
-          aria-describedby="amount-hint"
-          className="money w-full rounded-xl border border-line bg-surface-2 py-2.5 pl-3 pr-9 text-right text-xl font-semibold tabular-nums outline-none transition-colors duration-200 focus:border-primary"
-        />
-        <span aria-hidden className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-ink-muted">
-          ₫
-        </span>
-      </div>
-      {/* Pointer shortcuts only: the keyboard path is the k/tr suffix, and keeping
-          these out of the tab order puts the category group one Tab away. */}
-      <div className="mt-2 flex flex-wrap gap-1.5">
-        {QUICK_AMOUNTS.map((q) => (
-          <button
-            key={q}
-            type="button"
-            tabIndex={-1}
-            onClick={() => setAmountText(groupDigits(String(parseDigits(amountText) + q)))}
-            className="cursor-pointer rounded-lg border border-line px-2 py-1 text-xs text-ink-muted transition-colors duration-200 hover:border-primary hover:text-ink"
+    <Card>
+      <form ref={formRef} onSubmit={submit} aria-label="Thêm khoản chi" className="flex flex-col">
+        <div className="flex items-baseline justify-between gap-2">
+          <Label htmlFor="amount">Số tiền</Label>
+          <span id="amount-hint" className="flex items-center gap-1 text-xs text-ink-muted">
+            <Kbd>k</Kbd> nghìn · <Kbd>tr</Kbd> triệu
+          </span>
+        </div>
+        <div className="relative mt-1.5">
+          <input
+            id="amount"
+            ref={amountRef}
+            value={amountText}
+            onChange={(e) => {
+              setAmountText(groupDigits(e.target.value));
+              setSaved(null);
+            }}
+            onKeyDown={onAmountKeyDown}
+            inputMode="numeric"
+            autoComplete="off"
+            placeholder="0"
+            aria-describedby="amount-hint"
+            className={cn(
+              "money h-16 w-full rounded-2xl bg-surface-2 pr-11 pl-4 text-right font-display leading-none font-semibold tracking-[-0.02em] text-ink placeholder:text-ink-muted",
+              amountSize(amountText),
+            )}
+          />
+          <span
+            aria-hidden
+            className="pointer-events-none absolute top-1/2 right-4 -translate-y-1/2 font-display text-xl font-medium text-ink-muted"
           >
-            +{q / 1000}k
-          </button>
-        ))}
-      </div>
-
-      <div className="mt-4 flex items-baseline justify-between gap-2">
-        <p id="category-label" className="text-xs font-medium text-ink-muted">
-          Loại chi tiêu
-        </p>
-        <span className="text-xs text-ink-muted">
-          <Kbd>Alt</Kbd> + số
-        </span>
-      </div>
-      <div
-        className="mt-1.5 flex flex-wrap gap-1.5"
-        role="radiogroup"
-        aria-labelledby="category-label"
-        onKeyDown={onChipsKeyDown}
-      >
-        {categories.map((c, i) => {
-          const active = c.id === categoryId;
-          const shortcut = i < 9 ? i + 1 : null;
-          return (
-            <button
-              key={c.id}
-              ref={(el) => {
-                chipRefs.current[i] = el;
-              }}
-              type="button"
-              role="radio"
-              aria-checked={active}
-              aria-keyshortcuts={shortcut ? `Alt+${shortcut}` : undefined}
-              tabIndex={active || (selectedIndex < 0 && i === 0) ? 0 : -1}
-              onClick={() => setCategoryId(c.id)}
-              className={`relative flex cursor-pointer items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-sm transition-colors duration-200 ${
-                active ? "border-transparent font-medium text-on-primary" : "border-line text-ink hover:border-primary"
-              }`}
-              style={active ? { background: `hsl(${categoryHue(c.id)} 65% 42%)` } : undefined}
+            ₫
+          </span>
+        </div>
+        {/* Pointer shortcuts only: the keyboard path is the k/tr suffix, and keeping
+            these out of the tab order puts the category group one Tab away. */}
+        <div className="mt-2 flex flex-wrap gap-1.5">
+          {QUICK_AMOUNTS.map((q) => (
+            <Button
+              key={q}
+              variant="secondary"
+              size="xs"
+              tabIndex={-1}
+              onClick={() => setAmountText(groupDigits(String(parseDigits(amountText) + q)))}
+              className="money text-ink-muted hover:text-ink"
             >
-              {shortcut && (
-                <span
-                  aria-hidden
-                  className={`pointer-events-none absolute -left-1.5 -top-1.5 grid size-4 place-items-center rounded-full bg-ink text-[10px] font-semibold text-canvas transition-opacity duration-150 ${
-                    altHeld ? "opacity-100" : "opacity-0"
-                  }`}
-                >
-                  {shortcut}
-                </span>
-              )}
-              <span aria-hidden>{c.icon}</span>
-              {c.name}
-            </button>
-          );
-        })}
-      </div>
+              +{q / 1000}k
+            </Button>
+          ))}
+        </div>
 
-      <div className="mt-4 grid grid-cols-2 gap-3">
-        <div>
-          <label htmlFor="spent-on" className="block text-xs font-medium text-ink-muted">
-            Ngày
-          </label>
-          {/* A native date input renders its text in the webview's locale, which is
-              not Vietnamese here (it shows 08/14/2026). Keep the native picker for
-              the interaction but lay it transparently over a Vietnamese label, and
-              open the picker explicitly - see lib/picker.ts. */}
-          <div className="relative mt-1 rounded-xl border border-line bg-surface-2 transition-colors duration-200 focus-within:border-primary">
-            <span aria-hidden className="flex items-center justify-between gap-2 px-3 py-2 text-sm">
-              {shortDate(spentOn)}
-              <CalendarIcon />
-            </span>
-            <input
-              id="spent-on"
-              type="date"
-              value={spentOn}
-              aria-label="Ngày chi"
-              onChange={(e) => e.target.value && onSpentOnChange(e.target.value)}
-              onClick={openPicker}
-              onKeyDown={openPickerOnKey}
-              className="absolute inset-0 h-full w-full cursor-pointer opacity-0"
+        <div className="mt-4 flex items-baseline justify-between gap-2">
+          <p id="category-label" className="text-xs font-medium text-ink-muted">
+            Loại chi tiêu
+          </p>
+          <span className="flex items-center gap-1 text-xs text-ink-muted">
+            <Kbd>Alt</Kbd> + số
+          </span>
+        </div>
+        <div
+          className="mt-1.5 flex flex-wrap gap-1.5"
+          role="radiogroup"
+          aria-labelledby="category-label"
+          onKeyDown={onChipsKeyDown}
+        >
+          {categories.map((c, i) => {
+            const active = c.id === categoryId;
+            const shortcut = i < 9 ? i + 1 : null;
+            return (
+              <button
+                key={c.id}
+                ref={(el) => {
+                  chipRefs.current[i] = el;
+                }}
+                type="button"
+                role="radio"
+                aria-checked={active}
+                aria-keyshortcuts={shortcut ? `Alt+${shortcut}` : undefined}
+                tabIndex={active || (selectedIndex < 0 && i === 0) ? 0 : -1}
+                onClick={() => setCategoryId(c.id)}
+                className={cn(
+                  "press relative flex h-8 cursor-pointer items-center gap-1.5 rounded-full px-3 text-sm select-none",
+                  active ? "bg-primary font-medium text-on-primary" : "bg-fill text-ink hover:bg-fill-strong",
+                )}
+              >
+                {shortcut && (
+                  <span
+                    aria-hidden
+                    className={cn(
+                      "pointer-events-none absolute -top-1.5 -left-1 grid size-4 place-items-center rounded-full bg-ink text-[10px] font-semibold text-canvas transition-opacity duration-150",
+                      altHeld ? "opacity-100" : "opacity-0",
+                    )}
+                  >
+                    {shortcut}
+                  </span>
+                )}
+                <span aria-hidden>{c.icon}</span>
+                {c.name}
+              </button>
+            );
+          })}
+        </div>
+
+        <div className="mt-4 grid grid-cols-2 gap-3">
+          <div className="flex flex-col gap-1.5">
+            <Label htmlFor="spent-on">Ngày</Label>
+            {/* A native date input renders its text in the webview's locale, which is
+                not Vietnamese here (it shows 08/14/2026). Keep the native picker for
+                the interaction but lay it transparently over a Vietnamese label, and
+                open the picker explicitly - see lib/picker.ts. The ring sits on the
+                wrapper because the input itself is invisible. */}
+            <div className="relative h-9 rounded-xl bg-surface-2 transition-colors duration-200 focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-primary hover:bg-fill-strong">
+              <span aria-hidden className="flex h-full items-center justify-between gap-2 px-3 text-sm text-ink">
+                {dayLabel(spentOn, todayKey())}
+                <CalendarDays className="size-4 shrink-0 text-ink-muted" />
+              </span>
+              <input
+                id="spent-on"
+                type="date"
+                value={spentOn}
+                aria-label="Ngày chi"
+                onChange={(e) => e.target.value && onSpentOnChange(e.target.value)}
+                onClick={openPicker}
+                onKeyDown={openPickerOnKey}
+                className="absolute inset-0 h-full w-full cursor-pointer opacity-0"
+              />
+            </div>
+          </div>
+          <div className="flex flex-col gap-1.5">
+            <Label htmlFor="note">
+              Ghi chú <span className="font-normal">(không bắt buộc)</span>
+            </Label>
+            <Input
+              id="note"
+              value={note}
+              onChange={(e) => setNote(e.target.value)}
+              maxLength={120}
+              placeholder="cơm trưa…"
             />
           </div>
         </div>
-        <div>
-          <label htmlFor="note" className="block text-xs font-medium text-ink-muted">
-            Ghi chú <span className="font-normal">(không bắt buộc)</span>
-          </label>
-          <input
-            id="note"
-            value={note}
-            onChange={(e) => setNote(e.target.value)}
-            maxLength={120}
-            placeholder="cơm trưa…"
-            className="mt-1 w-full rounded-xl border border-line bg-surface-2 px-3 py-2 text-sm outline-none transition-colors duration-200 focus:border-primary"
-          />
+
+        {error && (
+          <Alert variant="destructive" className="mt-3">
+            <CircleAlert />
+            <AlertDescription>{error}</AlertDescription>
+          </Alert>
+        )}
+
+        <Button type="submit" size="lg" disabled={saving} className="mt-4 w-full">
+          {saving ? "Đang lưu…" : "Lưu khoản chi"}
+        </Button>
+        {/* The saved line takes the hint's place instead of pushing the button down.
+            The hint lifts out as the confirmation rises in, and back on clear. */}
+        <div className="relative mt-2 h-5 overflow-hidden text-center text-xs">
+          <p
+            aria-hidden={saved !== null}
+            className={cn(
+              "absolute inset-0 flex items-center justify-center gap-1 text-ink-muted transition-[opacity,translate] duration-440 ease-spring",
+              saved ? "-translate-y-2 opacity-0" : "translate-y-0 opacity-100",
+            )}
+          >
+            <Kbd>Enter</Kbd> lưu · <Kbd>Esc</Kbd> đóng · <Kbd>Ctrl+Alt+N</Kbd> mở từ mọi nơi
+          </p>
+          <p
+            role="status"
+            className={cn(
+              "absolute inset-0 flex items-center justify-center gap-1.5 truncate font-medium text-ink transition-[opacity,translate] duration-440 ease-spring",
+              saved ? "translate-y-0 opacity-100" : "translate-y-2 opacity-0",
+            )}
+          >
+            {saved && (
+              <>
+                <Check className="size-3.5 shrink-0 text-accent" strokeWidth={2.5} />
+                {saved}
+              </>
+            )}
+          </p>
         </div>
-      </div>
-
-      {error && (
-        <p role="alert" className="mt-3 rounded-lg px-3 py-2 text-sm" style={{ background: "color-mix(in srgb, var(--danger) 14%, transparent)", color: "var(--danger)" }}>
-          {error}
-        </p>
-      )}
-
-      <button
-        type="submit"
-        disabled={saving}
-        className="mt-4 w-full cursor-pointer rounded-xl bg-primary py-2.5 text-sm font-semibold text-on-primary transition-opacity duration-200 hover:opacity-90 disabled:cursor-wait disabled:opacity-60"
-      >
-        {saving ? "Đang lưu…" : "Lưu khoản chi"}
-      </button>
-      {/* The saved line takes the hint's place instead of pushing the button down. */}
-      <div className="relative mt-2 h-5 text-center text-xs">
-        <p
-          aria-hidden={saved !== null}
-          className={`absolute inset-0 text-ink-muted transition-opacity duration-150 ${saved ? "opacity-0" : "opacity-100"}`}
-        >
-          <Kbd>Enter</Kbd> lưu · <Kbd>Esc</Kbd> đóng · <Kbd>Ctrl+Alt+N</Kbd> mở từ mọi nơi
-        </p>
-        <p
-          role="status"
-          className={`absolute inset-0 flex items-center justify-center gap-1.5 truncate font-medium text-ink transition-opacity duration-200 ${saved ? "opacity-100" : "opacity-0"}`}
-        >
-          {saved && (
-            <>
-              <CheckIcon />
-              {saved}
-            </>
-          )}
-        </p>
-      </div>
-    </form>
+      </form>
+    </Card>
   );
 }

@@ -85,6 +85,18 @@ export function shortDate(key: string): string {
   return `${d}/${m}/${y}`;
 }
 
+/**
+ * How the entry form names the day an expense goes to: `"Hôm nay"` / `"Hôm qua"`
+ * for the two days people log most, `dd/mm/yyyy` for any other. `today` is passed
+ * in (normally `todayKey()`) so the helper stays pure.
+ */
+export function dayLabel(key: string, today: string): string {
+  if (key === today) return "Hôm nay";
+  const [y, m, d] = today.split("-").map(Number);
+  if (key === dateKey(new Date(y, m - 1, d - 1))) return "Hôm qua";
+  return shortDate(key);
+}
+
 /** Stable per-category accent, so a category keeps its colour across the app. */
 const CATEGORY_HUES = [214, 152, 25, 340, 265, 190, 45, 0];
 
