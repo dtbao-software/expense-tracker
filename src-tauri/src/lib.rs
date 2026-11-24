@@ -5,6 +5,33 @@ use db::Db;
 use reminder::{FireLock, PendingInput, AUTOSTART_FLAG};
 use std::sync::Mutex;
 
+/// System-wide: brings the entry form up from any app, even with the window hidden.
+#[cfg(desktop)]
+const QUICK_ENTRY_SHORTCUT: &str = "ctrl+alt+n";
+
+/// Registers the quick-entry shortcut. Another app may already own the chord; the
+/// app then runs without it and the tray menu and Ctrl+N still open the form.
+#[cfg(desktop)]
+fn register_quick_entry(app: &tauri::AppHandle) {
+    use tauri_plugin_global_shortcut::{GlobalShortcutExt, ShortcutState};
+
+    let registered = app
+        .plugin(tauri_plugin_global_shortcut::Builder::new().build())
+        .map_err(|e| e.to_string())
+        .and_then(|()| {
+            app.global_shortcut()
+                .on_shortcut(QUICK_ENTRY_SHORTCUT, |app, _shortcut, event| {
+                    if event.state == ShortcutState::Pressed {
+                        reminder::open_input(app);
+                    }
+                })
+                .map_err(|e| e.to_string())
+        });
+    if let Err(e) = registered {
+        eprintln!("global shortcut {QUICK_ENTRY_SHORTCUT} unavailable: {e}");
+    }
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let path = db::db_path().expect("không xác định được đường dẫn tệp dữ liệu");
@@ -38,6 +65,8 @@ pub fn run() {
         .manage(FireLock::default())
         .setup(move |app| {
             reminder::build_tray(app.handle())?;
+            #[cfg(desktop)]
+            register_quick_entry(app.handle());
             if !started_by_autostart {
                 reminder::show_window(app.handle());
             }
