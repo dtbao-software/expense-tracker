@@ -61,14 +61,15 @@ impl From<String> for ApiError {
 
 impl IntoResponse for ApiError {
     fn into_response(self) -> Response {
-        if self.status.is_server_error() {
+        // A server-side failure is logged in full here and shown to the client only
+        // as a fixed sentence: database and file-system details are not for users.
+        let message = if self.status.is_server_error() {
             eprintln!("[error] {} {}", self.status.as_u16(), self.message);
-        }
-        (
-            self.status,
-            Json(serde_json::json!({ "error": self.message })),
-        )
-            .into_response()
+            "Lỗi máy chủ. Hãy thử lại sau.".to_string()
+        } else {
+            self.message
+        };
+        (self.status, Json(serde_json::json!({ "error": message }))).into_response()
     }
 }
 
