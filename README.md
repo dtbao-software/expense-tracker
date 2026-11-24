@@ -12,8 +12,9 @@ day still has nothing in it.
 The application interface is in Vietnamese; this document, the code and the commit
 history are in English.
 
-Tauri v2 (Rust) + React 19 + TypeScript + Vite + Tailwind CSS v4. Data lives in a
-single SQLite file inside the install folder.
+Tauri v2 (Rust) + React 19 + TypeScript + Vite + Tailwind CSS v4, with UI
+components from a shadcn/ui kit (Radix primitives) in `src/components/ui/`. Data
+lives in a single SQLite file inside the install folder.
 
 ## Logging an expense
 

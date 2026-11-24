@@ -36,6 +36,18 @@ The version lives in `package.json` and nowhere else; run
 
 ### Changed
 
+- **A cleaner, Apple-style interface** built on a shared shadcn/ui kit:
+  - One header row: the month with `‹ Hôm nay ›` beside it, and a segmented switch
+    between the calendar and Settings. The month summary sits on top of the calendar.
+  - The amount field is the largest thing on the entry form; the date field reads
+    "Hôm nay" / "Hôm qua"; the selected category is highlighted in blue.
+  - A saved expense drops into the day's list with a brief highlight; the list now
+    has room at the default window size and scrolls on small windows.
+  - Presses respond on pointer-down; transitions use a smooth, non-bouncy spring.
+    With Windows' "animation effects" off, movement becomes a simple fade.
+  - Light and dark themes both keep text at a 4.5:1 contrast or better; high-contrast
+    mode outlines the cards.
+  - The copyright line moved to the bottom of Settings.
 - The `@tauri-apps/*` npm packages are pinned to the minor of the matching Rust
   crates, so `tauri build` no longer refuses to bundle after a fresh install.
 
