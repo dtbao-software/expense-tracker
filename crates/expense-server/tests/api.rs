@@ -539,3 +539,244 @@ async fn unknown_api_routes_are_json_404s() {
     assert_eq!(r.status, StatusCode::NOT_FOUND);
     assert!(!error_text(&r).is_empty());
 }
+
+// --- audit log ---------------------------------------------------------------
+
+/// The log as the admin sees it, newest first.
+async fn audit_log(h: &Harness, admin: &str) -> Vec<Value> {
+    let r = h
+        .send(Method::GET, "/api/admin/audit", Auth::Bearer(admin), None)
+        .await;
+    assert_eq!(r.status, StatusCode::OK, "{:?}", r.json);
+    r.json.as_array().unwrap().clone()
+}
+
+fn line(e: &Value) -> (String, String, String, String) {
+    (
+        e["actorName"].as_str().unwrap_or("").to_string(),
+        e["ownerName"].as_str().unwrap_or("").to_string(),
+        e["action"].as_str().unwrap_or("").to_string(),
+        e["via"].as_str().unwrap_or("").to_string(),
+    )
+}
+
+#[tokio::test]
+async fn every_change_through_the_api_is_logged_with_who_and_whose() {
+    let h = Harness::new();
+    let admin = h.token("admin", PW).await;
+    let an = h.token("an", PW).await;
+    let food = h.first_category(&an).await;
+
+    let r = h
+        .send(
+            Method::POST,
+            "/api/expenses",
+            Auth::Bearer(&an),
+            Some(json!({ "amount": 23000, "categoryId": food, "spentOn": "2026-11-24" })),
+        )
+        .await;
+    let expense = r.json["id"].as_i64().unwrap();
+    h.send(
+        Method::DELETE,
+        &format!("/api/expenses/{expense}"),
+        Auth::Bearer(&an),
+        None,
+    )
+    .await;
+    let r = h
+        .send(
+            Method::POST,
+            "/api/categories",
+            Auth::Bearer(&an),
+            Some(json!({ "name": "Cà phê", "icon": "☕" })),
+        )
+        .await;
+    let coffee = r.json["id"].as_i64().unwrap();
+    h.send(
+        Method::PUT,
+        &format!("/api/categories/{coffee}"),
+        Auth::Bearer(&an),
+        Some(json!({ "name": "Cafe", "icon": "☕" })),
+    )
+    .await;
+    h.send(
+        Method::DELETE,
+        &format!("/api/categories/{coffee}"),
+        Auth::Bearer(&an),
+        None,
+    )
+    .await;
+    h.send(
+        Method::PUT,
+        "/api/settings/reminder_time",
+        Auth::Bearer(&an),
+        Some(json!({ "value": "21:30" })),
+    )
+    .await;
+    // The remembered category changes on every save; it stays out of the log.
+    h.send(
+        Method::PUT,
+        "/api/settings/last_category_id",
+        Auth::Bearer(&an),
+        Some(json!({ "value": "1" })),
+    )
+    .await;
+    let r = h
+        .send(
+            Method::POST,
+            "/api/auth/password",
+            Auth::Bearer(&an),
+            Some(json!({ "current": PW, "new": "mat-khau-moi-1" })),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::NO_CONTENT);
+    let r = h
+        .send(
+            Method::POST,
+            "/api/admin/users",
+            Auth::Bearer(&admin),
+            Some(json!({ "username": "binh", "password": PW })),
+        )
+        .await;
+    let binh = r.json["id"].as_i64().unwrap();
+    let r = h
+        .send(
+            Method::POST,
+            &format!("/api/admin/users/{binh}/password"),
+            Auth::Bearer(&admin),
+            Some(json!({ "password": "mat-khau-khac-1" })),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::NO_CONTENT);
+
+    let log = audit_log(&h, &admin).await;
+    let got: Vec<_> = log.iter().rev().map(line).collect();
+    let want = [
+        ("an", "an", "expense.add"),
+        ("an", "an", "expense.delete"),
+        ("an", "an", "category.add"),
+        ("an", "an", "category.update"),
+        ("an", "an", "category.delete"),
+        ("an", "an", "setting.set"),
+        ("an", "an", "password.change"),
+        ("admin", "binh", "user.create"),
+        ("admin", "binh", "user.password_reset"),
+    ];
+    assert_eq!(got.len(), want.len(), "{got:?}");
+    for (g, (actor, owner, action)) in got.iter().zip(want) {
+        assert_eq!(
+            (g.0.as_str(), g.1.as_str(), g.2.as_str(), g.3.as_str()),
+            (actor, owner, action, "api")
+        );
+    }
+    assert_eq!(
+        log.last().unwrap()["summary"],
+        "Thêm khoản chi 23.000 ₫ · 🍜 Ăn uống · 24/11/2026"
+    );
+}
+
+#[tokio::test]
+async fn a_refused_change_leaves_no_log_row() {
+    let h = Harness::new();
+    let admin = h.token("admin", PW).await;
+    let an = h.token("an", PW).await;
+    let food = h.first_category(&an).await;
+    for (method, uri, body) in [
+        (
+            Method::POST,
+            "/api/expenses".to_string(),
+            json!({ "amount": 0, "categoryId": food, "spentOn": "2026-11-24" }),
+        ),
+        (
+            Method::DELETE,
+            "/api/expenses/9999".to_string(),
+            Value::Null,
+        ),
+        (
+            Method::POST,
+            "/api/categories".to_string(),
+            json!({ "name": "Ăn uống" }),
+        ),
+        (
+            Method::DELETE,
+            format!("/api/categories/{}", food + 1000),
+            Value::Null,
+        ),
+        (
+            Method::PUT,
+            "/api/settings/x".to_string(),
+            json!({ "value": "x".repeat(2000) }),
+        ),
+    ] {
+        let body = (!body.is_null()).then_some(body);
+        let r = h.send(method.clone(), &uri, Auth::Bearer(&an), body).await;
+        assert!(r.status.is_client_error(), "{method} {uri}: {}", r.status);
+    }
+    let r = h
+        .send(
+            Method::POST,
+            "/api/admin/users/9999/password",
+            Auth::Bearer(&admin),
+            Some(json!({ "password": "mat-khau-khac-1" })),
+        )
+        .await;
+    assert!(r.status.is_client_error());
+    assert!(audit_log(&h, &admin).await.is_empty());
+}
+
+#[tokio::test]
+async fn only_admins_read_the_log_and_it_pages_backwards() {
+    let h = Harness::new();
+    let admin = h.token("admin", PW).await;
+    let an = h.token("an", PW).await;
+
+    for uri in ["/api/admin/audit", "/api/admin/audit/before/10"] {
+        let r = h.send(Method::GET, uri, Auth::Bearer(&an), None).await;
+        assert_eq!(r.status, StatusCode::FORBIDDEN, "{uri}");
+        let r = h.send(Method::GET, uri, Auth::None, None).await;
+        assert_eq!(r.status, StatusCode::UNAUTHORIZED, "{uri}");
+    }
+    // Nothing deletes the log: no such route exists, for anyone.
+    for method in [Method::DELETE, Method::PUT, Method::POST] {
+        let r = h
+            .send(
+                method.clone(),
+                "/api/admin/audit",
+                Auth::Bearer(&admin),
+                None,
+            )
+            .await;
+        assert!(r.status.is_client_error(), "{method}: {}", r.status);
+    }
+
+    for i in 0..3 {
+        h.send(
+            Method::PUT,
+            "/api/settings/reminder_time",
+            Auth::Bearer(&an),
+            Some(json!({ "value": format!("2{i}:00") })),
+        )
+        .await;
+    }
+    let all = audit_log(&h, &admin).await;
+    let ids: Vec<i64> = all.iter().map(|e| e["id"].as_i64().unwrap()).collect();
+    assert_eq!(ids.len(), 3);
+    assert!(ids.windows(2).all(|w| w[0] > w[1]), "newest first: {ids:?}");
+    let r = h
+        .send(
+            Method::GET,
+            &format!("/api/admin/audit/before/{}", ids[0]),
+            Auth::Bearer(&admin),
+            None,
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::OK);
+    let older: Vec<i64> = r
+        .json
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|e| e["id"].as_i64().unwrap())
+        .collect();
+    assert_eq!(older, ids[1..]);
+}

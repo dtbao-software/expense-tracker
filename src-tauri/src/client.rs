@@ -447,6 +447,9 @@ mod tests {
     fn only_api_paths_pass_the_proxy() {
         assert!(api_path_allowed("/api/months/2026/11"));
         assert!(api_path_allowed("/api/settings/reminder_time"));
+        assert!(api_path_allowed("/api/suggestions"));
+        assert!(api_path_allowed("/api/admin/audit"));
+        assert!(api_path_allowed("/api/admin/audit/before/12"));
         for bad in [
             "/downloads/x.exe",
             "api/months",

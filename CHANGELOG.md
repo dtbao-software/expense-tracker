@@ -11,6 +11,18 @@ here.
 
 ## [Unreleased]
 
+### Added
+
+- **A change log on the server.** Every change to an account's data is recorded:
+  expenses added or deleted, categories added, renamed or deleted, settings,
+  password changes, and what administrators do (creating accounts, resetting
+  passwords), including the `create-user`, `reset-password` and `import-db`
+  commands. Each row says when, who acted, whose data it was and what changed. The
+  log can only grow: nobody, administrators included, can edit or delete it through
+  the app or its commands. Administrators read it at `GET /api/admin/audit`.
+  The database moves to schema version 2 on first start; a server refuses a
+  database written by a newer version.
+
 ## [0.2.0] - 2026-11-24
 
 From this version the product has three parts, released together: a server, the

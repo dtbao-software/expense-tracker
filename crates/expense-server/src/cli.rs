@@ -4,8 +4,9 @@
 use crate::auth::{self, PasswordHashing};
 use crate::state::{AppState, Config};
 use clap::{Args, Parser, Subcommand};
+use expense_core::audit::{self, Actor};
 use expense_core::model::check_password_strength;
-use expense_core::{legacy, store};
+use expense_core::store;
 use std::io::{BufRead, IsTerminal};
 use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
@@ -138,7 +139,7 @@ pub async fn run(cli: Cli) -> Result<(), String> {
             let conn = open_store(&data)?;
             let password = read_new_password(password_stdin)?;
             let hash = PasswordHashing::default().hash(&password)?;
-            store::create_user(&conn, &username, &hash, admin)?;
+            audit::create_user(&conn, &Actor::cli(), &username, &hash, admin)?;
             println!(
                 "Đã tạo tài khoản \"{}\"{}.",
                 username.trim(),
@@ -156,7 +157,7 @@ pub async fn run(cli: Cli) -> Result<(), String> {
                 .ok_or_else(|| format!("Không có tài khoản \"{}\".", username.trim()))?;
             let password = read_new_password(password_stdin)?;
             let hash = PasswordHashing::default().hash(&password)?;
-            store::set_password_hash(&conn, record.user.id, &hash)?;
+            audit::reset_password(&conn, &Actor::cli(), record.user.id, &hash)?;
             println!(
                 "Đã đặt lại mật khẩu cho \"{}\" và đăng xuất mọi phiên của tài khoản này.",
                 record.user.username
@@ -167,7 +168,7 @@ pub async fn run(cli: Cli) -> Result<(), String> {
             let conn = open_store(&data)?;
             let record = store::user_by_name(&conn, &user)?
                 .ok_or_else(|| format!("Không có tài khoản \"{}\".", user.trim()))?;
-            let r = legacy::import_legacy(&conn, &file, record.user.id)?;
+            let r = audit::import_legacy(&conn, &Actor::cli(), &file, record.user.id)?;
             println!(
                 "Đã nhập vào \"{}\": {} khoản chi, {} loại chi tiêu mới ({} loại trùng tên được gộp), {} cài đặt.",
                 record.user.username, r.expenses, r.categories_added, r.categories_matched, r.settings

@@ -10,6 +10,8 @@ use axum::http::{HeaderMap, HeaderValue, StatusCode};
 use axum::response::IntoResponse;
 use axum::routing::{delete, get, post, put};
 use axum::{Json, Router};
+use expense_core::audit::{self, Actor};
+use expense_core::model::AuditEntry;
 use expense_core::model::{check_password_strength, normalize_username};
 use expense_core::store;
 use expense_core::{Category, MonthData, User};
@@ -38,6 +40,8 @@ pub fn router() -> Router<AppState> {
         .route("/settings/{key}", put(set_setting))
         .route("/admin/users", get(list_users).post(create_user))
         .route("/admin/users/{id}/password", post(reset_password))
+        .route("/admin/audit", get(audit_latest))
+        .route("/admin/audit/before/{id}", get(audit_before))
         .fallback(|| async { ApiError::new(StatusCode::NOT_FOUND, "Không có API này.") })
         .layer(axum::middleware::map_response(json_errors))
 }
@@ -203,12 +207,15 @@ async fn change_password(
     }
     state.limiter.succeed(&auth.user.username);
     let hash = state.hash_password(body.new).await?;
+    let actor = Actor::user(&auth.user);
     let keep = auth.token_hash;
     let expires = auth::now_secs() + SESSION_TTL_SECS;
     state
         .db(move |conn| {
-            store::set_password_hash(conn, user_id, &hash)?;
-            store::insert_session(conn, &keep, user_id, expires)
+            store::atomic(conn, |c| {
+                audit::change_password(c, &actor, user_id, &hash)?;
+                store::insert_session(c, &keep, user_id, expires)
+            })
         })
         .await?;
     Ok(StatusCode::NO_CONTENT)
@@ -257,10 +264,12 @@ async fn add_expense(
     Json(body): Json<NewExpense>,
 ) -> ApiResult<(StatusCode, Json<Id>)> {
     let u = auth.user.id;
+    let actor = Actor::user(&auth.user);
     let id = state
         .db(move |conn| {
-            store::insert_expense(
+            audit::add_expense(
                 conn,
+                &actor,
                 u,
                 body.amount,
                 body.category_id,
@@ -278,8 +287,9 @@ async fn delete_expense(
     Path(id): Path<i64>,
 ) -> ApiResult<StatusCode> {
     let u = auth.user.id;
+    let actor = Actor::user(&auth.user);
     state
-        .db(move |conn| store::remove_expense(conn, u, id))
+        .db(move |conn| audit::remove_expense(conn, &actor, u, id))
         .await?;
     Ok(StatusCode::NO_CONTENT)
 }
@@ -309,9 +319,16 @@ async fn add_category(
     Json(body): Json<CategoryBody>,
 ) -> ApiResult<(StatusCode, Json<Id>)> {
     let u = auth.user.id;
+    let actor = Actor::user(&auth.user);
     let id = state
         .db(move |conn| {
-            store::insert_category(conn, u, &body.name, body.icon.as_deref().unwrap_or(""))
+            audit::add_category(
+                conn,
+                &actor,
+                u,
+                &body.name,
+                body.icon.as_deref().unwrap_or(""),
+            )
         })
         .await?;
     Ok((StatusCode::CREATED, Json(Id { id })))
@@ -324,9 +341,17 @@ async fn update_category(
     Json(body): Json<CategoryBody>,
 ) -> ApiResult<StatusCode> {
     let u = auth.user.id;
+    let actor = Actor::user(&auth.user);
     state
         .db(move |conn| {
-            store::rename_category(conn, u, id, &body.name, body.icon.as_deref().unwrap_or(""))
+            audit::rename_category(
+                conn,
+                &actor,
+                u,
+                id,
+                &body.name,
+                body.icon.as_deref().unwrap_or(""),
+            )
         })
         .await?;
     Ok(StatusCode::NO_CONTENT)
@@ -338,8 +363,9 @@ async fn delete_category(
     Path(id): Path<i64>,
 ) -> ApiResult<StatusCode> {
     let u = auth.user.id;
+    let actor = Actor::user(&auth.user);
     state
-        .db(move |conn| store::remove_category(conn, u, id))
+        .db(move |conn| audit::remove_category(conn, &actor, u, id))
         .await?;
     Ok(StatusCode::NO_CONTENT)
 }
@@ -368,8 +394,9 @@ async fn set_setting(
     Json(body): Json<SettingBody>,
 ) -> ApiResult<StatusCode> {
     let u = auth.user.id;
+    let actor = Actor::user(&auth.user);
     state
-        .db(move |conn| store::put_setting(conn, u, &key, &body.value))
+        .db(move |conn| audit::put_setting(conn, &actor, u, &key, &body.value))
         .await?;
     Ok(StatusCode::NO_CONTENT)
 }
@@ -394,7 +421,7 @@ struct NewUser {
 
 async fn create_user(
     State(state): State<AppState>,
-    _admin: AdminUser,
+    admin: AdminUser,
     Json(body): Json<NewUser>,
 ) -> ApiResult<(StatusCode, Json<Id>)> {
     let username = normalize_username(&body.username)
@@ -403,8 +430,9 @@ async fn create_user(
         .map_err(|m| ApiError::new(StatusCode::BAD_REQUEST, m))?;
     let hash = state.hash_password(body.password).await?;
     let is_admin = body.is_admin;
+    let actor = Actor::user(&admin.0.user);
     let id = state
-        .db(move |conn| store::create_user(conn, &username, &hash, is_admin))
+        .db(move |conn| audit::create_user(conn, &actor, &username, &hash, is_admin))
         .await?;
     Ok((StatusCode::CREATED, Json(Id { id })))
 }
@@ -417,15 +445,42 @@ struct NewPassword {
 /// Sets a user's password and ends all of that user's sessions.
 async fn reset_password(
     State(state): State<AppState>,
-    _admin: AdminUser,
+    admin: AdminUser,
     Path(id): Path<i64>,
     Json(body): Json<NewPassword>,
 ) -> ApiResult<StatusCode> {
     check_password_strength(&body.password)
         .map_err(|m| ApiError::new(StatusCode::BAD_REQUEST, m))?;
     let hash = state.hash_password(body.password).await?;
+    let actor = Actor::user(&admin.0.user);
     state
-        .db(move |conn| store::set_password_hash(conn, id, &hash))
+        .db(move |conn| audit::reset_password(conn, &actor, id, &hash))
         .await?;
     Ok(StatusCode::NO_CONTENT)
+}
+
+/// The newest page of the change log, every account. Read-only: no route edits or
+/// deletes it, and the table itself refuses both.
+async fn audit_latest(
+    State(state): State<AppState>,
+    _admin: AdminUser,
+) -> ApiResult<Json<Vec<AuditEntry>>> {
+    Ok(Json(
+        state
+            .db(|conn| audit::list(conn, None, audit::PAGE_SIZE))
+            .await?,
+    ))
+}
+
+/// The page of rows older than `id` ("Xem thêm").
+async fn audit_before(
+    State(state): State<AppState>,
+    _admin: AdminUser,
+    Path(id): Path<i64>,
+) -> ApiResult<Json<Vec<AuditEntry>>> {
+    Ok(Json(
+        state
+            .db(move |conn| audit::list(conn, Some(id), audit::PAGE_SIZE))
+            .await?,
+    ))
 }
