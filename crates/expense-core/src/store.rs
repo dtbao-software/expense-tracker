@@ -1,0 +1,826 @@
+//! The server's multi-user SQLite store.
+//!
+//! Every data function takes `&Connection` and the acting user's id. Rows of other
+//! users behave exactly like rows that do not exist ("not found"), so an id guessed
+//! from another account reveals nothing. Errors are plain Vietnamese strings, the
+//! same contract the v0.1.0 desktop commands had.
+
+use crate::model::{
+    normalize_username, valid_date, Category, Expense, MonthData, User, SEED_CATEGORIES,
+};
+use rusqlite::{params, Connection, OptionalExtension};
+use std::collections::BTreeMap;
+use std::path::Path;
+
+/// `PRAGMA user_version` of the multi-user schema. A v0.1.0 desktop `data.db` has 0.
+pub const SCHEMA_VERSION: i64 = 1;
+
+/// Longest settings key / value the API accepts; settings are small preferences.
+pub const SETTING_KEY_MAX: usize = 64;
+pub const SETTING_VALUE_MAX: usize = 1024;
+
+pub(crate) fn sql_err(e: rusqlite::Error) -> String {
+    format!("Lỗi cơ sở dữ liệu: {e}")
+}
+
+/// Open (creating if needed) the server database at `path`.
+///
+/// Refuses a v0.1.0 desktop `data.db`: its tables have no owner column, and
+/// silently adding the new tables beside them would strand the old rows. Such a
+/// file is brought over with `import-db` instead.
+pub fn open(path: &Path) -> Result<Connection, String> {
+    let conn = Connection::open(path).map_err(|e| {
+        format!(
+            "Không mở được tệp dữ liệu tại \"{}\". Kiểm tra quyền ghi của thư mục. Chi tiết: {e}",
+            path.display()
+        )
+    })?;
+    if is_legacy(&conn).map_err(sql_err)? {
+        return Err(format!(
+            "\"{}\" là dữ liệu của bản desktop 0.1.0, không phải dữ liệu server. \
+             Hãy dùng lệnh import-db để nhập nó vào một tài khoản.",
+            path.display()
+        ));
+    }
+    // WAL lets readers proceed while a write is in flight; harmless for one process.
+    conn.pragma_update(None, "journal_mode", "WAL")
+        .map_err(sql_err)?;
+    init_schema(&conn).map_err(|e| format!("Không khởi tạo được cơ sở dữ liệu: {e}"))?;
+    Ok(conn)
+}
+
+/// True for a file that already holds the single-user v0.1.0 schema.
+pub fn is_legacy(conn: &Connection) -> rusqlite::Result<bool> {
+    let has_categories: bool = conn.query_row(
+        "SELECT EXISTS (SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'categories')",
+        [],
+        |r| r.get(0),
+    )?;
+    if !has_categories {
+        return Ok(false);
+    }
+    let has_owner: bool = conn.query_row(
+        "SELECT EXISTS (SELECT 1 FROM pragma_table_info('categories') WHERE name = 'user_id')",
+        [],
+        |r| r.get(0),
+    )?;
+    Ok(!has_owner)
+}
+
+pub fn init_schema(conn: &Connection) -> rusqlite::Result<()> {
+    conn.execute_batch(
+        "PRAGMA foreign_keys = ON;
+         CREATE TABLE IF NOT EXISTS users (
+             id            INTEGER PRIMARY KEY AUTOINCREMENT,
+             username      TEXT    NOT NULL UNIQUE COLLATE NOCASE,
+             password_hash TEXT    NOT NULL,
+             is_admin      INTEGER NOT NULL DEFAULT 0,
+             created_at    TEXT    NOT NULL DEFAULT (datetime('now','localtime'))
+         );
+         CREATE TABLE IF NOT EXISTS sessions (
+             token_hash TEXT    PRIMARY KEY,
+             user_id    INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+             expires_at INTEGER NOT NULL,
+             created_at TEXT    NOT NULL DEFAULT (datetime('now','localtime'))
+         );
+         CREATE INDEX IF NOT EXISTS idx_sessions_user ON sessions(user_id);
+         CREATE TABLE IF NOT EXISTS categories (
+             id         INTEGER PRIMARY KEY AUTOINCREMENT,
+             user_id    INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+             name       TEXT    NOT NULL,
+             icon       TEXT    NOT NULL DEFAULT '',
+             sort_order INTEGER NOT NULL DEFAULT 0,
+             UNIQUE (user_id, name)
+         );
+         CREATE TABLE IF NOT EXISTS expenses (
+             id          INTEGER PRIMARY KEY AUTOINCREMENT,
+             user_id     INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+             amount_vnd  INTEGER NOT NULL CHECK (amount_vnd > 0),
+             category_id INTEGER NOT NULL REFERENCES categories(id),
+             spent_on    TEXT    NOT NULL,
+             note        TEXT    NOT NULL DEFAULT '',
+             created_at  TEXT    NOT NULL DEFAULT (datetime('now','localtime'))
+         );
+         CREATE INDEX IF NOT EXISTS idx_expenses_user_day ON expenses(user_id, spent_on);
+         CREATE TABLE IF NOT EXISTS settings (
+             user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+             key     TEXT    NOT NULL,
+             value   TEXT    NOT NULL,
+             PRIMARY KEY (user_id, key)
+         );",
+    )?;
+    conn.pragma_update(None, "user_version", SCHEMA_VERSION)
+}
+
+// --- users ------------------------------------------------------------------
+
+/// A user row including the password hash; only the auth layer sees this.
+#[derive(Debug, Clone, PartialEq)]
+pub struct UserRecord {
+    pub user: User,
+    pub password_hash: String,
+}
+
+/// Create an account and seed its default categories, atomically.
+/// `password_hash` is produced by the caller (the server owns the hashing scheme).
+pub fn create_user(
+    conn: &Connection,
+    username: &str,
+    password_hash: &str,
+    is_admin: bool,
+) -> Result<i64, String> {
+    let username = normalize_username(username)?;
+    let tx = conn.unchecked_transaction().map_err(sql_err)?;
+    tx.execute(
+        "INSERT INTO users (username, password_hash, is_admin) VALUES (?1, ?2, ?3)",
+        params![username, password_hash, is_admin],
+    )
+    .map_err(|e| unique_or_sql_err(e, format!("Tài khoản \"{username}\" đã tồn tại.")))?;
+    let user_id = tx.last_insert_rowid();
+    for (order, (name, icon)) in SEED_CATEGORIES.iter().enumerate() {
+        tx.execute(
+            "INSERT INTO categories (user_id, name, icon, sort_order) VALUES (?1, ?2, ?3, ?4)",
+            params![user_id, name, icon, order as i64],
+        )
+        .map_err(sql_err)?;
+    }
+    tx.commit().map_err(sql_err)?;
+    Ok(user_id)
+}
+
+fn user_from_row(r: &rusqlite::Row<'_>) -> rusqlite::Result<UserRecord> {
+    Ok(UserRecord {
+        user: User {
+            id: r.get(0)?,
+            username: r.get(1)?,
+            is_admin: r.get(2)?,
+        },
+        password_hash: r.get(3)?,
+    })
+}
+
+/// Case-insensitive lookup, matching the `COLLATE NOCASE` uniqueness.
+pub fn user_by_name(conn: &Connection, username: &str) -> Result<Option<UserRecord>, String> {
+    conn.query_row(
+        "SELECT id, username, is_admin, password_hash FROM users WHERE username = ?1",
+        params![username.trim()],
+        user_from_row,
+    )
+    .optional()
+    .map_err(sql_err)
+}
+
+pub fn user_by_id(conn: &Connection, id: i64) -> Result<Option<UserRecord>, String> {
+    conn.query_row(
+        "SELECT id, username, is_admin, password_hash FROM users WHERE id = ?1",
+        params![id],
+        user_from_row,
+    )
+    .optional()
+    .map_err(sql_err)
+}
+
+pub fn list_users(conn: &Connection) -> Result<Vec<User>, String> {
+    let mut stmt = conn
+        .prepare("SELECT id, username, is_admin, password_hash FROM users ORDER BY id")
+        .map_err(sql_err)?;
+    let rows = stmt.query_map([], user_from_row).map_err(sql_err)?;
+    rows.map(|r| r.map(|rec| rec.user))
+        .collect::<rusqlite::Result<Vec<_>>>()
+        .map_err(sql_err)
+}
+
+pub fn count_users(conn: &Connection) -> Result<i64, String> {
+    conn.query_row("SELECT COUNT(*) FROM users", [], |r| r.get(0))
+        .map_err(sql_err)
+}
+
+/// Replace the password hash and end every session of that user, so a changed or
+/// reset password locks out whoever held the old one.
+pub fn set_password_hash(
+    conn: &Connection,
+    user_id: i64,
+    password_hash: &str,
+) -> Result<(), String> {
+    let tx = conn.unchecked_transaction().map_err(sql_err)?;
+    let n = tx
+        .execute(
+            "UPDATE users SET password_hash = ?1 WHERE id = ?2",
+            params![password_hash, user_id],
+        )
+        .map_err(sql_err)?;
+    if n == 0 {
+        return Err("Không tìm thấy tài khoản.".to_string());
+    }
+    tx.execute("DELETE FROM sessions WHERE user_id = ?1", params![user_id])
+        .map_err(sql_err)?;
+    tx.commit().map_err(sql_err)
+}
+
+// --- sessions ---------------------------------------------------------------
+
+/// Store a session. `token_hash` is a digest of the bearer secret; the secret
+/// itself is never written to disk.
+pub fn insert_session(
+    conn: &Connection,
+    token_hash: &str,
+    user_id: i64,
+    expires_at: i64,
+) -> Result<(), String> {
+    conn.execute(
+        "INSERT INTO sessions (token_hash, user_id, expires_at) VALUES (?1, ?2, ?3)",
+        params![token_hash, user_id, expires_at],
+    )
+    .map_err(sql_err)?;
+    Ok(())
+}
+
+/// The user a live session belongs to. An expired session is deleted and treated
+/// as absent; a live one gets its expiry pushed to `renew_until` (sliding expiry).
+pub fn session_user(
+    conn: &Connection,
+    token_hash: &str,
+    now: i64,
+    renew_until: i64,
+) -> Result<Option<User>, String> {
+    let found: Option<(i64, i64)> = conn
+        .query_row(
+            "SELECT user_id, expires_at FROM sessions WHERE token_hash = ?1",
+            params![token_hash],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .optional()
+        .map_err(sql_err)?;
+    let Some((user_id, expires_at)) = found else {
+        return Ok(None);
+    };
+    if expires_at <= now {
+        delete_session(conn, token_hash)?;
+        return Ok(None);
+    }
+    conn.execute(
+        "UPDATE sessions SET expires_at = ?1 WHERE token_hash = ?2",
+        params![renew_until, token_hash],
+    )
+    .map_err(sql_err)?;
+    Ok(user_by_id(conn, user_id)?.map(|rec| rec.user))
+}
+
+pub fn delete_session(conn: &Connection, token_hash: &str) -> Result<(), String> {
+    conn.execute(
+        "DELETE FROM sessions WHERE token_hash = ?1",
+        params![token_hash],
+    )
+    .map_err(sql_err)?;
+    Ok(())
+}
+
+pub fn delete_expired_sessions(conn: &Connection, now: i64) -> Result<usize, String> {
+    conn.execute("DELETE FROM sessions WHERE expires_at <= ?1", params![now])
+        .map_err(sql_err)
+}
+
+// --- expenses ---------------------------------------------------------------
+
+fn category_belongs(conn: &Connection, user_id: i64, category_id: i64) -> Result<bool, String> {
+    conn.query_row(
+        "SELECT EXISTS (SELECT 1 FROM categories WHERE id = ?1 AND user_id = ?2)",
+        params![category_id, user_id],
+        |r| r.get(0),
+    )
+    .map_err(sql_err)
+}
+
+pub fn insert_expense(
+    conn: &Connection,
+    user_id: i64,
+    amount: i64,
+    category_id: i64,
+    spent_on: &str,
+    note: &str,
+) -> Result<i64, String> {
+    if amount <= 0 {
+        return Err("Số tiền phải lớn hơn 0.".to_string());
+    }
+    if !valid_date(spent_on) {
+        return Err(format!(
+            "Ngày \"{spent_on}\" không hợp lệ (định dạng YYYY-MM-DD)."
+        ));
+    }
+    if !category_belongs(conn, user_id, category_id)? {
+        return Err("Loại chi tiêu không tồn tại.".to_string());
+    }
+    conn.execute(
+        "INSERT INTO expenses (user_id, amount_vnd, category_id, spent_on, note)
+         VALUES (?1, ?2, ?3, ?4, ?5)",
+        params![user_id, amount, category_id, spent_on, note.trim()],
+    )
+    .map_err(sql_err)?;
+    Ok(conn.last_insert_rowid())
+}
+
+pub fn remove_expense(conn: &Connection, user_id: i64, id: i64) -> Result<(), String> {
+    let n = conn
+        .execute(
+            "DELETE FROM expenses WHERE id = ?1 AND user_id = ?2",
+            params![id, user_id],
+        )
+        .map_err(sql_err)?;
+    if n == 0 {
+        return Err("Không tìm thấy khoản chi cần xóa.".to_string());
+    }
+    Ok(())
+}
+
+/// Every expense of `year`-`month` plus the per-day and month totals.
+pub fn month_data(
+    conn: &Connection,
+    user_id: i64,
+    year: i32,
+    month: u32,
+) -> Result<MonthData, String> {
+    if !(1..=12).contains(&month) {
+        return Err(format!("Tháng \"{month}\" không hợp lệ."));
+    }
+    let prefix = format!("{year:04}-{month:02}");
+
+    let mut stmt = conn
+        .prepare(
+            "SELECT e.id, e.amount_vnd, e.category_id, c.name, c.icon, e.spent_on, e.note
+             FROM expenses e JOIN categories c ON c.id = e.category_id
+             WHERE e.user_id = ?1 AND substr(e.spent_on, 1, 7) = ?2
+             ORDER BY e.spent_on DESC, e.id DESC",
+        )
+        .map_err(sql_err)?;
+    let rows = stmt
+        .query_map(params![user_id, prefix], |r| {
+            Ok(Expense {
+                id: r.get(0)?,
+                amount: r.get(1)?,
+                category_id: r.get(2)?,
+                category_name: r.get(3)?,
+                category_icon: r.get(4)?,
+                spent_on: r.get(5)?,
+                note: r.get(6)?,
+            })
+        })
+        .map_err(sql_err)?;
+
+    let mut expenses = Vec::new();
+    let mut day_totals: BTreeMap<String, i64> = BTreeMap::new();
+    let mut month_total = 0i64;
+    for row in rows {
+        let e = row.map_err(sql_err)?;
+        month_total += e.amount;
+        *day_totals.entry(e.spent_on.clone()).or_insert(0) += e.amount;
+        expenses.push(e);
+    }
+
+    Ok(MonthData {
+        expenses,
+        day_totals,
+        month_total,
+    })
+}
+
+/// Total spent on one day — the reminder's "did I log anything today?".
+pub fn day_total(conn: &Connection, user_id: i64, spent_on: &str) -> Result<i64, String> {
+    if !valid_date(spent_on) {
+        return Err(format!(
+            "Ngày \"{spent_on}\" không hợp lệ (định dạng YYYY-MM-DD)."
+        ));
+    }
+    conn.query_row(
+        "SELECT COALESCE(SUM(amount_vnd), 0) FROM expenses WHERE user_id = ?1 AND spent_on = ?2",
+        params![user_id, spent_on],
+        |r| r.get(0),
+    )
+    .map_err(sql_err)
+}
+
+pub fn count_expenses(conn: &Connection, user_id: i64) -> Result<i64, String> {
+    conn.query_row(
+        "SELECT COUNT(*) FROM expenses WHERE user_id = ?1",
+        params![user_id],
+        |r| r.get(0),
+    )
+    .map_err(sql_err)
+}
+
+// --- categories -------------------------------------------------------------
+
+pub fn all_categories(conn: &Connection, user_id: i64) -> Result<Vec<Category>, String> {
+    let mut stmt = conn
+        .prepare(
+            "SELECT id, name, icon, sort_order FROM categories
+             WHERE user_id = ?1 ORDER BY sort_order, id",
+        )
+        .map_err(sql_err)?;
+    let rows = stmt
+        .query_map(params![user_id], |r| {
+            Ok(Category {
+                id: r.get(0)?,
+                name: r.get(1)?,
+                icon: r.get(2)?,
+                sort_order: r.get(3)?,
+            })
+        })
+        .map_err(sql_err)?;
+    rows.collect::<rusqlite::Result<Vec<_>>>().map_err(sql_err)
+}
+
+pub fn insert_category(
+    conn: &Connection,
+    user_id: i64,
+    name: &str,
+    icon: &str,
+) -> Result<i64, String> {
+    let name = name.trim();
+    if name.is_empty() {
+        return Err("Tên loại chi tiêu không được để trống.".to_string());
+    }
+    let next: i64 = conn
+        .query_row(
+            "SELECT COALESCE(MAX(sort_order), -1) + 1 FROM categories WHERE user_id = ?1",
+            params![user_id],
+            |r| r.get(0),
+        )
+        .map_err(sql_err)?;
+    conn.execute(
+        "INSERT INTO categories (user_id, name, icon, sort_order) VALUES (?1, ?2, ?3, ?4)",
+        params![user_id, name, icon.trim(), next],
+    )
+    .map_err(|e| unique_or_sql_err(e, duplicate_category(name)))?;
+    Ok(conn.last_insert_rowid())
+}
+
+pub fn rename_category(
+    conn: &Connection,
+    user_id: i64,
+    id: i64,
+    name: &str,
+    icon: &str,
+) -> Result<(), String> {
+    let name = name.trim();
+    if name.is_empty() {
+        return Err("Tên loại chi tiêu không được để trống.".to_string());
+    }
+    let n = conn
+        .execute(
+            "UPDATE categories SET name = ?1, icon = ?2 WHERE id = ?3 AND user_id = ?4",
+            params![name, icon.trim(), id, user_id],
+        )
+        .map_err(|e| unique_or_sql_err(e, duplicate_category(name)))?;
+    if n == 0 {
+        return Err("Không tìm thấy loại chi tiêu cần sửa.".to_string());
+    }
+    Ok(())
+}
+
+/// Refuses while expenses still reference the category — deleting it would take
+/// the user's records with it.
+pub fn remove_category(conn: &Connection, user_id: i64, id: i64) -> Result<(), String> {
+    if !category_belongs(conn, user_id, id)? {
+        return Err("Không tìm thấy loại chi tiêu cần xóa.".to_string());
+    }
+    let used: i64 = conn
+        .query_row(
+            "SELECT COUNT(*) FROM expenses WHERE category_id = ?1 AND user_id = ?2",
+            params![id, user_id],
+            |r| r.get(0),
+        )
+        .map_err(sql_err)?;
+    if used > 0 {
+        return Err(format!(
+            "Không thể xóa: còn {used} khoản chi thuộc loại này. \
+             Hãy xóa hoặc đổi loại cho các khoản đó trước."
+        ));
+    }
+    conn.execute(
+        "DELETE FROM categories WHERE id = ?1 AND user_id = ?2",
+        params![id, user_id],
+    )
+    .map_err(sql_err)?;
+    Ok(())
+}
+
+fn duplicate_category(name: &str) -> String {
+    format!("Loại chi tiêu \"{name}\" đã tồn tại.")
+}
+
+/// A UNIQUE violation means the name is taken. Matched on SQLite's extended result
+/// code, not on the driver's English message text.
+fn unique_or_sql_err(e: rusqlite::Error, duplicate_message: String) -> String {
+    match &e {
+        rusqlite::Error::SqliteFailure(err, _)
+            if err.extended_code == rusqlite::ffi::SQLITE_CONSTRAINT_UNIQUE =>
+        {
+            duplicate_message
+        }
+        _ => sql_err(e),
+    }
+}
+
+// --- settings ---------------------------------------------------------------
+
+pub fn all_settings(conn: &Connection, user_id: i64) -> Result<BTreeMap<String, String>, String> {
+    let mut stmt = conn
+        .prepare("SELECT key, value FROM settings WHERE user_id = ?1")
+        .map_err(sql_err)?;
+    let rows = stmt
+        .query_map(params![user_id], |r| {
+            Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?))
+        })
+        .map_err(sql_err)?;
+    let mut map = BTreeMap::new();
+    for row in rows {
+        let (k, v) = row.map_err(sql_err)?;
+        map.insert(k, v);
+    }
+    Ok(map)
+}
+
+pub fn setting(conn: &Connection, user_id: i64, key: &str) -> Result<Option<String>, String> {
+    conn.query_row(
+        "SELECT value FROM settings WHERE user_id = ?1 AND key = ?2",
+        params![user_id, key],
+        |r| r.get(0),
+    )
+    .optional()
+    .map_err(sql_err)
+}
+
+pub fn put_setting(conn: &Connection, user_id: i64, key: &str, value: &str) -> Result<(), String> {
+    if key.is_empty() || key.len() > SETTING_KEY_MAX {
+        return Err("Tên cài đặt không hợp lệ.".to_string());
+    }
+    if value.len() > SETTING_VALUE_MAX {
+        return Err("Giá trị cài đặt quá dài.".to_string());
+    }
+    conn.execute(
+        "INSERT INTO settings (user_id, key, value) VALUES (?1, ?2, ?3)
+         ON CONFLICT(user_id, key) DO UPDATE SET value = excluded.value",
+        params![user_id, key, value],
+    )
+    .map_err(sql_err)?;
+    Ok(())
+}
+
+#[cfg(test)]
+pub(crate) mod tests {
+    use super::*;
+
+    pub(crate) fn mem() -> Connection {
+        let conn = Connection::open_in_memory().unwrap();
+        init_schema(&conn).unwrap();
+        conn
+    }
+
+    pub(crate) fn user(conn: &Connection, name: &str) -> i64 {
+        create_user(conn, name, "hash", false).unwrap()
+    }
+
+    pub(crate) fn category_id(conn: &Connection, user_id: i64, name: &str) -> i64 {
+        all_categories(conn, user_id)
+            .unwrap()
+            .into_iter()
+            .find(|c| c.name == name)
+            .unwrap()
+            .id
+    }
+
+    // --- ported from the v0.1.0 desktop db.rs, now per user ---
+
+    #[test]
+    fn seeds_default_categories_once_per_user() {
+        let conn = mem();
+        let a = user(&conn, "a");
+        assert_eq!(
+            all_categories(&conn, a).unwrap().len(),
+            SEED_CATEGORIES.len()
+        );
+        // Re-running the schema init must not duplicate anything.
+        init_schema(&conn).unwrap();
+        assert_eq!(
+            all_categories(&conn, a).unwrap().len(),
+            SEED_CATEGORIES.len()
+        );
+    }
+
+    #[test]
+    fn month_data_totals_per_day_and_per_month() {
+        let conn = mem();
+        let u = user(&conn, "a");
+        let food = category_id(&conn, u, "Ăn uống");
+        let ride = category_id(&conn, u, "Đi lại");
+
+        insert_expense(&conn, u, 50_000, food, "2026-08-14", "trưa").unwrap();
+        insert_expense(&conn, u, 30_000, ride, "2026-08-14", "").unwrap();
+        insert_expense(&conn, u, 120_000, food, "2026-08-20", "").unwrap();
+        // Another month must not leak into August.
+        insert_expense(&conn, u, 999_000, food, "2026-09-01", "").unwrap();
+
+        let m = month_data(&conn, u, 2026, 8).unwrap();
+        assert_eq!(m.month_total, 200_000);
+        assert_eq!(m.expenses.len(), 3);
+        assert_eq!(m.day_totals.get("2026-08-14"), Some(&80_000));
+        assert_eq!(m.day_totals.get("2026-08-20"), Some(&120_000));
+        assert_eq!(m.day_totals.get("2026-09-01"), None);
+        assert_eq!(day_total(&conn, u, "2026-08-14").unwrap(), 80_000);
+        assert_eq!(day_total(&conn, u, "2026-08-15").unwrap(), 0);
+    }
+
+    #[test]
+    fn rejects_bad_amount_date_and_category() {
+        let conn = mem();
+        let u = user(&conn, "a");
+        let food = category_id(&conn, u, "Ăn uống");
+        assert!(insert_expense(&conn, u, 0, food, "2026-08-14", "").is_err());
+        assert!(insert_expense(&conn, u, -1, food, "2026-08-14", "").is_err());
+        assert!(insert_expense(&conn, u, 1000, food, "14/08/2026", "").is_err());
+        assert!(insert_expense(&conn, u, 1000, food, "2026-13-01", "").is_err());
+        assert!(insert_expense(&conn, u, 1000, 9999, "2026-08-14", "").is_err());
+    }
+
+    #[test]
+    fn rejects_dates_that_do_not_exist() {
+        let conn = mem();
+        let u = user(&conn, "a");
+        let food = category_id(&conn, u, "Ăn uống");
+        for bad in [
+            "2026-02-29",
+            "2026-02-31",
+            "2026-04-31",
+            "2026-00-10",
+            "2026-01-00",
+        ] {
+            assert!(
+                insert_expense(&conn, u, 1000, food, bad, "").is_err(),
+                "{bad} should be rejected"
+            );
+        }
+        assert!(insert_expense(&conn, u, 1000, food, "2028-02-29", "").is_ok());
+        assert!(insert_expense(&conn, u, 1000, food, "2026-12-31", "").is_ok());
+    }
+
+    #[test]
+    fn renaming_onto_an_existing_name_reports_the_duplicate() {
+        let conn = mem();
+        let u = user(&conn, "a");
+        let id = insert_category(&conn, u, "Cà phê", "☕").unwrap();
+        let err = rename_category(&conn, u, id, "Ăn uống", "").unwrap_err();
+        assert!(err.contains("đã tồn tại"), "unexpected message: {err}");
+    }
+
+    #[test]
+    fn delete_category_blocked_while_expenses_remain() {
+        let conn = mem();
+        let u = user(&conn, "a");
+        let food = category_id(&conn, u, "Ăn uống");
+        let id = insert_expense(&conn, u, 45_000, food, "2026-08-14", "").unwrap();
+
+        let err = remove_category(&conn, u, food).unwrap_err();
+        assert!(err.contains("Không thể xóa"), "unexpected message: {err}");
+        assert_eq!(
+            all_categories(&conn, u).unwrap().len(),
+            SEED_CATEGORIES.len()
+        );
+
+        remove_expense(&conn, u, id).unwrap();
+        remove_category(&conn, u, food).unwrap();
+        assert_eq!(
+            all_categories(&conn, u).unwrap().len(),
+            SEED_CATEGORIES.len() - 1
+        );
+    }
+
+    #[test]
+    fn category_names_are_unique_and_not_blank() {
+        let conn = mem();
+        let u = user(&conn, "a");
+        assert!(insert_category(&conn, u, "  ", "").is_err());
+        insert_category(&conn, u, "Cà phê", "☕").unwrap();
+        let err = insert_category(&conn, u, "Cà phê", "☕").unwrap_err();
+        assert!(err.contains("đã tồn tại"), "unexpected message: {err}");
+
+        let id = category_id(&conn, u, "Cà phê");
+        rename_category(&conn, u, id, "Cafe sáng", "☕").unwrap();
+        assert!(all_categories(&conn, u)
+            .unwrap()
+            .iter()
+            .any(|c| c.name == "Cafe sáng"));
+    }
+
+    #[test]
+    fn settings_round_trip() {
+        let conn = mem();
+        let u = user(&conn, "a");
+        assert_eq!(setting(&conn, u, "reminder_time").unwrap(), None);
+        put_setting(&conn, u, "reminder_time", "20:00").unwrap();
+        put_setting(&conn, u, "reminder_time", "21:30").unwrap();
+        assert_eq!(
+            setting(&conn, u, "reminder_time").unwrap(),
+            Some("21:30".to_string())
+        );
+        assert_eq!(all_settings(&conn, u).unwrap().len(), 1);
+        assert!(put_setting(&conn, u, "", "x").is_err());
+        assert!(put_setting(&conn, u, "k", &"x".repeat(SETTING_VALUE_MAX + 1)).is_err());
+    }
+
+    // --- multi-user isolation ---
+
+    #[test]
+    fn one_user_cannot_see_or_touch_another_users_rows() {
+        let conn = mem();
+        let a = user(&conn, "a");
+        let b = user(&conn, "b");
+        let a_food = category_id(&conn, a, "Ăn uống");
+        let a_expense = insert_expense(&conn, a, 50_000, a_food, "2026-08-14", "").unwrap();
+        put_setting(&conn, a, "reminder_time", "20:00").unwrap();
+
+        // Reads: B sees nothing of A's.
+        assert!(month_data(&conn, b, 2026, 8).unwrap().expenses.is_empty());
+        assert_eq!(day_total(&conn, b, "2026-08-14").unwrap(), 0);
+        assert!(all_settings(&conn, b).unwrap().is_empty());
+        assert!(all_categories(&conn, b)
+            .unwrap()
+            .iter()
+            .all(|c| c.id != a_food));
+
+        // Writes: every attempt on A's ids reads as "not found".
+        assert!(remove_expense(&conn, b, a_expense)
+            .unwrap_err()
+            .contains("Không tìm thấy"));
+        assert!(rename_category(&conn, b, a_food, "x", "")
+            .unwrap_err()
+            .contains("Không tìm thấy"));
+        assert!(remove_category(&conn, b, a_food)
+            .unwrap_err()
+            .contains("Không tìm thấy"));
+        assert!(insert_expense(&conn, b, 1000, a_food, "2026-08-14", "")
+            .unwrap_err()
+            .contains("không tồn tại"));
+
+        // A's data is intact.
+        assert_eq!(month_data(&conn, a, 2026, 8).unwrap().month_total, 50_000);
+        assert_eq!(
+            all_categories(&conn, a).unwrap().len(),
+            SEED_CATEGORIES.len()
+        );
+    }
+
+    #[test]
+    fn the_same_category_name_is_fine_across_users() {
+        let conn = mem();
+        let a = user(&conn, "a");
+        let b = user(&conn, "b");
+        insert_category(&conn, a, "Cà phê", "☕").unwrap();
+        insert_category(&conn, b, "Cà phê", "☕").unwrap();
+    }
+
+    // --- users and sessions ---
+
+    #[test]
+    fn usernames_are_unique_ignoring_case() {
+        let conn = mem();
+        create_user(&conn, "Bao", "h", true).unwrap();
+        let err = create_user(&conn, "bao", "h", false).unwrap_err();
+        assert!(err.contains("đã tồn tại"), "unexpected message: {err}");
+        let rec = user_by_name(&conn, "BAO").unwrap().unwrap();
+        assert_eq!(rec.user.username, "Bao");
+        assert!(rec.user.is_admin);
+        assert_eq!(count_users(&conn).unwrap(), 1);
+    }
+
+    #[test]
+    fn sessions_expire_slide_and_die_with_a_password_change() {
+        let conn = mem();
+        let u = user(&conn, "a");
+        insert_session(&conn, "live", u, 1_000).unwrap();
+        insert_session(&conn, "old", u, 100).unwrap();
+
+        // Expired: absent and removed.
+        assert_eq!(session_user(&conn, "old", 500, 2_000).unwrap(), None);
+        assert_eq!(session_user(&conn, "old", 0, 2_000).unwrap(), None);
+
+        // Live: found, and its expiry slides to renew_until.
+        assert_eq!(
+            session_user(&conn, "live", 500, 2_000).unwrap().unwrap().id,
+            u
+        );
+        assert!(session_user(&conn, "live", 1_500, 3_000).unwrap().is_some());
+
+        // A new password ends every session of that user.
+        set_password_hash(&conn, u, "new").unwrap();
+        assert_eq!(session_user(&conn, "live", 1_600, 3_000).unwrap(), None);
+        assert_eq!(user_by_id(&conn, u).unwrap().unwrap().password_hash, "new");
+    }
+
+    #[test]
+    fn open_refuses_a_v010_desktop_file() {
+        let path = crate::legacy::tests::legacy_fixture("refuse");
+        let err = open(&path).unwrap_err();
+        assert!(err.contains("import-db"), "unexpected message: {err}");
+        let _ = std::fs::remove_file(&path);
+    }
+}
