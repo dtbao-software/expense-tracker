@@ -1,6 +1,6 @@
 # Quản lý chi tiêu
 
-![version](https://img.shields.io/badge/version-0.1.0-1e40af)
+![version](https://img.shields.io/badge/version-0.2.0-1e40af)
 ![platform](https://img.shields.io/badge/platform-Windows-0078d4)
 ![built with](https://img.shields.io/badge/built%20with-Tauri%20v2%20%2B%20React%2019-24c8db)
 
@@ -129,14 +129,20 @@ git commit -am "chore(release): v0.2.0"
 git tag v0.2.0 && git push origin v0.2.0
 ```
 
-Pushing the tag is what ships: the release workflow verifies that the tag matches
-the version in `Cargo.toml`, runs the tests, builds the NSIS installer on Windows,
-and publishes a GitHub Release with the installer attached and the notes taken from
-that version's section of [CHANGELOG.md](CHANGELOG.md). A tag that disagrees with
-`Cargo.toml` fails before anything is built.
+Pushing the tag is what ships. The release workflow:
 
-Every push to any branch also runs the check workflow: TypeScript build, `pnpm test`,
-`cargo fmt --check`, Clippy with warnings denied, and `cargo test`.
+1. checks that the tag matches the version in `Cargo.toml` and that
+   [CHANGELOG.md](CHANGELOG.md) has a section for it, before anything is built;
+2. builds and tests the desktop app on Windows (NSIS `setup.exe`) and on Linux
+   (`.deb`, `.AppImage`);
+3. builds the server for Linux and Windows and packs each as
+   `expense-server-<v>-<platform>` with every installer in `downloads/`, the files
+   in [`deploy/`](deploy/) and the [deployment guide](docs/deploy/server.md);
+4. publishes one GitHub Release with all five files and that version's notes.
+
+Every push to any branch also runs the check workflow on Windows and on Linux:
+TypeScript build, `pnpm test`, `cargo fmt --check`, Clippy with warnings denied,
+`cargo test`, and on Linux the `.deb`/`.AppImage` bundles.
 
 ## Documentation
 
