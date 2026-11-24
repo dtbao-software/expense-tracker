@@ -5,7 +5,7 @@ order: 0
 purpose: The product goal every change is judged against - logging an expense must be fast, keyboard-only and uncluttered.
 status: active
 updated: 2026-11-24
-source: conversation, src/components/ExpenseForm.tsx, src/lib/quick-entry.ts, src-tauri/src/lib.rs:8-33, src-tauri/src/lib.rs:100-109, src-tauri/src/reminder.rs:198-206
+source: conversation, src/components/ExpenseForm.tsx, src/lib/quick-entry.ts, src-tauri/src/lib.rs:6-31, src-tauri/src/lib.rs:65-74, src-tauri/src/reminder.rs:208-216
 confidence: confirmed
 verified_at: 2026-11-24
 keywords: product goal, input time, fast entry, keyboard-first, quick capture, clean UI, Ctrl+Alt+N

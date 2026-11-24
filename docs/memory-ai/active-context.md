@@ -9,65 +9,73 @@ updated: 2026-11-24
 
 ## Current focus
 
-Moving the app back from Electron to Tauri v2 on branch `build/tauri-platform`
-(cut from `developing` at `5333ae8`, owner decision). Code, tooling and the global
-shortcut are committed and verified; this memory-bank rewrite plus README /
-CHANGELOG / CLAUDE.md is the last commit before review and a `--no-ff` merge into
-`developing`.
+The **server split (0.2.0)** on `feat/server-split`: the data moved from the desktop
+app's local SQLite to a standalone server with accounts; the same React app runs in
+the browser and in the desktop app (now also for Linux). Version bumped to 0.2.0
+(`c3a2f14`), changelog section written, **not tagged and not released**. A security
+hardening pass followed (`442a659`..`e63a586`). The UI redesign that was
+uncommitted at the last checkpoint is committed (`7701dbc`..`364162c`).
 
-## Recent changes
+## Recent changes (`ecff40d`..`e63a586`)
 
-On `build/tauri-platform`:
+- Root Cargo workspace; version in `[workspace.package]` —
+  [rule/release-process.md](rule/release-process.md).
+- `crates/expense-core` (model, multi-user store, legacy import) —
+  [interface/core-store-api.md](interface/core-store-api.md),
+  [data/sqlite-schema.md](data/sqlite-schema.md),
+  [behavior/legacy-import.md](behavior/legacy-import.md).
+- `crates/expense-server` (REST, auth, embedded web, downloads, CLI) —
+  [interface/rest-api.md](interface/rest-api.md),
+  [behavior/auth-and-sessions.md](behavior/auth-and-sessions.md),
+  [behavior/server-http-surface.md](behavior/server-http-surface.md),
+  [interface/server-cli.md](interface/server-cli.md),
+  [architecture/server-deployment.md](architecture/server-deployment.md).
+- Hardening: attempts counted before the password check (also for password
+  change), argon2 concurrency cap, cookie renewal, JSON errors for framework
+  rejections, generic 5xx text, poisoned-mutex recovery, `MAX_AMOUNT` on the server,
+  atomic import check, proxy path allow-list, no redirects, 401 clears only the
+  sending token, `client.json` 0600.
+- Desktop: `db.rs` deleted; `client.rs` proxy + `client.json` —
+  [behavior/desktop-server-connection.md](behavior/desktop-server-connection.md),
+  [data/client-config.md](data/client-config.md); reminder reads the server.
+- Frontend: one REST path table with two transports, Login/Account/Users/Downloads,
+  phone layout, reload on focus —
+  [interface/ipc-contract.md](interface/ipc-contract.md),
+  [behavior/sign-in-and-accounts-ui.md](behavior/sign-in-and-accounts-ui.md).
+- Linux bundles, Linux CI job, three-product release workflow —
+  [rule/ci-pipeline.md](rule/ci-pipeline.md).
 
-- `3eebf9e` build(tauri) — `src-tauri/` restored from `eee2131`; `valid_date` now
-  checks a real calendar day (chrono) and duplicate categories are detected by
-  extended code 2067, both with new tests; `hide_window` command added;
-  `src/lib/api.ts` back on `invoke` / `listen` / `revealItemInDir` with unchanged
-  exports; `electron/`, `electron-builder.yml`, `build/icon.ico` removed.
-- `b6bb3ef` fix(deps) — Tauri npm packages pinned to the crate minors (api/cli
-  2.11, plugin-opener 2.5); `tauri build` had refused the mismatch. See
-  [rule/dependency-pinning.md](rule/dependency-pinning.md).
-- `cda5006` ci(build) — CI, release workflow and helper scripts restored to their
-  Tauri form, with `pnpm test` added to CI, the release workflow and
-  `build-release.py`.
-- `b188feb` feat(entry) — system-wide `Ctrl+Alt+N` via
-  `tauri-plugin-global-shortcut` ~2.3.1 (held there so `tauri` stays 2.11.5).
-- `da9c484` fix(startup) — an unopenable `data.db` shows the Vietnamese message in
-  a `MessageBoxW` and exits 1, instead of a silent panic (exit 101) in release.
+## Open, recorded as state (not done)
 
-Earlier the same day, on `developing` (Electron): the fast-entry feature and goal
-([rule/fast-entry-goal.md](rule/fast-entry-goal.md)), the UI design skills rule
-([rule/ui-design-skills.md](rule/ui-design-skills.md)), and a claim-by-claim
-re-verification of the bank. Session record:
-[sessions/4739417468984676989aa3d9.md](sessions/4739417468984676989aa3d9.md).
-
-What was verified on the Tauri branch, and what was not, is listed in
-[progress.md](progress.md).
+- `release.yml` has not run — needs the `v0.2.0` tag.
+- Linux CI is green on `a59939a` and on the hardening commits (`e63a586`).
+- The quick-tunnel check passed over real HTTPS; a named-tunnel deployment per the
+  guide has not been done.
+- `tauri-plugin-opener` crate, `@tauri-apps/plugin-opener` and `opener:default`
+  are unused by the frontend but left in place.
+- The web app and the desktop app were walked against a real local server; see
+  [progress.md](progress.md).
 
 ## Next steps
 
-1. Review and merge `build/tauri-platform` into `developing` with `--no-ff`; push
-   only with the owner's authorization.
-2. Before the next release: install the new setup over a real v0.1.0 install on a
-   test profile and confirm `data.db` is kept; then prove `release.yml` on the tag.
-3. Fix `compactVnd` and add `src/lib/format.ts` tests that pin it.
-4. Give the day-detail list room at the default window size.
-5. Make `bump-version.py` validate the changelog before writing anything; bring
-   `main` up to date with `developing`.
-7. Decide on a frontend linter and on a schema-migration approach before adding a
-   column.
+1. Deploy behind the owner's named tunnel and try the web app on a real phone.
+2. Import a copy of the real v0.1.0 `data.db` into a test account.
+3. Merge `feat/server-split` into `developing`; tag `v0.2.0` (owner's call) and
+   check the release assets.
+4. Decide on the opener plugin.
 
 ## Active decisions
 
-- **Tauri v2 is the platform**; Electron is history. See
-  [rule/platform-conversion.md](rule/platform-conversion.md).
-- **The Windows identity stays the released v0.1.0's** (`Quản lý chi tiêu`,
-  `quan-ly-chi-tieu.exe`, `com.dtbao.quanlychitieu`) so an upgrade keeps `data.db`.
+- **The server owns the data; clients hold only a session.** The desktop webview
+  never talks to the network; Rust proxies `/api` with a bearer token.
+- **Web sessions live in an `HttpOnly` cookie, never in page script.**
+- **One version for all three products** in `[workspace.package]`.
+- **Accounts only by an admin**; no sign-up, no self-service reset.
+- **Behind a Cloudflare Tunnel**, the server binds `127.0.0.1` and stays plain HTTP.
+- **The desktop identity stays v0.1.0's** (`com.dtbao.quanlychitieu`), now also
+  naming the `client.json` folder.
 - **Input time is the product metric** — [rule/fast-entry-goal.md](rule/fast-entry-goal.md).
-- **UI design goes through two skills** — [rule/ui-design-skills.md](rule/ui-design-skills.md).
-- **The frontend never closes the window**; it asks Rust to hide it (`hide_window`).
-- **The version lives only in `src-tauri/Cargo.toml`.**
-- **Tauri npm packages move with the crates, never alone** —
-  [rule/dependency-pinning.md](rule/dependency-pinning.md).
-- **SQL functions take `&Connection`; commands only lock and forward**, which is
-  what keeps `cargo test` free of Tauri state.
+- **UI work goes through the two design skills and the kit** —
+  [rule/ui-design-skills.md](rule/ui-design-skills.md), [rule/ui-kit.md](rule/ui-kit.md).
+- **Tauri npm packages move with the crates** — [rule/dependency-pinning.md](rule/dependency-pinning.md).
+- **Store functions take `&Connection` + user id; handlers only forward.**

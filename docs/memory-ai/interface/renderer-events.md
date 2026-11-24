@@ -2,18 +2,18 @@
 title: Backend Events and the Pending-Input Handshake
 category: interface
 order: 2
-purpose: The one event the Rust side emits, and why the same intent is also delivered as a polled flag.
+purpose: The two events the Rust side emits (open-input, auth-required), and why the input request is also delivered as a polled flag.
 status: active
 updated: 2026-11-24
-source: src-tauri/src/reminder.rs:29-35, src-tauri/src/reminder.rs:135-141, src-tauri/src/reminder.rs:191-196, src-tauri/src/lib.rs:23-26, src/lib/api.ts:74-83, src/App.tsx:75-86, src/main.tsx:7
+source: src-tauri/src/reminder.rs:32-38, src-tauri/src/reminder.rs:145-151, src-tauri/src/reminder.rs:201-206, src-tauri/src/lib.rs:20-25, src-tauri/src/client.rs, src/lib/api.ts:48-60, src/lib/api.ts:181-203, src/App.tsx:60-76, src/App.tsx:142-153, src/main.tsx
 confidence: confirmed
 verified_at: 2026-11-24
-keywords: open-input, open_input, PendingInput, AtomicBool, take_pending_input, emit, listen, onOpenInput, StrictMode
+keywords: auth-required, AUTH_REQUIRED_EVENT, onAuthRequired, open-input, open_input, PendingInput, AtomicBool, take_pending_input, emit, listen, onOpenInput, StrictMode
 ---
 
 # Backend Events and the Pending-Input Handshake
 
-> One event, `open-input`, plus a polled flag that covers the case where the event fires before the webview is listening.
+> Two events: `open-input` (plus a polled flag that covers the case where it fires before the webview is listening) and, since 0.2.0, `auth-required` when the server session is gone.
 
 ## The event
 
@@ -39,6 +39,19 @@ The frontend subscribes with `api.onOpenInput(handler)`, which wraps
 awaits the `listen` promise before unlistening. The handler in `App.tsx` switches
 to the calendar view, resets the selected day to today, and bumps `focusTick` so the
 amount field takes focus with a visual pulse.
+
+## `auth-required`
+
+| Name | Payload | Emitted by |
+|---|---|---|
+| `auth-required` | `()` | `client.rs` (`AUTH_REQUIRED_EVENT`): `api_request` or the reminder's `call_blocking` got a 401 (or there was no token) |
+
+`api.onAuthRequired(handler)` registers the handler in a local set (fed by the
+browser transport's 401s) and, on the desktop, also `listen("auth-required")`, so
+a lost session noticed by the reminder thread — not by any call the page made —
+still sends the UI back to sign-in. `App` subscribes once and sets the user to
+`null` (see [frontend-app-shell](../behavior/frontend-app-shell.md)). The token has
+already been dropped from `client.json` when the event fires.
 
 ## Why the flag exists as well
 

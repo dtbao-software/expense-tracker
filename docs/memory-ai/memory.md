@@ -7,7 +7,7 @@
 > architecture -> data -> interface -> behavior -> rule (then adr/).
 > Confidence per doc: 🟢 confirmed | 🟡 inferred (verify) | 🔴 gap (needs a human).
 
-_Generated 2026-11-24 - 33 durable doc(s)._
+_Generated 2026-11-24 - 43 durable doc(s)._
 
 ## State (transient)
 
@@ -19,119 +19,103 @@ _Generated 2026-11-24 - 33 durable doc(s)._
 
 ## What works
 
-**Platform: Tauri v2** again, on branch `build/tauri-platform` (not yet merged into
-`developing`). See [rule/platform-conversion.md](rule/platform-conversion.md) for the
-Tauri → Electron → Tauri round trip.
+**Version 0.2.0 on `feat/server-split`** (up to `e63a586`, not yet tagged): one repo,
+one Cargo workspace, three parts — see
+[architecture/tech-stack-and-layout.md](architecture/tech-stack-and-layout.md).
 
-- Month calendar with per-day totals and heat shading; prev/next month and a
-  "Hôm nay" jump.
-- Expense entry: grouped-digit amount field, quick-add chips, category chips,
-  native date picker, optional note. Validation in Rust with Vietnamese errors;
-  impossible dates (`2026-02-31`) refused.
-- **Fast keyboard entry** ([rule/fast-entry-goal.md](rule/fast-entry-goal.md)):
-  caret in the amount field on open; `50k` / `2tr`; `Alt+1…9` and arrow keys for the
-  category, badges while Alt alone is held; last-used category remembered
-  (`last_category_id`); a "Đã lưu …" line for 3 s; Esc clears, or hides the window
-  when the form is empty (`hide_window`); system-wide `Ctrl+Alt+N`
-  (`tauri-plugin-global-shortcut`) opens the form from the tray.
-- Day detail list with per-row delete.
-- Month summary: total, average per spending day, delta vs the previous month.
-- User-defined categories: add / rename / change icon / delete, with a guard that
-  refuses to delete a category that still has expenses; duplicates detected by
-  SQLite extended code 2067.
-- Reminder: configurable time, on/off, fires at most once a day and only when the
-  day has no expense; opens the input form via notification, tray, or Ctrl+N.
-- Tray-resident lifecycle: X or Esc-on-empty-form hides, single instance, autostart
-  with Windows, global Ctrl+Alt+N. 14 commands + 1 event.
-- SQLite next to the executable, path shown in Settings with an "open folder" button.
-- Per-user NSIS installer (no admin), ≈2.9 MB, identity unchanged from v0.1.0.
-- CI on every branch: `pnpm build`, `pnpm test`, `cargo fmt --check`,
-  `cargo clippy -D warnings`, `cargo test`.
+- **Server** (`crates/expense-server`): accounts created by an admin (CLI or
+  Settings), argon2id passwords, SHA-256-stored session tokens (web: `HttpOnly;
+  SameSite=Strict` cookie renewed on use; desktop: bearer), 30-day sliding
+  sessions, 5-attempt / 60 s per-username lockout counted before the password
+  check, argon2 concurrency capped at min(CPUs, 8); REST API under `/api` with
+  Vietnamese JSON errors everywhere; per-user isolation (other users' rows are "not
+  found"); embedded web app with SPA fallback; public `/downloads`; CSP and
+  hardening headers. CLI `serve | create-user | reset-password | import-db`.
+  See [behavior/auth-and-sessions.md](behavior/auth-and-sessions.md),
+  [interface/rest-api.md](interface/rest-api.md).
+- **Core** (`crates/expense-core`): multi-user SQLite store (`user_version` 1, WAL),
+  `MAX_AMOUNT` enforced, atomic import of a v0.1.0 `data.db` into an empty account.
+- **Web app**: same React UI as the desktop, sign-in screen with the installers,
+  Account / Users / Tải ứng dụng sections, one-column phone layout below 900 px,
+  reload on window focus.
+- **Desktop app** (Windows NSIS, Linux deb + AppImage): client of the server through
+  the `api_request` proxy (path allow-list, no redirects), `client.json` (0600 on
+  Unix) holding server URL + token + the per-machine reminder marker; sign-in screen
+  with the server address; tray, autostart, `Ctrl+Alt+N`, and the reminder now
+  reading settings and today's total from the server.
+- Unchanged from 0.1.x: month calendar with heat shading, fast keyboard entry
+  ([rule/fast-entry-goal.md](rule/fast-entry-goal.md)), Apple-style UI on the
+  shadcn/ui kit (committed in `7701dbc`..`055328c`), categories with the delete guard.
+- **Release automation**: `release.yml` builds the Windows app, the Linux app and
+  Linux + Windows server archives (installers inside `downloads/`) from one tag.
+  CI: Windows `check` + Linux `linux` job (bundles uploaded).
 
-**Verified on 2026-11-24 on `build/tauri-platform`** (commits `3eebf9e`, `b6bb3ef`,
-`cda5006`, `b188feb`, `da9c484`):
+**Verified on 2026-11-24 (this sync, on `e63a586`):** `cargo test --workspace` 54/54
+(core 19, server unit 7, `tests/api.rs` 9, `tests/hardening.rs` 6, `tests/web.rs` 3,
+desktop 10); `pnpm test` 25/25.
 
-- Unopenable database (debug exe run where `data.db` is a directory): before
-  `da9c484` exit 101 and no dialog; after it a "Quản lý chi tiêu" message box with
-  the Vietnamese message, exit 1 when closed.
+**Run against a real server (2026-11-24, dev builds, Windows):**
 
-- `cargo fmt --check`, `cargo clippy --all-targets -D warnings`, `cargo test` 14/14;
-  `pnpm build` clean; `pnpm test` 12/12.
-- `tauri dev` driven over CDP (WebView2 remote debugging): list/add/delete
-  expenses; duplicate category → *"Loại chi tiêu \"Ăn uống\" đã tồn tại."* as a plain
-  string (no `Error:`); `2026-02-31` refused; settings read; data path + reveal in
-  Explorer; second launch exits 0 and raises the first window; Esc on an empty form
-  hides the window (checked by window title) with the page still alive.
-- Keyboard flow: `50k` + Enter, `2tr`, `Alt+3`, Alt-held badges, Tab into the
-  category group, arrows, Enter on a chip saves; a real OS-level `Ctrl+Alt+N` from
-  the hidden state shows the window with the amount focused and `call-attention`,
-  no badge flash; the remembered category survives a page reload.
-- `build-release.py`: `Quản lý chi tiêu_0.1.0_x64-setup.exe` built (≈2.9 MB) after
-  pinning the Tauri npm packages, and rebuilt on the final commit `e459654`;
-  `build-run-dev.py --cdp` brings the app up; `bump-version.py` dry-run on a scratch
-  copy updates all four files.
-- Release binary (`target/release/quan-ly-chi-tieu.exe`, embedded frontend from
-  `tauri.localhost`, CDP via the WebView2 env): amount focused on open, `15k` +
-  Enter saved, `data.db` created next to the exe, Esc hides, a real OS-level
-  `Ctrl+Alt+N` brings it back focused with `call-attention`; `Alt+3` + `20k` saved,
-  the process killed and relaunched, and "Nhà ở" was still selected with both
-  expenses listed — the remembered category survives a real restart.
-
-**NOT RUN:** installing the new setup over an existing v0.1.0 install (would touch
-the owner's real data) — the in-place upgrade is inferred from the unchanged
-identity. The CI and release workflows have not run on GitHub for this branch.
-
-**Memory bank:** rewritten for Tauri on 2026-11-24 from the current code, the
-v0.1.0 bank (`eee2131`) and the verified corrections of the Electron-era review.
+- Web app in Chrome on `expense-server serve`: wrong then right password, `50k` +
+  Enter → day 24 shows 50.000 ₫, `document.cookie` empty (HttpOnly), admin creates
+  user `b`, `b` sees an empty month, sign-out survives a reload, phone-width layout
+  one column without horizontal scroll, installer downloaded with identical SHA-256.
+- Desktop app (`tauri dev`) against a local server, driven through the real window:
+  connect + sign-in (`127.0.0.1:8787` normalised to `http://`), `Ctrl+Alt+N` from
+  another app → `50k` → Enter → Esc lands on the server, an expense added by another
+  client shows after focus, sign-in kept across a restart, server stopped → error
+  naming the URL with the typed amount kept, password changed elsewhere → back to
+  the connect screen with the address prefilled, `--remind-now` → the window came
+  up on the entry form and `reminderLastFired` was written (the toast itself was
+  not captured).
+- Release server from `expense-server-0.2.0-windows-x86_64.zip` (Expand-Archive):
+  serves 0.2.0, the embedded web app and the bundled installer (SHA-256 equal).
+- `import-db` of a v0.1.0-schema fixture: 40 rows, month total equal to an
+  independent `sqlite3` sum, source file hash unchanged.
+- CI run 45393795937 on `a59939a`: Windows `check` and `linux` green, `.deb` and
+  `.AppImage` built. CI run 45397161170 on `e63a586` (hardening) green on both.
+- Cloudflare quick tunnel to the release server: HTTPS health 200, desktop-style
+  bearer sign-in and a data call, web sign-in cookie (`HttpOnly; SameSite=Strict`),
+  wrong password 401, web app with CSP through Cloudflare. A first attempt on this
+  machine picked up `~/.cloudflared/config.yml` and joined the owner's named
+  tunnel instead (trycloudflare answered 404); the guide now says to pass an empty
+  `--config`.
 
 ## What's left
 
-- Merge `build/tauri-platform` into `developing` (`--no-ff`) after review; any push
-  needs the owner's authorization.
-- `src/lib/format.ts` is untested; a test there would have caught the `compactVnd`
-  defect below. No component tests. See [rule/testing-conventions.md](rule/testing-conventions.md).
-- No automated test of the IPC wiring: a command-name or argument-key typo in
-  `src/lib/api.ts` fails only at runtime.
-- No frontend linter (Rust has rustfmt + clippy).
-- No schema migration path (`CREATE TABLE IF NOT EXISTS` only, no version row).
-  See [data/sqlite-schema.md](data/sqlite-schema.md).
-- No editing of an existing expense — only add and delete.
-- No reporting beyond the month view (no category breakdown, no export).
-- No signing of the installer, so Windows SmartScreen warns on first run.
+- Push the `v0.2.0` tag so `release.yml` runs for the first time; check the five
+  published files (setup.exe, .deb, .AppImage, two server archives).
+- A real named-tunnel deployment per `docs/deploy/server.md`; the web app on a
+  real phone.
+- Import the owner's real v0.1.0 `data.db` on a test server.
+- Decide whether to remove the now-unused opener plugin (crate, npm package,
+  `opener:default`).
+- Tests: `compactVnd`, React components, the desktop network path, an end-to-end run.
+- Schema upgrades: `user_version` is written but not yet read.
+- No editing of an existing expense; no reporting beyond the month view; no account
+  deletion/rename; no self-service password reset.
+- No code signing (Windows SmartScreen warns).
 
 ## Known issues
 
-Confirmed (🟢) unless marked:
-
-- 🟢 `compactVnd` drops digits for amounts that round to a multiple of ten million:
-  10M → "1tr", 20M → "2tr", 100M → "1tr" in the calendar cells. See
+- 🟢 `compactVnd` drops digits at multiples of ten million (10M → "1tr"). See
   [data/date-and-money-formats.md](data/date-and-money-formats.md).
-- 🟢 `bump-version.py` refuses a duplicate changelog section only after it has
-  already rewritten `Cargo.toml`, `Cargo.lock` and the README badge.
-- 🟢 `main` (`6f80aba`) is behind `developing` and lacks the release commit; the
-  `v0.1.0` tag sits on `developing`. See [rule/git-commit-policy.md](rule/git-commit-policy.md).
-- 🟢 `tauri.conf.json` hard-codes `devUrl` port 1430 while `build-run-dev.py` reads
-  the port from `vite.config.ts`; changing only the Vite port drifts.
-- 🟢 `reminder_enabled` is read two ways: the scheduler fires only on `"1"`, the
-  Settings switch shows "on" for anything but `"0"`. See [data/settings-store.md](data/settings-store.md).
+- 🟢 Reminder marker is per machine, not per account: after account A's reminder
+  fired, account B on the same PC is not reminded that day (inferred, untested).
+- 🟢 `bump-version.py` refuses a duplicate changelog section only after rewriting
+  `Cargo.toml`, `Cargo.lock` and the README badge.
 - 🟢 The autostart notice reflects the requested value, not the re-read state.
-- 🟢 A live `open-input` delivery does not clear the pending flag, so a page reload
-  re-opens the form. Harmless. See [interface/renderer-events.md](interface/renderer-events.md).
-- 🟢 At the default 1180×800 window the day-detail list gets about 60px: the eight
-  category chips wrap to three rows. Measured on the Electron build (same
-  frontend), not fixed.
+- 🟢 A live `open-input` does not clear the pending flag; a reload re-opens the form.
 - 🟢 The form's hint advertises `Ctrl+Alt+N` even when registering it failed.
-- 🟢 After a build, `src-tauri/Cargo.toml` / `Cargo.lock` can show LF/CRLF-only
-  changes (no `.gitattributes`).
+- 🟢 `devUrl` port 1430 and the dev server address 8787 are duplicated by hand.
+- 🟢 No `.gitattributes`: LF/CRLF-only diffs after builds.
+- 🟡 `build-run-dev.py --remind-now` writes raw SQL against the server schema.
+- 🟡 The project `CLAUDE.md` intro still describes SQLite next to the executable
+  (outside the memory block; not edited by the memory sync).
 
-Standing risks:
-
-- A Tauri npm/crate minor mismatch passes CI and `tauri dev` and fails only at
-  `tauri build`; see [rule/dependency-pinning.md](rule/dependency-pinning.md).
-- 🟡 `docs/scripts/build-run-dev.py` writes raw SQL against the schema; renaming a
-  settings key breaks `--remind-now` silently. See [behavior/build-scripts.md](behavior/build-scripts.md).
-- CI never builds the installer, so a broken NSIS bundle is only caught locally or
-  by the release workflow.
+Standing risks: a Tauri npm/crate minor mismatch passes `tauri dev` and fails at
+`tauri build` ([rule/dependency-pinning.md](rule/dependency-pinning.md)); a stale
+`dist/` silently ships a stale web app inside the server.
 
 ### active-context.md
 
@@ -141,497 +125,625 @@ Standing risks:
 
 ## Current focus
 
-Moving the app back from Electron to Tauri v2 on branch `build/tauri-platform`
-(cut from `developing` at `5333ae8`, owner decision). Code, tooling and the global
-shortcut are committed and verified; this memory-bank rewrite plus README /
-CHANGELOG / CLAUDE.md is the last commit before review and a `--no-ff` merge into
-`developing`.
+The **server split (0.2.0)** on `feat/server-split`: the data moved from the desktop
+app's local SQLite to a standalone server with accounts; the same React app runs in
+the browser and in the desktop app (now also for Linux). Version bumped to 0.2.0
+(`c3a2f14`), changelog section written, **not tagged and not released**. A security
+hardening pass followed (`442a659`..`e63a586`). The UI redesign that was
+uncommitted at the last checkpoint is committed (`7701dbc`..`364162c`).
 
-## Recent changes
+## Recent changes (`ecff40d`..`e63a586`)
 
-On `build/tauri-platform`:
+- Root Cargo workspace; version in `[workspace.package]` —
+  [rule/release-process.md](rule/release-process.md).
+- `crates/expense-core` (model, multi-user store, legacy import) —
+  [interface/core-store-api.md](interface/core-store-api.md),
+  [data/sqlite-schema.md](data/sqlite-schema.md),
+  [behavior/legacy-import.md](behavior/legacy-import.md).
+- `crates/expense-server` (REST, auth, embedded web, downloads, CLI) —
+  [interface/rest-api.md](interface/rest-api.md),
+  [behavior/auth-and-sessions.md](behavior/auth-and-sessions.md),
+  [behavior/server-http-surface.md](behavior/server-http-surface.md),
+  [interface/server-cli.md](interface/server-cli.md),
+  [architecture/server-deployment.md](architecture/server-deployment.md).
+- Hardening: attempts counted before the password check (also for password
+  change), argon2 concurrency cap, cookie renewal, JSON errors for framework
+  rejections, generic 5xx text, poisoned-mutex recovery, `MAX_AMOUNT` on the server,
+  atomic import check, proxy path allow-list, no redirects, 401 clears only the
+  sending token, `client.json` 0600.
+- Desktop: `db.rs` deleted; `client.rs` proxy + `client.json` —
+  [behavior/desktop-server-connection.md](behavior/desktop-server-connection.md),
+  [data/client-config.md](data/client-config.md); reminder reads the server.
+- Frontend: one REST path table with two transports, Login/Account/Users/Downloads,
+  phone layout, reload on focus —
+  [interface/ipc-contract.md](interface/ipc-contract.md),
+  [behavior/sign-in-and-accounts-ui.md](behavior/sign-in-and-accounts-ui.md).
+- Linux bundles, Linux CI job, three-product release workflow —
+  [rule/ci-pipeline.md](rule/ci-pipeline.md).
 
-- `3eebf9e` build(tauri) — `src-tauri/` restored from `eee2131`; `valid_date` now
-  checks a real calendar day (chrono) and duplicate categories are detected by
-  extended code 2067, both with new tests; `hide_window` command added;
-  `src/lib/api.ts` back on `invoke` / `listen` / `revealItemInDir` with unchanged
-  exports; `electron/`, `electron-builder.yml`, `build/icon.ico` removed.
-- `b6bb3ef` fix(deps) — Tauri npm packages pinned to the crate minors (api/cli
-  2.11, plugin-opener 2.5); `tauri build` had refused the mismatch. See
-  [rule/dependency-pinning.md](rule/dependency-pinning.md).
-- `cda5006` ci(build) — CI, release workflow and helper scripts restored to their
-  Tauri form, with `pnpm test` added to CI, the release workflow and
-  `build-release.py`.
-- `b188feb` feat(entry) — system-wide `Ctrl+Alt+N` via
-  `tauri-plugin-global-shortcut` ~2.3.1 (held there so `tauri` stays 2.11.5).
-- `da9c484` fix(startup) — an unopenable `data.db` shows the Vietnamese message in
-  a `MessageBoxW` and exits 1, instead of a silent panic (exit 101) in release.
+## Open, recorded as state (not done)
 
-Earlier the same day, on `developing` (Electron): the fast-entry feature and goal
-([rule/fast-entry-goal.md](rule/fast-entry-goal.md)), the UI design skills rule
-([rule/ui-design-skills.md](rule/ui-design-skills.md)), and a claim-by-claim
-re-verification of the bank. Session record:
-[sessions/4739417468984676989aa3d9.md](sessions/4739417468984676989aa3d9.md).
-
-What was verified on the Tauri branch, and what was not, is listed in
-[progress.md](progress.md).
+- `release.yml` has not run — needs the `v0.2.0` tag.
+- Linux CI is green on `a59939a` and on the hardening commits (`e63a586`).
+- The quick-tunnel check passed over real HTTPS; a named-tunnel deployment per the
+  guide has not been done.
+- `tauri-plugin-opener` crate, `@tauri-apps/plugin-opener` and `opener:default`
+  are unused by the frontend but left in place.
+- The web app and the desktop app were walked against a real local server; see
+  [progress.md](progress.md).
 
 ## Next steps
 
-1. Review and merge `build/tauri-platform` into `developing` with `--no-ff`; push
-   only with the owner's authorization.
-2. Before the next release: install the new setup over a real v0.1.0 install on a
-   test profile and confirm `data.db` is kept; then prove `release.yml` on the tag.
-3. Fix `compactVnd` and add `src/lib/format.ts` tests that pin it.
-4. Give the day-detail list room at the default window size.
-5. Make `bump-version.py` validate the changelog before writing anything; bring
-   `main` up to date with `developing`.
-7. Decide on a frontend linter and on a schema-migration approach before adding a
-   column.
+1. Deploy behind the owner's named tunnel and try the web app on a real phone.
+2. Import a copy of the real v0.1.0 `data.db` into a test account.
+3. Merge `feat/server-split` into `developing`; tag `v0.2.0` (owner's call) and
+   check the release assets.
+4. Decide on the opener plugin.
 
 ## Active decisions
 
-- **Tauri v2 is the platform**; Electron is history. See
-  [rule/platform-conversion.md](rule/platform-conversion.md).
-- **The Windows identity stays the released v0.1.0's** (`Quản lý chi tiêu`,
-  `quan-ly-chi-tieu.exe`, `com.dtbao.quanlychitieu`) so an upgrade keeps `data.db`.
+- **The server owns the data; clients hold only a session.** The desktop webview
+  never talks to the network; Rust proxies `/api` with a bearer token.
+- **Web sessions live in an `HttpOnly` cookie, never in page script.**
+- **One version for all three products** in `[workspace.package]`.
+- **Accounts only by an admin**; no sign-up, no self-service reset.
+- **Behind a Cloudflare Tunnel**, the server binds `127.0.0.1` and stays plain HTTP.
+- **The desktop identity stays v0.1.0's** (`com.dtbao.quanlychitieu`), now also
+  naming the `client.json` folder.
 - **Input time is the product metric** — [rule/fast-entry-goal.md](rule/fast-entry-goal.md).
-- **UI design goes through two skills** — [rule/ui-design-skills.md](rule/ui-design-skills.md).
-- **The frontend never closes the window**; it asks Rust to hide it (`hide_window`).
-- **The version lives only in `src-tauri/Cargo.toml`.**
-- **Tauri npm packages move with the crates, never alone** —
-  [rule/dependency-pinning.md](rule/dependency-pinning.md).
-- **SQL functions take `&Connection`; commands only lock and forward**, which is
-  what keeps `cargo test` free of Tauri state.
+- **UI work goes through the two design skills and the kit** —
+  [rule/ui-design-skills.md](rule/ui-design-skills.md), [rule/ui-kit.md](rule/ui-kit.md).
+- **Tauri npm packages move with the crates** — [rule/dependency-pinning.md](rule/dependency-pinning.md).
+- **Store functions take `&Connection` + user id; handlers only forward.**
 
 
 ## Memory
 
 ### [architecture] Tech Stack and Module Layout  [confirmed]
-*`architecture/tech-stack-and-layout.md` - What the product is, which stack it runs on, and how the tree is layered. - status: active - source: package.json, src-tauri/Cargo.toml, src-tauri/src/lib.rs, src-tauri/src/main.rs, src-tauri/src/db.rs, src-tauri/src/reminder.rs, src/main.tsx, src/App.tsx, src/lib/api.ts, src/lib/quick-entry.ts - keywords: quan-ly-chi-tieu, quan_ly_chi_tieu_lib, Tauri v2, React 19, rusqlite, invoke, quick-entry.ts, pnpm*
+*`architecture/tech-stack-and-layout.md` - What the product is, its three parts, which stack each runs on, and how the tree and the Cargo workspace are layered. - status: active - source: Cargo.toml, crates/expense-core/Cargo.toml, crates/expense-core/src/lib.rs, crates/expense-server/Cargo.toml, crates/expense-server/src/lib.rs, src-tauri/Cargo.toml, src-tauri/src/lib.rs, src-tauri/src/main.rs, src-tauri/src/client.rs, src-tauri/src/reminder.rs, package.json, components.json, src/main.tsx, src/App.tsx, src/lib/api.ts, src/lib/http.ts, src/lib/quick-entry.ts, src/lib/utils.ts - keywords: quan-ly-chi-tieu, expense-core, expense-server, Cargo workspace, workspace.package, quan_ly_chi_tieu_lib, Tauri v2, axum, React 19, rusqlite, reqwest, api_request, inDesktopApp, pnpm, shadcn/ui*
 
 # Tech Stack and Module Layout
 
-> A Windows-only desktop expense tracker: a React 19 webview talking to a Rust/Tauri v2 host over 14 commands plus one event, with SQLite as the only store.
+> Since 0.2.0 one repo builds three parts released under one version: a Rust server (`expense-server`) that owns every account's data, the React web app it serves, and a Tauri v2 desktop app (Windows and Linux) that is a client of that server.
 
 ## The product
 
-"Quản lý chi tiêu" (`quan-ly-chi-tieu`, version 0.1.0) tracks personal spending on
-Windows. A month calendar shows the total spent each day, a keyboard-first form logs
-an expense in a few keys (see [fast-entry-goal](../rule/fast-entry-goal.md)),
-categories are user-defined, the app starts with Windows, and it notifies the user
-at a chosen time if nothing was logged that day.
+"Quản lý chi tiêu" tracks personal spending. A month calendar shows the total spent
+each day, a keyboard-first form logs an expense in a few keys (see
+[fast-entry-goal](../rule/fast-entry-goal.md)), categories are user-defined. Since
+0.2.0 (`Cargo.toml:9-12`, version `0.2.0`) the data lives on a server with
+accounts, so the same ledger is reachable from a browser (including a phone) and
+from the desktop app; the desktop app adds the tray, autostart, the global
+`Ctrl+Alt+N` and the daily reminder.
 
-The app went Tauri → Electron → Tauri; the Electron build was never released. See
+History: v0.1.0 was a single-user Windows app with SQLite next to the `.exe`; the
+app also went Tauri → Electron → Tauri. See
 [platform-conversion](../rule/platform-conversion.md).
+
+| Part | Crate / folder | Runs where |
+|---|---|---|
+| Server | `crates/expense-server` (bin `expense-server`) | Linux or Windows, on `127.0.0.1:8787`, published through a Cloudflare Tunnel — see [server-deployment](server-deployment.md) |
+| Shared core | `crates/expense-core` | linked into the server (store) and the desktop app (model types only) |
+| Web app | `src/` built to `dist/` | embedded into the server binary at compile time |
+| Desktop app | `src-tauri/` (package `quan-ly-chi-tieu`) + the same `src/` | Windows (NSIS) and Linux (`.deb`, `.AppImage`) |
 
 ## Stack
 
 | Layer | Choice |
 |---|---|
-| Shell | Tauri v2 (Rust, edition 2021); resolved `tauri` 2.11.5 |
-| UI | React 19 + TypeScript 5.8 + Vite 7 + Tailwind CSS v4 |
-| Store | SQLite through `rusqlite` 0.40 (`bundled` feature — no system SQLite) |
-| Package manager | pnpm (`pnpm-lock.yaml`) for JS, Cargo (`src-tauri/Cargo.lock`) for Rust |
-| Target OS | Windows only; the sole bundle target is an NSIS installer |
+| Workspace | one Cargo workspace at the repo root (`Cargo.toml`, `resolver = "2"`), members `crates/expense-core`, `crates/expense-server`, `src-tauri`; one `Cargo.lock` and one `target/` at the root |
+| Server | `axum` 0.8 on `tokio`; `argon2` 0.5, `sha2`, `rand`, `hex`; `clap` 4 (CLI), `rpassword`; `rust-embed` 8 (web assets); `rusqlite` 0.40 `bundled` |
+| Core | `serde`, `chrono` (no default features); `rusqlite` only behind the default `sqlite` feature |
+| Desktop shell | Tauri v2 (`tauri` 2.11.5 resolved, feature `tray-icon`); plugins notification, single-instance, autostart, global-shortcut ~2.3.1, opener; `reqwest` 0.12 with `rustls-tls` (no OpenSSL on Linux); `dirs` 6 |
+| UI | React 19 + TypeScript 5.8 + Vite 7 + Tailwind CSS v4, shadcn/ui kit on Radix (`src/components/ui/`) |
+| Package managers | pnpm (`pnpm-lock.yaml`) for JS, Cargo for Rust |
 
-Rust dependencies (`src-tauri/Cargo.toml`): `tauri` 2 (feature `tray-icon`),
-`tauri-plugin-opener` 2, `tauri-plugin-notification` 2.3.3,
-`tauri-plugin-single-instance` 2.4.3, `tauri-plugin-autostart` 2.5.1,
-`tauri-plugin-global-shortcut` ~2.3.1, `rusqlite` 0.40.2 (`bundled`), `chrono`
-0.4.45 (default features off, `clock` only), `serde` 1 (`derive`), `serde_json` 1;
-build-dependency `tauri-build` 2. No async runtime and no HTTP client — the app
-never talks to a network.
+The desktop app no longer links SQLite: `rusqlite` and `windows-sys` were removed
+from `src-tauri/Cargo.toml`, and it depends on nothing in `expense-core` either
+(its `client.rs` declares its own `User`). `expense-core`'s `sqlite` feature is on
+by default so `cargo test --workspace` exercises the store
+(`crates/expense-core/Cargo.toml:8-12`).
 
-JS dependencies (`package.json`): `react` / `react-dom` ^19.1, `@tauri-apps/api`
-~2.11.1, `@tauri-apps/plugin-opener` ~2.5.4. Dev: `@vitejs/plugin-react`,
-`tailwindcss` + `@tailwindcss/vite` ^4.1.11, `typescript` ~5.8.3, `vite` ^7.0.4,
-`@tauri-apps/cli` ~2.11.4. The Tauri packages are pinned to the Rust crate minors —
-see [dependency-pinning](../rule/dependency-pinning.md). No router, no
-state-management library, no component library — plain hooks and hand-written
-components.
+JS dependencies (`package.json`) are unchanged by the split except for the UI kit
+packages: `@tauri-apps/api` ~2.11.1, `@tauri-apps/plugin-opener` ~2.5.4 (now unused
+by `src/`, see [packaging-and-install](packaging-and-install.md)), `radix-ui`,
+`class-variance-authority`, `clsx`, `tailwind-merge`, `lucide-react`. Tauri
+packages follow [dependency-pinning](../rule/dependency-pinning.md).
 
 ## Tree
 
 ```
-app-icon.svg              source of truth for the icon set
-index.html                document shell, mounts #root, title "Quản lý chi tiêu"
-src/
-  main.tsx                React root (StrictMode), imports index.css
-  App.tsx                 the shell; owns view/month/selection and the category list
-  components/             UI; ExpenseForm and Settings keep local state and call api.ts
-  lib/api.ts              the ONLY IPC boundary: invoke / listen / revealItemInDir
-  lib/format.ts           money + date pure helpers
-  lib/quick-entry.ts      entry-form pure helpers (k/tr scaling, default category,
-                          Alt+digit); no imports, so node --test runs it directly
-  lib/quick-entry.test.js its node:test suite (plain JS importing the .ts file)
-  lib/picker.ts           native date/time picker workaround
-  index.css               theme tokens + Tailwind v4 entry
+Cargo.toml / Cargo.lock    workspace root; [workspace.package] version = the release version
+crates/expense-core/       model.rs (wire types, input rules), store.rs (multi-user SQLite),
+                           legacy.rs (import a v0.1.0 data.db)
+crates/expense-server/     main.rs -> cli.rs; lib.rs app() router + security headers;
+                           api.rs (REST), auth.rs, state.rs, error.rs, web.rs, downloads.rs;
+                           tests/api.rs, tests/web.rs
+src/                       React app shared by web and desktop
+  App.tsx                  sign-in gate, then the Shell (calendar | settings)
+  components/              screens; Login, Account (+Users), Downloads, Section are new in 0.2.0
+  components/ui/           the shadcn/ui kit on the app's tokens
+  lib/api.ts               the ONLY data boundary: one REST path table, two transports
+  lib/http.ts              pure transport helpers (apiPath, errorFromResponse)
+  lib/downloads.ts         pure installer labelling/sorting
+  lib/format.ts, quick-entry.ts, picker.ts, utils.ts
 src-tauri/
-  src/main.rs             thin binary: hides the console in release, calls run()
-  src/lib.rs              composition root: plugins, managed state, setup, global
-                          shortcut, command registry
-  src/db.rs               SQLite: schema, queries, validation, the command wrappers
-  src/reminder.rs         scheduler thread, tray, window show/hide, autostart commands
-  capabilities/default.json  webview permission grants (core, opener)
-  icons/                  generated icon set (icon.ico embeds into the exe/installer)
-  tauri.conf.json         window, identity, NSIS bundle
-docs/scripts/             Python helpers for dev and release
+  src/lib.rs               composition root: Client state, plugins, setup, commands
+  src/client.rs            server connection: client.json, api_request proxy, login/logout
+  src/reminder.rs          scheduler thread (reads the server), tray, window, autostart
+  tauri.conf.json          window, identity, NSIS; tauri.linux.conf.json -> deb + appimage
+deploy/                    systemd unit, cloudflared config example
+docs/deploy/server.md      the server operator's guide (shipped as README-server.md)
+docs/scripts/              Python helpers for dev, release and version bumps
 ```
 
 ## Layering
 
 ```mermaid
 flowchart TD
-  UI[src/components/*] --> Shell[src/App.tsx]
-  UI --> Api
-  Shell --> Api[src/lib/api.ts]
-  Api -->|invoke| Cmd[#tauri::command wrappers]
-  Cmd --> DbFns[db.rs plain functions]
-  DbFns --> SQLite[(data.db)]
-  Rem[reminder.rs scheduler thread] --> DbFns
-  Rem -->|emit open-input| Api
-  Hotkey[global shortcut Ctrl+Alt+N] --> Rem
+  UI[src/components/*] --> Api[src/lib/api.ts]
+  Shell[src/App.tsx] --> Api
+  Api -->|browser: fetch + HttpOnly cookie| Server
+  Api -->|desktop: invoke api_request| Proxy[src-tauri client.rs]
+  Proxy -->|HTTPS + Bearer| Server[expense-server /api]
+  Rem[reminder.rs thread] --> Proxy
+  Server --> Store[expense-core store.rs]
+  Store --> DB[(server.db)]
+  Server -->|fallback| Web[embedded dist/]
 ```
 
 Rules the layering enforces:
 
-- **One IPC boundary.** No component calls `invoke` or `listen` directly;
-  everything routes through `src/lib/api.ts`. See [ipc-contract](../interface/ipc-contract.md).
-- **SQL functions take `&Connection`, commands take state.** Every query in
-  `db.rs` is a plain function over a borrowed connection, which is what makes the
-  in-memory `cargo test` suite possible; the `#[tauri::command]` wrappers only lock
-  the mutex and forward. See [db-module-api](../interface/db-module-api.md).
-- **`src/lib/quick-entry.ts` imports nothing.** It holds the entry form's pure
-  decisions so `node --test` can load it through type stripping; anything needing
-  React, the DOM or `api.ts` stays in the component. See
+- **One data boundary in the frontend.** No component calls `fetch`, `invoke` or
+  `listen` directly; `src/lib/api.ts` holds one REST path table and picks the
+  transport by `inDesktopApp` (`isTauri()`). See
+  [ipc-contract](../interface/ipc-contract.md) and [rest-api](../interface/rest-api.md).
+- **The webview never talks to the network.** On the desktop every call goes
+  through the Rust `api_request` command, which adds the bearer token; no CORS and
+  no token in page script. See
+  [desktop-server-connection](../behavior/desktop-server-connection.md).
+- **Store functions take `&Connection` plus the acting user's id.** Handlers in
+  `api.rs` only extract, forward through `AppState::db` (blocking pool) and map the
+  result; every store function is testable against an in-memory database. See
+  [core-store-api](../interface/core-store-api.md).
+- **`src/lib/quick-entry.ts`, `http.ts` and `downloads.ts` import nothing** so
+  `node --test` loads them through type stripping. See
   [testing-conventions](../rule/testing-conventions.md).
-- **`lib.rs` holds no business logic** — wiring and the shortcut registration only.
-  See [app-startup](../behavior/app-startup.md).
+- **`lib.rs` holds no business logic** — wiring only. See
+  [app-startup](../behavior/app-startup.md).
 
 ## Naming
 
-One identity everywhere, the same as the released v0.1.0 (owner decision, so an
-upgrade installs into the same folder and keeps `data.db`):
-
-| Where | Value | Set by |
-|---|---|---|
-| Add/Remove Programs, Start menu, installer name | `Quản lý chi tiêu` | `productName` in `tauri.conf.json` |
-| executable | `quan-ly-chi-tieu.exe` | `mainBinaryName` |
-| Windows app identity (autostart, toasts, single instance) | `com.dtbao.quanlychitieu` | `identifier` |
-| window title, tray tooltip, notification title | `Quản lý chi tiêu` | `tauri.conf.json`, `reminder.rs` |
-| Cargo package / npm package | `quan-ly-chi-tieu` | `Cargo.toml`, `package.json` |
-
-The library target is renamed `quan_ly_chi_tieu_lib`; the `_lib` suffix is a
-Windows workaround for a lib/bin name collision (rust-lang/cargo#8519, cited in
-`Cargo.toml`). `crate-type` is `["staticlib", "cdylib", "rlib"]`. `main.rs` calls
-`quan_ly_chi_tieu_lib::run()` and otherwise only suppresses the console window in
-release builds.
+The desktop identity is still the released v0.1.0's (owner decision): product
+`Quản lý chi tiêu`, binary `quan-ly-chi-tieu.exe`, identifier
+`com.dtbao.quanlychitieu`, library target `quan_ly_chi_tieu_lib` (the `_lib` suffix
+is the rust-lang/cargo#8519 workaround). The identifier also names the desktop
+config folder that holds `client.json` (see [client-config](../data/client-config.md)).
+The server binary is `expense-server`; its CLI `about` text and messages are
+Vietnamese.
 
 ## See also
 
 - [build-and-dev-environment](build-and-dev-environment.md)
 - [packaging-and-install](packaging-and-install.md)
-- [platform-conversion](../rule/platform-conversion.md)
+- [server-deployment](server-deployment.md)
 
 ### [architecture] Build and Dev Environment  [confirmed]
-*`architecture/build-and-dev-environment.md` - How the frontend is built and served, and which knobs the dev loop depends on. - status: active - source: package.json, vite.config.ts, tsconfig.json, tsconfig.node.json, src/vite-env.d.ts, index.html, .gitignore, src-tauri/.gitignore, src-tauri/tauri.conf.json, src-tauri/build.rs, src-tauri/src/db.rs:61-72 - keywords: port 1430, strictPort, devUrl, TAURI_DEV_HOST, beforeDevCommand, frontendDist, noEmit, type stripping, target/debug/data.db*
+*`architecture/build-and-dev-environment.md` - How the frontend is built and served, how the Cargo workspace builds, and which knobs the dev loop depends on. - status: active - source: package.json, vite.config.ts, tsconfig.json, tsconfig.node.json, src/vite-env.d.ts, index.html, .gitignore, src-tauri/.gitignore, src-tauri/tauri.conf.json, src-tauri/build.rs, Cargo.toml, crates/expense-server/src/web.rs:13-20, docs/scripts/build-run-dev.py:46-53 - keywords: port 1430, strictPort, devUrl, TAURI_DEV_HOST, beforeDevCommand, frontendDist, proxy /api, 127.0.0.1:8787, rust-embed, allow_missing, target/, target/dev-server, noEmit, type stripping*
 
 # Build and Dev Environment
 
-> Vite serves the UI on a fixed port 1430 that Tauri hard-codes, `tsc` runs as a pure type-check gate, and the Rust side is compiled separately by cargo.
+> Vite serves the UI on a fixed port 1430 that Tauri hard-codes and proxies `/api` and `/downloads` to a local server on 8787; `tsc` is a pure type-check gate; the Rust side is one Cargo workspace building into the root `target/`, and the server embeds whatever `dist/` holds at compile time.
 
 ## Environment requirements
 
-Rust stable + Visual Studio 2022 Build Tools (MSVC) + WebView2 (present on
-Windows 11); Node.js 22.18+ and pnpm 10+. Node 22.18 is the floor because
-`pnpm test` imports a `.ts` module and relies on Node's default type stripping.
-None of this is pinned by a file — there is no `rust-toolchain.toml`, no `.nvmrc`
-and no `engines` field. On the owner's machine Rust lives in `~/.cargo/bin`, which
-is not on the default PATH of every shell.
+Rust stable + Visual Studio 2022 Build Tools (MSVC) + WebView2 on Windows; Node.js
+22.18+ and pnpm 10+. Node 22.18 is the floor because `pnpm test` imports `.ts`
+modules through Node's default type stripping. Nothing pins these — no
+`rust-toolchain.toml`, no `.nvmrc`, no `engines`. On the owner's machine Rust lives
+in `~/.cargo/bin`, which is not on every shell's PATH. A Linux build needs the
+WebKitGTK packages listed in [ci-pipeline](../rule/ci-pipeline.md); no development
+machine builds Linux locally.
 
 ## npm scripts
 
 | Script | Runs | Note |
 |---|---|---|
-| `dev` | `vite` | frontend only; `tauri dev` starts it through `beforeDevCommand` |
-| `build` | `tsc && vite build` | `tsc` is a type-check gate (`noEmit`), Vite does the transpile |
+| `dev` | `vite` | frontend only; `tauri dev` starts it via `beforeDevCommand`; in a browser it needs a server on 8787 (proxy below) |
+| `build` | `tsc && vite build` | `tsc` is a type-check gate (`noEmit`), Vite writes `dist/` |
 | `preview` | `vite preview` | serves the built bundle standalone |
-| `test` | `node --test "src/lib/*.test.js"` | the pure frontend helpers; Rust tests run with `cargo test` |
+| `test` | `node --test "src/lib/*.test.js"` | the pure frontend helpers; Rust tests run with `cargo test --workspace` |
 | `tauri` | the `@tauri-apps/cli` binary | `pnpm tauri dev` / `build` / `icon` |
 
-**The test glob is quoted on purpose.** `node --test src/lib/` treats the
-directory as a module and fails with `MODULE_NOT_FOUND` (checked 2026-11-24); the
-quoted glob lets Node expand it, which also works when pnpm hands the script to
-`cmd.exe`.
+The test glob is quoted on purpose: `node --test src/lib/` treats the directory as
+a module and fails with `MODULE_NOT_FOUND`.
 
 ## The port contract
 
-`vite.config.ts` sets `port: 1430` with `strictPort: true`, and
-`src-tauri/tauri.conf.json` sets `devUrl` to `http://localhost:1430`. The two must
-stay in sync by hand. 1430 was chosen over Tauri's usual 1420 because 1420 was
-already taken on the dev machine. `strictPort` means Vite **fails** rather than
-silently moving to another port — which keeps Tauri from pointing at a dead URL,
-and is why `docs/scripts/build-run-dev.py` probes the port before starting.
+`vite.config.ts` sets `port: 1430` with `strictPort: true`, and `tauri.conf.json`
+sets `devUrl` to `http://localhost:1430`; the two must stay in sync by hand (1420
+was taken on the dev machine). `strictPort` makes Vite fail rather than drift, which
+is why `build-run-dev.py` probes the port first. `TAURI_DEV_HOST` binds that host and
+enables an explicit `ws` HMR channel on 1431.
 
-`TAURI_DEV_HOST` (env var) switches the dev server to bind that host and enables an
-explicit `ws` HMR channel on port 1431; unset, the server binds loopback with
-default HMR.
+Other Vite settings that matter:
 
-Two other Vite settings matter:
+- **`server.proxy`**: `/api` and `/downloads` → `http://127.0.0.1:8787`, the
+  default `expense-server serve` address. The browser dev page is then
+  same-origin with the API exactly as in production, so the `HttpOnly` session
+  cookie works. The desktop webview does not use it — its calls go through Rust.
+- `resolve.alias` maps `@/` to `/src/` (mirrors `paths` in `tsconfig.json`).
+- `clearScreen: false` so Rust errors stay visible.
+- the watcher ignores `**/src-tauri/**`, `**/crates/**` and `**/target/**` — Rust
+  is cargo's job, and the root `target/` (including the dev server's data) must
+  not trigger page reloads.
 
-- `clearScreen: false` — so Vite does not wipe Rust compiler errors from the same
-  terminal.
-- the watcher ignores `**/src-tauri/**` — Rust changes are `tauri dev`'s job (it
-  rebuilds and restarts the app on a `src-tauri` edit), and watching them from Vite
-  would only trigger pointless page reloads.
+## The Cargo workspace
+
+The root `Cargo.toml` lists the three members and holds `[workspace.package]`
+(`version`, `authors`, `edition`), which every member inherits with
+`version.workspace = true`. Consequences:
+
+- **One `target/` at the repo root** (ignored by the root `.gitignore` `/target`).
+  Tauri bundles land under `target/release/bundle/…`, not
+  `src-tauri/target/…`; the dev exe is `target/debug/quan-ly-chi-tieu(.exe)`.
+  `src-tauri/.gitignore` still ignores `/target/` and `/gen/schemas`.
+- **One `Cargo.lock` at the root** (moved from `src-tauri/Cargo.lock`).
+- `cargo test --workspace`, `cargo clippy --workspace --all-targets` and
+  `cargo fmt --all` cover all three crates.
 
 ## Tauri build hooks
 
 `beforeDevCommand: pnpm dev`, `beforeBuildCommand: pnpm build`,
-`frontendDist: ../dist` (i.e. `<repo-root>/dist`). `src-tauri/build.rs` only calls
-`tauri_build::build()` — no custom codegen.
+`frontendDist: ../dist`. `src-tauri/build.rs` only calls `tauri_build::build()`.
 
-## Where the dev database lives
+## The server embeds `dist/`
 
-`db_path()` is `<folder of the running exe>/data.db` with no dev/prod switch. Under
-`tauri dev` the exe is `src-tauri/target/debug/quan-ly-chi-tieu.exe`, so a dev run
-uses `src-tauri/target/debug/data.db` — inside the ignored build output, never the
-installed copy's data. `cargo clean` therefore also wipes the dev database.
+`crates/expense-server/src/web.rs` embeds `../../dist/` with `rust-embed` and
+`#[allow_missing = true]`: a checkout with no frontend build still compiles (the
+API works) and the page answers 503 with *"Giao diện web chưa được build. Chạy
+`pnpm build` rồi build lại máy chủ."* So **`pnpm build` must run before building or
+testing the server** — the release workflow, CI and `build-release.py` all do it
+first, and `tests/web.rs` serves the embedded app. A stale `dist/` silently ships a
+stale web app.
+
+## Where dev data lives
+
+The desktop app keeps no data. `build-run-dev.py` starts `expense-server serve`
+with `--data target/dev-server/data` and `--downloads target/dev-server/downloads`
+and seeds the admin `dev` / `dev-password` on first run; the desktop dev run keeps
+its connection in the real per-user `client.json` (see
+[client-config](../data/client-config.md)). `cargo clean` wipes the dev server's
+database too. See [build-scripts](../behavior/build-scripts.md).
 
 ## TypeScript strictness
 
-`tsconfig.json` covers `src/` only: target ES2020, `module: ESNext` with
-`moduleResolution: bundler`, `jsx: react-jsx`, `isolatedModules`, `noEmit`,
-`allowImportingTsExtensions`. On top of `strict: true` it enables `noUnusedLocals`,
-`noUnusedParameters` and `noFallthroughCasesInSwitch` — an unused local is a build
-failure, so `pnpm build` in CI catches dead code. `allowJs` is off, so the
-`src/lib/*.test.js` files are invisible to `tsc`.
-
-`tsconfig.node.json` is a separate composite project governing `vite.config.ts`
-itself; it is deliberately **not** strict.
-
-`src/vite-env.d.ts` holds only the `vite/client` type reference. It declares no
-`Window` globals: the frontend reaches Rust through imported `@tauri-apps/api`
-functions, not a global bridge.
+`tsconfig.json` covers `src/` only: ES2020, `moduleResolution: bundler`,
+`jsx: react-jsx`, `isolatedModules`, `noEmit`, `allowImportingTsExtensions`, plus
+`strict`, `noUnusedLocals`, `noUnusedParameters`, `noFallthroughCasesInSwitch` — an
+unused local fails `pnpm build`. `allowJs` is off, so `src/lib/*.test.js` is
+invisible to `tsc`. `tsconfig.node.json` governs `vite.config.ts` and is not strict.
+`src/vite-env.d.ts` holds only the `vite/client` reference.
 
 ## Document shell
 
-`index.html` declares `lang="vi"`, `charset="UTF-8"` and a responsive viewport,
-titles the page "Quản lý chi tiêu", and contains exactly one mount node
-(`<div id="root">`) plus one module script pointing at `/src/main.tsx`. There is no
-CSP meta tag; `tauri.conf.json` sets `security.csp` to `null` — the page only ever
-runs the app's own bundle inside its own webview.
+`index.html`: `lang="vi"`, UTF-8, responsive viewport, title "Quản lý chi tiêu",
+one `<div id="root">`, one module script `/src/main.tsx`. No CSP meta tag: the
+desktop webview runs with `security.csp: null`, while the server sends its own CSP
+header on every response (see [server-http-surface](../behavior/server-http-surface.md)).
 
 ## Version
 
-Not here — `src-tauri/Cargo.toml` owns it; neither `tauri.conf.json` nor
-`package.json` carries a `version`. See [release-process](../rule/release-process.md).
+`[workspace.package] version` in the root `Cargo.toml`; neither `tauri.conf.json`
+nor `package.json` carries one. See [release-process](../rule/release-process.md).
 
 ## What is not tracked
 
-The root `.gitignore` covers logs, `node_modules`, `dist`/`dist-ssr`, `*.local`,
-editor and Visual Studio cruft, and the local `skill-support-commit` state
-(`.claude/gitconfig.yml`, `.claude/commit-backup.json`). The Rust build output is
-ignored by a **separate** `src-tauri/.gitignore` (`/target/` and `/gen/schemas`).
-
-⚠️ There is no `.gitattributes`. After a build, `src-tauri/Cargo.toml` and
-`Cargo.lock` can show line-ending-only (LF/CRLF) changes in `git status` with an
-empty content diff; they are noise, not edits.
+The root `.gitignore` covers logs, `node_modules`, `dist`/`dist-ssr`, `/target`,
+`*.local`, editor cruft and the local `skill-support-commit` state. There is no
+`.gitattributes`, so after a build `Cargo.toml` / `Cargo.lock` can show LF/CRLF-only
+changes with an empty content diff.
 
 ## See also
 
-- [dev-and-release-commands](../rule/dev-and-release-commands.md) — which command to run when
-- [build-scripts](../behavior/build-scripts.md) — what the Python helpers do
+- [dev-and-release-commands](../rule/dev-and-release-commands.md)
+- [build-scripts](../behavior/build-scripts.md)
 - [ci-pipeline](../rule/ci-pipeline.md)
 
-### [architecture] Packaging, Install, and Webview Permissions  🟡 [inferred - verify]
-*`architecture/packaging-and-install.md` - How the app is bundled, where it installs, and what the webview is allowed to call. - status: active - source: src-tauri/tauri.conf.json, src-tauri/capabilities/default.json, src-tauri/icons/icon.ico, src-tauri/src/lib.rs:118-133, src/lib/api.ts - keywords: nsis, productName, mainBinaryName, com.dtbao.quanlychitieu, installMode currentUser, capabilities, core:default, opener:default, csp null*
+### [architecture] Desktop Packaging, Install, and Webview Permissions  🟡 [inferred - verify]
+*`architecture/packaging-and-install.md` - How the desktop app is bundled for Windows and Linux, where it installs and keeps its state, and what the webview is allowed to call. - status: active - source: src-tauri/tauri.conf.json, src-tauri/tauri.linux.conf.json, src-tauri/capabilities/default.json, src-tauri/icons/icon.ico, src-tauri/src/lib.rs:55-93, src-tauri/src/client.rs:142-150, src/lib/api.ts, package.json - keywords: nsis, deb, appimage, tauri.linux.conf.json, productName, mainBinaryName, com.dtbao.quanlychitieu, installMode currentUser, capabilities, core:default, opener:default, csp null, longDescription*
 
-# Packaging, Install, and Webview Permissions
+# Desktop Packaging, Install, and Webview Permissions
 
-> One NSIS installer of about 3 MB that needs no admin rights, installing into a folder the user picks — which is also where the database ends up.
+> The desktop app ships as a per-user NSIS installer on Windows and as `.deb` + `.AppImage` on Linux; it keeps no data of its own, only a `client.json` connection file in the user's config folder.
+
+The server's packaging is separate — see [server-deployment](server-deployment.md).
 
 ## Bundle
 
 | Key | Value |
 |---|---|
-| `productName` | `Quản lý chi tiêu` — the installer name, Start menu and Add/Remove Programs entry |
-| `mainBinaryName` | `quan-ly-chi-tieu` (equal to the Cargo package name) |
-| `identifier` | `com.dtbao.quanlychitieu` |
-| `bundle.targets` | `["nsis"]` — Windows only, no msi/deb/dmg |
+| `productName` | `Quản lý chi tiêu` — installer name, Start menu, Add/Remove Programs |
+| `mainBinaryName` | `quan-ly-chi-tieu` |
+| `identifier` | `com.dtbao.quanlychitieu` — also the config folder name for `client.json` |
+| `bundle.targets` | `["nsis"]` in `tauri.conf.json`; `src-tauri/tauri.linux.conf.json` overrides it to `["deb", "appimage"]` (Tauri merges the platform file automatically on Linux) |
 | publisher / copyright | dtbao / "Copyright @ 2025 dtbao. All rights reserved." |
-| short / long description | Vietnamese, describing the calendar, reminder and data-next-to-exe |
 | `bundle.icon` | `icons/32x32.png`, `128x128.png`, `128x128@2x.png`, `icon.icns`, `icon.ico` |
 
-NSIS options: `installMode: currentUser` (no UAC prompt), `languages:
-["Vietnamese", "English"]` with `displayLanguageSelector: true`, `compression:
-lzma`.
+NSIS options: `installMode: currentUser` (no UAC prompt), languages Vietnamese and
+English with a selector, `lzma` compression. The installer lands at
+`target/release/bundle/nsis/Quản lý chi tiêu_<version>_x64-setup.exe` (root
+`target/` since the workspace move); Linux bundles at
+`target/release/bundle/deb/*.deb` and `target/release/bundle/appimage/*.AppImage`.
 
-**The identity is the released v0.1.0's on purpose** (owner decision,
-2026-11-24): the same product name, binary name and identifier mean a new installer
-upgrades the existing install in place, so the `data.db` beside the old exe is kept.
-Renaming any of them would install a second app into a new folder with an empty
-database. 🟡 That in-place upgrade has not been run against a real v0.1.0 install;
-it follows from Tauri's NSIS template keying the install on these values.
+`bundle.longDescription` says the data lives on the user's server and is shared with
+the web app (updated in `ee28799`; 0.1.0 said "ngay trong thư mục cài đặt").
 
-The installer lands at
-`src-tauri/target/release/bundle/nsis/Quản lý chi tiêu_<version>_x64-setup.exe`
-(2.9 MB for 0.1.0, built 2026-11-24). 🟡 It defaults to installing under
-`%LOCALAPPDATA%\Quản lý chi tiêu` (Tauri's per-user NSIS default; not set in this
-repo), with a page letting the user choose elsewhere.
+**The identity is the released v0.1.0's on purpose** (owner decision): the same
+product name, binary name and identifier make a new installer upgrade the old
+install in place. Since 0.2.0 that no longer carries the data: installing 0.2.0
+leaves the old `data.db` beside the old exe untouched, and the operator imports it
+into a server account with `expense-server import-db` (see
+[legacy-import](../behavior/legacy-import.md)). 🟡 The in-place upgrade over a real
+v0.1.0 install has not been run.
 
-**Consequence worth knowing:** the SQLite file is written next to the installed
-`.exe`, so an install into an admin-only folder such as `C:\Program Files` leaves
-the app unable to write its data; `db::open` then fails with a Vietnamese message
-naming the folder. See [sqlite-schema](../data/sqlite-schema.md).
+## Where the desktop app keeps state
+
+Only `client.json` (server URL, session token, signed-in user, the reminder's
+per-machine marker) at `<OS config dir>/com.dtbao.quanlychitieu/client.json` —
+`%APPDATA%` on Windows, `$XDG_CONFIG_HOME` or `~/.config` on Linux. See
+[client-config](../data/client-config.md). Nothing is written next to the
+executable any more, so installing into a read-only folder is no longer a problem.
 
 ## Window
 
-A single window labelled `main` (the default label), titled "Quản lý chi tiêu",
-1180×800 with a minimum of 960×640, centered, and **`visible: false` at creation** —
-the app decides when to show it. See
-[tray-and-window-lifecycle](../behavior/tray-and-window-lifecycle.md).
+A single window labelled `main`, titled "Quản lý chi tiêu", 1180×800 with a
+minimum of 960×640, centered, `visible: false` at creation — the app decides when
+to show it. See [tray-and-window-lifecycle](../behavior/tray-and-window-lifecycle.md).
 
 ## Icon set
 
-`src-tauri/icons/` holds the desktop set (`32x32.png`, `128x128.png`,
-`128x128@2x.png`, `icon.png`, `icon.ico`, `icon.icns`) plus ten Windows Store tile
-assets (`Square*Logo.png`, `StoreLogo.png`). Only the five listed in `bundle.icon`
-are used by the NSIS target. `icon.ico` carries six sizes (16, 24, 32, 48, 64,
-256 — read from its header 2026-11-24). The window and the tray both use the app's
-default window icon. See [app-icon-regeneration](../rule/app-icon-regeneration.md).
+`src-tauri/icons/` holds the desktop set plus ten Windows Store tiles; only the
+five in `bundle.icon` are used. `icon.ico` carries 16, 24, 32, 48, 64 and 256 px.
+The window and the tray use the default window icon. See
+[app-icon-regeneration](../rule/app-icon-regeneration.md).
 
 ## Webview permissions
 
-`src-tauri/capabilities/` contains exactly one file, `default.json`. It applies to
-`windows: ["main"]` and grants exactly two permissions:
+`src-tauri/capabilities/default.json` applies to `windows: ["main"]` and grants
+`core:default` (including `event` listen, used for `open-input` and
+`auth-required`) and `opener:default`.
 
-| Permission | Allows |
-|---|---|
-| `core:default` | the default-safe bundle of core Tauri APIs, including `event` listen |
-| `opener:default` | opening a path or URL with the OS handler — `revealItemInDir` |
+🟢 **`opener` is now unused by the frontend.** The 0.1.0 "open data folder" button
+(`revealDataFile` → `revealItemInDir`) was removed with the Settings data section;
+nothing in `src/` imports `@tauri-apps/plugin-opener` any more. The crate
+(`tauri-plugin-opener`, still initialised in `lib.rs`), the npm package and the
+`opener:default` grant were left in place. Removing them is a deliberate,
+separate change (the npm package is part of the Tauri minor pinning — see
+[dependency-pinning](../rule/dependency-pinning.md)).
 
-The app's own 14 `#[tauri::command]`s need no capability entry; they are allowed by
-being registered in `generate_handler!`. There is deliberately **no**
-notification, autostart or global-shortcut grant: those plugins are driven from
-Rust, never from the webview. A plugin only earns a capability entry when JS calls
-it — here only `opener` (`src/lib/api.ts` `revealDataFile`). Verified at runtime on
-2026-11-24: `revealDataFile` and `hideWindow` both succeed with this file.
+The app's own nine commands need no capability entry; they are allowed by being
+registered in `generate_handler!` (see [ipc-contract](../interface/ipc-contract.md)).
+Notification, autostart and global-shortcut are driven from Rust and have no
+grant.
 
-`app.security.csp` is explicitly `null`, i.e. Content-Security-Policy is disabled
-for the webview. This is a deliberate relaxation; a rebuild should either keep it
-consciously or tighten it on purpose.
+`app.security.csp` is `null` for the webview — a deliberate relaxation; the page
+only runs the app's own bundle and never fetches from the network (its API calls go
+through Rust). The server-served web app, by contrast, gets a strict CSP header.
 
 ## See also
 
 - [tech-stack-and-layout](tech-stack-and-layout.md)
-- [settings-screen](../behavior/settings-screen.md) — the one JS caller of `opener`
+- [server-deployment](server-deployment.md)
 - [release-process](../rule/release-process.md)
 
-### [data] SQLite Schema  [confirmed]
-*`data/sqlite-schema.md` - Every table, constraint, index and seed row the database is created with. - status: active - source: src-tauri/src/db.rs:49-126, src-tauri/src/lib.rs:35-41 - keywords: categories, expenses, settings, amount_vnd, spent_on, idx_expenses_spent_on, init_schema, db_path, data.db, rusqlite, SEED_CATEGORIES*
+### [architecture] Server Packaging and Deployment  🟡 [inferred - verify]
+*`architecture/server-deployment.md` - What a server release contains, which folders the server uses at run time, and how it is run behind a Cloudflare Tunnel on Linux or Windows. - status: active - source: crates/expense-server/src/cli.rs:25-99, crates/expense-server/src/cli.rs:180-242, crates/expense-server/src/state.rs:10-18, deploy/expense-server.service, deploy/cloudflared-config.example.yml, docs/deploy/server.md, .github/workflows/release.yml:117-185, docs/scripts/build-release.py:90-110 - keywords: expense-server, server.db, data folder, downloads folder, --public-url, Secure cookie, systemd, expense-server.service, cloudflared, Cloudflare Tunnel, trycloudflare, README-server.md, schtasks, backup*
 
-# SQLite Schema
+# Server Packaging and Deployment
 
-> Three tables — `categories`, `expenses`, `settings` — created idempotently on every open, with no migration system and no schema-version row.
+> The server is one self-contained binary (web app embedded) that listens on `127.0.0.1:8787`, keeps `server.db` in a data folder and offers the desktop installers from a downloads folder; HTTPS and the public hostname come from a Cloudflare Tunnel in front of it.
 
-## Where the file lives
+## Release archive
 
-`db::db_path()` resolves to `<folder containing the running executable>/data.db` —
-a sibling of the `.exe`, **not** an OS app-data directory. The rationale: backing
-up the app means copying its install folder. The cost is that installing into a
-read-only location breaks writes; `db::open` turns that into a Vietnamese message
-naming the folder and suggesting a reinstall elsewhere. `lib.rs` `run()` opens the
-database before the Tauri builder exists and `expect`s on failure, so a database
-that cannot open stops the app at launch.
+Built by the release workflow's `server` job for `linux-x86_64` (`.tar.gz`) and
+`windows-x86_64` (`.zip`), and locally by `build-release.py` (Windows zip only).
+Layout of `expense-server-<version>-<platform>/`:
 
-Under `tauri dev` the same rule yields `src-tauri/target/debug/data.db`; see
-[build-and-dev-environment](../architecture/build-and-dev-environment.md).
+| Entry | Content |
+|---|---|
+| `expense-server` / `expense-server.exe` | the release binary, `dist/` embedded |
+| `downloads/` | every desktop installer of the same release (Windows setup, `.deb`, `.AppImage`; the local Windows zip carries only the setup) |
+| `deploy/` | `expense-server.service`, `cloudflared-config.example.yml` |
+| `README-server.md` | a copy of `docs/deploy/server.md` |
 
-The driver is `rusqlite` 0.40 with the `bundled` feature (SQLite compiled in). The
-file format is plain SQLite and was not changed by the Tauri → Electron → Tauri
-round trip: a `data.db` from any of them opens as-is.
+So a fresh server offers the apps for download from its first start (see
+[server-http-surface](../behavior/server-http-surface.md)).
 
-## Tables
+## Run-time folders
 
-`PRAGMA foreign_keys = ON` is set in `init_schema`, on every open.
-
-**categories**
-
-| Column | Type | Constraints |
+| Folder | Default | Flag |
 |---|---|---|
-| `id` | INTEGER | PRIMARY KEY AUTOINCREMENT |
-| `name` | TEXT | NOT NULL, UNIQUE |
-| `icon` | TEXT | NOT NULL DEFAULT `''` |
-| `sort_order` | INTEGER | NOT NULL DEFAULT 0 |
+| data — holds `server.db` (+ `-wal`/`-shm`, WAL mode) | `data/` beside the binary, created on first run | `--data <dir>` (every subcommand) |
+| downloads — installers listed at `/api/downloads` | `downloads/` beside the binary; a missing folder just means an empty list | `serve --downloads <dir>` |
 
-**expenses**
+"Beside the binary" is `std::env::current_exe()`'s parent. The CLI is in
+[server-cli](../interface/server-cli.md).
 
-| Column | Type | Constraints |
-|---|---|---|
-| `id` | INTEGER | PRIMARY KEY AUTOINCREMENT |
-| `amount_vnd` | INTEGER | NOT NULL, CHECK(`amount_vnd` > 0) |
-| `category_id` | INTEGER | NOT NULL, REFERENCES `categories(id)` — no ON DELETE clause, i.e. NO ACTION |
-| `spent_on` | TEXT | NOT NULL, `YYYY-MM-DD` |
-| `note` | TEXT | NOT NULL DEFAULT `''` |
-| `created_at` | TEXT | NOT NULL DEFAULT `datetime('now','localtime')` |
+## `--public-url` and the cookie
 
-Index `idx_expenses_spent_on` on `expenses(spent_on)` — every read path filters or
-groups by date.
+`serve --public-url <url>` only does two things: it is printed at start, and when it
+starts with `https://` (case-insensitive) the session cookie gets `Secure`
+(`Config.secure_cookie`). Behind a Cloudflare Tunnel it must be the https hostname;
+for plain-http local testing it is omitted. Nothing else (CORS, redirects, links)
+depends on it.
 
-**settings**
+## Linux (systemd)
 
-| Column | Type | Constraints |
-|---|---|---|
-| `key` | TEXT | PRIMARY KEY |
-| `value` | TEXT | NOT NULL |
+`deploy/expense-server.service` runs `/opt/expense-server/expense-server serve
+--bind 127.0.0.1:8787 --data /var/lib/expense-server --downloads
+/opt/expense-server/downloads --public-url https://chitieu.example.com` as user and
+group `expense`, `Restart=on-failure`, with hardening `NoNewPrivileges`,
+`ProtectSystem=strict`, `ProtectHome`, `PrivateTmp` and
+`ReadWritePaths=/var/lib/expense-server` — the data folder is the only writable
+path. The guide creates the system user and the folders first.
 
-A free-form key/value store; the keys actually in use are listed in
-[settings-store](settings-store.md).
+## Windows
 
-## What the schema does and does not enforce
+Unzip anywhere and run `expense-server.exe serve`; the guide registers a boot task
+with `schtasks /SC ONSTART /RU SYSTEM` passing explicit `--data`, `--downloads` and
+`--public-url`.
 
-- Deleting a category that still has expenses would be refused by the foreign key
-  (enforced, NO ACTION) — but only with a raw driver error. `remove_category`
-  counts the expenses first and refuses with a Vietnamese message carrying the
-  count, so the FK never fires in practice. See
-  [expense-and-category-rules](../behavior/expense-and-category-rules.md).
-- `spent_on` is plain TEXT; the `YYYY-MM-DD` shape and a real calendar day are
-  enforced only on insert, in Rust. See [date-and-money-formats](date-and-money-formats.md).
+## Cloudflare Tunnel
 
-## Seed data
+`deploy/cloudflared-config.example.yml` maps one hostname to
+`http://127.0.0.1:8787` and answers everything else with `http_status:404`.
+Cloudflare terminates HTTPS; the server stays plain HTTP on localhost. Two rules
+from the guide:
 
-On a fresh database (checked with `COUNT(*)` on `categories`, so it is idempotent
-across repeated `init_schema` calls) the eight `SEED_CATEGORIES` are inserted, each
-with an emoji icon and `sort_order` equal to its index:
+- **No Cloudflare Access in front of `/api/*` and `/downloads/*`**: the desktop app
+  signs in with the server's own accounts and cannot pass an Access login page.
+- A quick tunnel (`cloudflared tunnel --url http://127.0.0.1:8787`, a temporary
+  `trycloudflare.com` URL) exposes the sign-in page to anyone with the address.
 
-Ăn uống 🍜 · Đi lại 🛵 · Nhà ở 🏠 · Hóa đơn 🧾 · Sức khỏe 💊 · Mua sắm 🛍️ ·
-Giải trí 🎬 · Khác 📦
+🟡 Not verified: the guide's steps were written, not executed; the quick-tunnel check
+was not run (recorded as open in [progress](../progress.md)). When the origin is
+down, Cloudflare answers 502–504 or 530 with an HTML page; both clients turn those
+into *"Không kết nối được máy chủ…"* (see
+[vietnamese-error-strings](../rule/vietnamese-error-strings.md)).
 
-## Migrations
+## First run, accounts, backup
 
-🔴 **gap** — there is none. `init_schema` is `CREATE TABLE IF NOT EXISTS` plus the
-seed check, run on every `open()`. There is no `schema_version` table and no
-upgrade path, so adding a column to an existing user's database is currently
-unsolved. A rebuild that plans to evolve the schema must add this.
+- `serve` on an empty database prints how to create the first admin
+  (`expense-server create-user <tên> --admin`); there is no sign-up page.
+- v0.1.0 data comes in once with `import-db` — see
+  [legacy-import](../behavior/legacy-import.md).
+- Back up the data folder; a consistent copy is taken with the server stopped or
+  with `sqlite3 server.db ".backup backup.db"`. Update = stop, replace the binary
+  and `downloads/`, start; the data folder stays.
 
 ## See also
 
-- [domain-types](domain-types.md) — the shapes these rows become
-- [db-module-api](../interface/db-module-api.md)
+- [tech-stack-and-layout](tech-stack-and-layout.md)
+- [auth-and-sessions](../behavior/auth-and-sessions.md)
+- [release-process](../rule/release-process.md)
+
+### [data] SQLite Schema (Server, Multi-User)  [confirmed]
+*`data/sqlite-schema.md` - Every table, constraint, index and seed row of the server database, how a v0.1.0 file is recognised, and the schema version. - status: active - source: crates/expense-core/src/store.rs:15-113, crates/expense-core/src/store.rs:124-149, crates/expense-core/src/model.rs:46-56, crates/expense-core/src/legacy.rs:167-187, crates/expense-server/src/cli.rs:90-99 - keywords: users, sessions, categories, expenses, settings, user_id, token_hash, expires_at, amount_vnd, spent_on, idx_expenses_user_day, idx_sessions_user, init_schema, SCHEMA_VERSION, user_version, is_legacy, server.db, SEED_CATEGORIES, COLLATE NOCASE, ON DELETE CASCADE*
+
+# SQLite Schema (Server, Multi-User)
+
+> Five tables in `server.db` — `users`, `sessions`, and per-user `categories`, `expenses`, `settings` — created idempotently on every open, stamped `PRAGMA user_version = 1`, with WAL journaling.
+
+## Where the file lives
+
+`<data dir>/server.db`, the data dir being `--data` or `data/` beside the server
+binary (see [server-deployment](../architecture/server-deployment.md)). The desktop
+app has no database since 0.2.0.
+
+`store::open(path)`:
+
+1. opens (creating) the file; failure → *"Không mở được tệp dữ liệu tại "{path}".
+   Kiểm tra quyền ghi của thư mục. Chi tiết: …"*;
+2. **refuses a v0.1.0 desktop `data.db`** (`is_legacy`) with a message pointing at
+   `import-db` — silently adding the new tables beside the old ownerless ones would
+   strand the old rows;
+3. sets `journal_mode = WAL` (readers proceed during a write);
+4. runs `init_schema`.
+
+`is_legacy(conn)` is true when a `categories` table exists **without** a `user_id`
+column. An empty file or a server file is not legacy.
+
+## Tables
+
+`init_schema` runs `PRAGMA foreign_keys = ON` then `CREATE … IF NOT EXISTS` for:
+
+**users** — `id` INTEGER PK AUTOINCREMENT; `username` TEXT NOT NULL UNIQUE
+**COLLATE NOCASE** (so `Bao` and `bao` collide); `password_hash` TEXT NOT NULL
+(argon2id PHC string); `is_admin` INTEGER NOT NULL DEFAULT 0; `created_at` TEXT
+DEFAULT `datetime('now','localtime')`.
+
+**sessions** — `token_hash` TEXT PK (hex SHA-256 of the bearer secret; the secret
+itself is never stored); `user_id` → `users(id)` ON DELETE CASCADE; `expires_at`
+INTEGER NOT NULL (Unix seconds); `created_at`. Index `idx_sessions_user(user_id)`.
+
+**categories** — `id` PK AUTOINCREMENT; `user_id` → `users(id)` ON DELETE CASCADE;
+`name` TEXT NOT NULL; `icon` TEXT NOT NULL DEFAULT `''`; `sort_order` INTEGER NOT
+NULL DEFAULT 0; **UNIQUE (`user_id`, `name`)** — the same name is fine across users.
+
+**expenses** — `id` PK AUTOINCREMENT; `user_id` → `users(id)` ON DELETE CASCADE;
+`amount_vnd` INTEGER NOT NULL CHECK (> 0); `category_id` → `categories(id)` (no ON
+DELETE → NO ACTION); `spent_on` TEXT NOT NULL (`YYYY-MM-DD`); `note` TEXT NOT NULL
+DEFAULT `''`; `created_at`. Index `idx_expenses_user_day(user_id, spent_on)` —
+every read filters by owner and date.
+
+**settings** — `user_id` → `users(id)` ON DELETE CASCADE; `key` TEXT; `value` TEXT
+NOT NULL; PRIMARY KEY (`user_id`, `key`). Keys in use: [settings-store](settings-store.md).
+
+Then `PRAGMA user_version = SCHEMA_VERSION` (1). A v0.1.0 file has 0.
+
+## What the schema does and does not enforce
+
+- **Ownership is enforced in queries, not by the schema.** Nothing stops an
+  `expenses` row from pointing at another user's category at the SQL level;
+  `insert_expense` checks `category_belongs(user_id, category_id)` first. Every
+  read and write carries `WHERE … user_id = ?`. See
+  [core-store-api](../interface/core-store-api.md).
+- Deleting a user would cascade to sessions, categories, expenses and settings;
+  🟡 no code path deletes a user today.
+- Deleting a category still referenced by expenses is refused by the FK (NO ACTION)
+  but `remove_category` counts first and answers with a Vietnamese sentence. See
+  [expense-and-category-rules](../behavior/expense-and-category-rules.md).
+- `spent_on` shape and calendar validity are checked in Rust on insert only. See
+  [date-and-money-formats](date-and-money-formats.md).
+
+## Seed data
+
+Per **account**, not per database: `create_user` inserts the user and the eight
+`SEED_CATEGORIES` (`model.rs`) in one transaction, `sort_order` = index:
+Ăn uống 🍜 · Đi lại 🛵 · Nhà ở 🏠 · Hóa đơn 🧾 · Sức khỏe 💊 · Mua sắm 🛍️ ·
+Giải trí 🎬 · Khác 📦. No settings are seeded; the reminder defaults are applied when
+reading (see [settings-store](settings-store.md)).
+
+## Migrations
+
+🟡 `user_version` is written (1) but nothing reads it to decide an upgrade yet;
+`init_schema` is still `CREATE TABLE IF NOT EXISTS` only. The first schema change
+must add the version check and the upgrade step. The v0.1.0 → 0.2.0 move is not a
+migration of the file in place: it is a one-time import into an account.
+
+## History — the v0.1.0 desktop schema
+
+Until 0.2.0 the desktop app kept `data.db` next to its `.exe` with three ownerless
+tables: `categories` (`name` UNIQUE), `expenses` (index `idx_expenses_spent_on`)
+and a global `settings(key PK, value)`; seeded once per database. The exact DDL is
+preserved as `V010_SCHEMA` in `legacy.rs` tests. Reading such a file is now only
+the importer's job — [legacy-import](../behavior/legacy-import.md).
+
+## See also
+
+- [domain-types](domain-types.md)
+- [core-store-api](../interface/core-store-api.md)
+- [auth-and-sessions](../behavior/auth-and-sessions.md)
 
 ### [data] Domain Types on the Wire  [confirmed]
-*`data/domain-types.md` - The three payload shapes crossing the IPC boundary, and where camelCase comes from. - status: active - source: src-tauri/src/db.rs:19-47, src-tauri/src/db.rs:200-243, src/lib/api.ts:5-27, src/App.tsx:12 - keywords: Category, Expense, MonthData, sortOrder, categoryId, spentOn, dayTotals, monthTotal, camelCase, serde rename_all, BTreeMap*
+*`data/domain-types.md` - The JSON payload shapes the REST API exchanges (Category, Expense, MonthData, User, DownloadEntry), and where camelCase comes from. - status: active - source: crates/expense-core/src/model.rs, crates/expense-core/src/store.rs, crates/expense-server/src/downloads.rs:19-23, src-tauri/src/client.rs, src/lib/api.ts:5-35, src/App.tsx:17 - keywords: User, isAdmin, DownloadEntry, Category, Expense, MonthData, sortOrder, categoryId, spentOn, dayTotals, monthTotal, camelCase, serde rename_all, BTreeMap*
 
 # Domain Types on the Wire
 
-> Three Rust structs serialised by serde with `rename_all = "camelCase"`, mirrored by hand as TypeScript types in `src/lib/api.ts`.
+> Rust structs in `expense-core` `model.rs` serialised by serde with `rename_all = "camelCase"` (the same shapes the v0.1.0 Tauri commands returned), carried as REST JSON, and mirrored by hand as TypeScript types in `src/lib/api.ts`.
 
 ## The shapes
 
-All three derive `Serialize` with `#[serde(rename_all = "camelCase")]`, so a
-`snake_case` Rust field arrives in JS as `camelCase`.
+All derive `Serialize` + `Deserialize` with `#[serde(rename_all = "camelCase")]`,
+so a `snake_case` Rust field arrives in JS as `camelCase` (tested by
+`json_uses_the_frontend_field_names`).
+
+**User** — `id`, `username`, `isAdmin` (`is_admin`). The API never returns the
+password hash (the store keeps it in a separate `UserRecord`). The desktop
+`client.rs` declares its own identical `User` for `client.json`.
+
+**DownloadEntry** (`downloads.rs`, server only) — `{ name, size }`, size in bytes.
 
 **Category**
 
@@ -666,7 +778,7 @@ a category up while rendering a list.
 | `day_totals` | `dayTotals` | `BTreeMap<String, i64>` → `Record<"YYYY-MM-DD", number>` |
 | `month_total` | `monthTotal` | i64 → number |
 
-`dayTotals` and `monthTotal` are accumulated in `month_data` in the same pass that
+`dayTotals` and `monthTotal` are accumulated in the store's `month_data` in the same pass that
 builds `expenses` (rows ordered `spent_on DESC, id DESC`), so the calendar renders
 per-day totals without re-summing. The `BTreeMap` serialises with keys sorted;
 nothing in the UI depends on that order — consumers do a key lookup, count
@@ -674,15 +786,16 @@ nothing in the UI depends on that order — consumers do a key lookup, count
 colour scale).
 
 Amounts are `i64` in Rust and become JS numbers; values beyond 2^53 would lose
-precision in the webview, far beyond any real expense (the entry form caps a
-scaled amount at 999 999 999 999).
+precision in JS, far beyond any real expense: one expense is capped at
+999 999 999 999 (`MAX_AMOUNT`, enforced by the form and the server).
 
 ## Frontend mirror
 
-`src/lib/api.ts` declares the same three as TypeScript types. They are written by
-hand — nothing generates them from the Rust structs — so **a renamed Rust field is
-a silent break** until something reads `undefined`. Same for command names and
-argument keys; see [ipc-contract](../interface/ipc-contract.md).
+`src/lib/api.ts` declares `Category`, `Expense`, `MonthData`, `User` and
+`DownloadEntry` as TypeScript types. They are written by hand — nothing generates
+them from the Rust structs — so **a renamed Rust field is a silent break** until
+something reads `undefined`. Same for route paths and body keys; see
+[rest-api](../interface/rest-api.md).
 
 `App.tsx` keeps an `EMPTY: MonthData` sentinel (`{expenses: [], dayTotals: {},
 monthTotal: 0}`) to render before the first fetch resolves.
@@ -690,86 +803,86 @@ monthTotal: 0}`) to render before the first fetch resolves.
 ## See also
 
 - [sqlite-schema](sqlite-schema.md) — the rows behind these shapes
-- [ipc-contract](../interface/ipc-contract.md) — which command returns which
+- [rest-api](../interface/rest-api.md) — which route returns which
 - [date-and-money-formats](date-and-money-formats.md)
 
 ### [data] Settings Key/Value Store  [confirmed]
-*`data/settings-store.md` - The keys the settings table actually holds, their formats and defaults. - status: active - source: src-tauri/src/reminder.rs:18-22, src-tauri/src/reminder.rs:42-50, src-tauri/src/reminder.rs:109-113, src-tauri/src/db.rs:352-385, src/components/Settings.tsx:72-114, src/lib/quick-entry.ts:8, src/components/ExpenseForm.tsx - keywords: reminder_time, reminder_enabled, reminder_last_fired, last_category_id, LAST_CATEGORY_KEY, ensure_defaults, KEY_TIME, KEY_ENABLED, KEY_LAST_FIRED, set_setting*
+*`data/settings-store.md` - The per-account keys the server's settings table holds, their formats and read-time defaults, and the reminder marker that moved to the device. - status: active - source: crates/expense-core/src/store.rs:18-20, crates/expense-core/src/store.rs:527-570, crates/expense-core/src/legacy.rs:13-15, src-tauri/src/reminder.rs:22-51, src-tauri/src/client.rs:20-30, src-tauri/src/client.rs:347-351, src/components/Settings.tsx:49-93, src/lib/quick-entry.ts:8, src/components/ExpenseForm.tsx:55-70, src/components/ExpenseForm.tsx:205-215 - keywords: reminder_time, reminder_enabled, reminder_last_fired, last_category_id, LAST_CATEGORY_KEY, reminder_settings, KEY_TIME, KEY_ENABLED, DEFAULT_TIME, put_setting, SETTING_KEY_MAX, SETTING_VALUE_MAX, PUT /api/settings/{key}, DEVICE_SETTINGS*
 
 # Settings Key/Value Store
 
-> Three string keys drive the reminder and one remembers the last-used category; the store itself is untyped and ungated, so the key strings are the contract.
+> Each account has an untyped string key/value map on the server; three keys are in use, defaults are applied at read time, and the reminder's "already fired today" marker now lives on each machine instead.
 
-## The keys
+## The account keys (server, `settings` table)
 
-| Key | Format | Default | Written by |
+| Key | Format | Read-time default | Written by |
 |---|---|---|---|
-| `reminder_time` | `"HH:MM"` | `"20:00"` (`DEFAULT_TIME`) | `ensure_defaults` at startup; the Settings screen via `setSetting` |
-| `reminder_enabled` | `"1"` / `"0"` as written; see the two readings below | `"1"` | same |
-| `reminder_last_fired` | `"YYYY-MM-DD"` | *absent* | the scheduler when it fires; cleared to `""` by the Settings screen |
-| `last_category_id` | a category id as a decimal string, e.g. `"4"` | *absent* | the entry form via `setSetting`, after each successful save |
+| `reminder_time` | `"HH:MM"` | `"20:00"` (`DEFAULT_TIME`) | Settings screen (desktop only) |
+| `reminder_enabled` | `"1"` / `"0"` | on (anything but `"0"`) | Settings screen (desktop only) |
+| `last_category_id` | decimal category id, e.g. `"4"` | absent → first category | entry form after each successful save |
 
-The first three are `KEY_TIME`, `KEY_ENABLED`, `KEY_LAST_FIRED` in
-`src-tauri/src/reminder.rs`.
+Written through `PUT /api/settings/{key}` with body `{ "value": "…" }`, read in bulk
+through `GET /api/settings` (a JSON object). See [rest-api](../interface/rest-api.md).
+
+## Limits on write
+
+`put_setting` is an upsert (`ON CONFLICT(user_id, key) DO UPDATE`) and validates
+only size: the key must be 1..=64 bytes (`SETTING_KEY_MAX`) → else *"Tên cài đặt
+không hợp lệ."*; the value at most 1024 bytes (`SETTING_VALUE_MAX`) → else *"Giá
+trị cài đặt quá dài."* There is no key allow-list and no format check, so a
+malformed `reminder_time` is stored and only handled defensively when read
+(`parse_hhmm` → `None` → never fires).
+
+## Defaults are read-time, not seeded
+
+v0.1.0 seeded `reminder_time` and `reminder_enabled` at startup
+(`ensure_defaults`, removed). A new account now has **no settings rows**, and both
+readers apply the same defaults:
+
+- `reminder::reminder_settings(&Value)` (desktop scheduler): enabled unless the
+  value is exactly `"0"`, time `"20:00"` when absent;
+- `Settings.tsx`: the switch is on unless `reminder_enabled === "0"`, the time
+  field starts at `"20:00"` and takes the stored value if present.
+
+The v0.1.0 discrepancy (scheduler fired only on exactly `"1"`, the switch showed
+on for anything but `"0"`) is **gone**: both now read "anything but `"0"` is on".
+
+## `reminder_last_fired` moved to the device
+
+It is no longer an account setting. The marker lives in the desktop app's
+`client.json` as `reminderLastFired` (see [client-config](client-config.md)), so
+each PC reminds once a day on its own. Consequences:
+
+- The importer skips it: `legacy.rs` `DEVICE_SETTINGS = ["reminder_last_fired"]`
+  stays behind when a v0.1.0 file is imported (see
+  [legacy-import](../behavior/legacy-import.md)).
+- Changing the reminder time clears it through the desktop command
+  `reset_reminder_today` instead of writing `""` to the server.
 
 ## `last_category_id`
 
-Written only by the frontend — Rust never reads or seeds it. The constant is
-`LAST_CATEGORY_KEY` in `src/lib/quick-entry.ts`; the entry form writes the saved
-expense's category id after every successful save and ignores a failed write. The
-key is absent until the first save. On load the form reads it through
-`getSettings()` and ignores it unless it parses as a positive integer **and** names
-a category that still exists — a deleted category falls back to the first one in
-the list (`defaultCategoryId`). See
-[expense-entry-form](../behavior/expense-entry-form.md). Deleting a category does
-not clear the key; the stale id is simply never matched.
+Frontend-only: the constant is `LAST_CATEGORY_KEY` in `src/lib/quick-entry.ts`.
+The entry form writes the saved expense's category id after every successful save
+and swallows a failed write; on mount it reads `getSettings()` and uses the id only
+if it parses as a positive integer and still names one of the account's categories.
+Being on the server, the remembered category now follows the account across
+devices. See [expense-entry-form](../behavior/expense-entry-form.md).
 
-## How the defaults are seeded
+## Couplings
 
-`reminder::ensure_defaults` runs once in `lib.rs` `run()`, immediately after
-`db::open` and **before** the Tauri builder, the tray or the scheduler exist. It
-inserts a key only when `db::setting` returns `None`, so it never overwrites a value
-the user has chosen. `reminder_last_fired` gets no seed — it is absent until the
-first fire, and the scheduler reads a missing value as an empty string, which can
-never equal a real date and therefore reads as "never fired".
-
-## `reminder_enabled` is read two different ways
-
-The Settings screen only ever writes `"1"` or `"0"`, but the two readers disagree
-on anything else:
-
-- the scheduler fires only when the value is exactly `"1"` (`as_deref() != Some("1")`
-  returns early) — anything else is off;
-- the Settings screen shows the switch **on** for anything that is not `"0"`.
-
-For a value such as `""` or `"true"` (never written by the app itself) the switch
-reads on while the reminder never fires.
-
-## The ungated write path
-
-There is **no** reminder-specific setter command. The frontend changes the reminder
-(and records `last_category_id`) by calling the generic `set_setting` with the
-literal key strings. Two consequences a rebuild must keep in mind:
-
-- The key strings are duplicated between `reminder.rs` (as consts) and
-  `Settings.tsx` (as string literals). Nothing checks they agree.
-- Nothing validates on write. A malformed `reminder_time` is accepted into the
-  table and only handled defensively at read time, where `parse_hhmm` returning
-  `None` means the reminder silently never fires. See
-  [reminder-scheduler](../behavior/reminder-scheduler.md).
-
-When the user changes the reminder time, the Settings screen also clears
-`reminder_last_fired` so the new time can still fire the same day — otherwise
-today's already-written stamp would suppress it.
+- The key strings are duplicated between `reminder.rs` (`KEY_TIME`,
+  `KEY_ENABLED`), `Settings.tsx` (literals) and `build-run-dev.py --remind-now`
+  (raw SQL). Nothing checks they agree.
+- Settings are per account: two people on one server have separate reminder times.
 
 ## See also
 
-- [reminder-scheduler](../behavior/reminder-scheduler.md) — how these keys are read
-- [settings-screen](../behavior/settings-screen.md) — how they are written
-- [ipc-contract](../interface/ipc-contract.md)
+- [reminder-scheduler](../behavior/reminder-scheduler.md)
+- [settings-screen](../behavior/settings-screen.md)
+- [sqlite-schema](sqlite-schema.md)
 
 ### [data] Date and Money Formats  [confirmed]
-*`data/date-and-money-formats.md` - The date-string invariant and how amounts are stored and displayed, including the known compactVnd defect. - status: active - source: src-tauri/src/db.rs:128-146, src-tauri/src/db.rs:543-569, src-tauri/src/reminder.rs:90-93, src/lib/format.ts, src/components/Calendar.tsx:71 - keywords: valid_date, NaiveDate, from_ymd_opt, dateKey, todayKey, formatVnd, compactVnd, groupDigits, parseDigits, WEEKDAYS*
+*`data/date-and-money-formats.md` - The date-string invariant and how amounts are stored and displayed, including the known compactVnd defect. - status: active - source: crates/expense-core/src/model.rs, crates/expense-core/src/store.rs, src-tauri/src/reminder.rs:101-107, src/lib/quick-entry.ts, src/lib/format.ts, src/components/Calendar.tsx:71 - keywords: valid_date, MAX_AMOUNT, NaiveDate, from_ymd_opt, dateKey, todayKey, dayLabel, formatVnd, compactVnd, groupDigits, parseDigits, WEEKDAYS*
 
 # Date and Money Formats
 
@@ -778,29 +891,37 @@ today's already-written stamp would suppress it.
 ## Dates
 
 Every date crossing a boundary is a `YYYY-MM-DD` string — the SQL column, the
-`dayTotals` key, the `spentOn` field, and `reminder_last_fired` all use it.
+`dayTotals` key, the `spentOn` field, the `/api/days/{date}/total` path segment, and
+the desktop's `reminderLastFired` all use it.
 
-**Backend side.** `valid_date(s)` in `db.rs` is two steps: a shape check (exactly
+**Backend side.** `valid_date(s)` in `expense-core` `model.rs` (shared by the store's
+`insert_expense` and `day_total`) is two steps: a shape check (exactly
 10 bytes, `-` at positions 4 and 7, ASCII digits elsewhere), then
 `chrono::NaiveDate::from_ymd_opt(year, month, day)` must return a date. The second
 step rejects a day that does not exist — `2026-02-29`, `2026-02-31`, `2026-04-31`,
 month `00`, day `00` — while accepting `2028-02-29` (a leap year). Covered by the
-`rejects_dates_that_do_not_exist` test, and observed through the real UI bridge on
+`dates_must_exist` (model) and `rejects_dates_that_do_not_exist` (store) tests, and observed through the real UI bridge on
 2026-11-24 (`2026-02-31` refused with "Ngày … không hợp lệ (định dạng YYYY-MM-DD).").
 
 History: the v0.1.0 Rust check only tested month 1..=12 and day 1..=31, so it
 accepted `2026-02-31`; the Electron rewrite fixed that and the fix was carried back
 with chrono. `valid_date` is applied on insert only. Reads never re-validate.
 
-**Two "today" helpers, deliberately separate.** The scheduler computes today from
-`chrono::Local::now().naive_local()` formatted `%Y-%m-%d`; the UI uses `dateKey` /
+**Two "today" helpers, deliberately separate.** The desktop scheduler computes today
+from `chrono::Local::now().naive_local()` formatted `%Y-%m-%d` (the desktop
+machine's clock, not the server's); the UI uses `dateKey` /
 `todayKey` in `src/lib/format.ts`, which build the string from **local** date fields
 and avoid `toISOString()` on purpose — it converts to UTC first, which would put a
 late-evening expense on the wrong day in Vietnam (UTC+7). Both sides are local time,
 so they agree on what "today" is.
 
 Display helpers: `longDate` → `"Thứ Năm, 14/08/2026"`, `shortDate` →
-`"14/08/2026"`, `monthLabel` → `"Tháng 8 năm 2026"`. `WEEKDAYS` is Monday-first
+`"14/08/2026"`, `monthLabel` → `"Tháng 8 năm 2026"`, and
+`dayLabel(key, today)` → `"Hôm nay"` / `"Hôm qua"` / `shortDate(key)` for the entry
+form's date field and saved line. `dayLabel` takes `today` as an argument (callers
+pass `todayKey()`) so it stays pure; "yesterday" is computed with local
+`new Date(y, m - 1, d - 1)`, so month and year boundaries roll over correctly
+(tested in `src/lib/format.test.js`). `WEEKDAYS` is Monday-first
 (`Th 2` … `CN`) and `leadingBlanks` computes the calendar's leading empty cells
 consistently with Monday = 0.
 
@@ -808,6 +929,9 @@ consistently with Monday = 0.
 
 Amounts are **integer VND**. There is no decimal component anywhere — not in the
 column (`amount_vnd INTEGER`), not in the types (`i64` / number), not in the UI.
+The range is 1 ..= 999 999 999 999: `MAX_AMOUNT` in `src/lib/quick-entry.ts` caps a
+scaled entry in the form, and since `69bd878` the same `MAX_AMOUNT` in
+`expense-core` `model.rs` is enforced by `insert_expense` on the server.
 
 | Helper | Output | Used by |
 |---|---|---|
@@ -846,118 +970,171 @@ small; the full `formatVnd` figure in the day detail stays correct.
 - [expense-entry-form](../behavior/expense-entry-form.md)
 - [ui-conventions](../rule/ui-conventions.md)
 
-### [interface] IPC Contract  [confirmed]
-*`interface/ipc-contract.md` - Every command the webview may invoke, with arguments, return type and error strings, and the api.ts function that wraps it. - status: active - source: src-tauri/src/lib.rs:118-133, src-tauri/src/db.rs:387-479, src-tauri/src/reminder.rs:189-226, src/lib/api.ts:30-90 - keywords: invoke, generate_handler, list_month, add_expense, delete_expense, list_categories, add_category, update_category, delete_category, get_settings, set_setting, data_file_path, take_pending_input, hide_window, is_autostart, set_autostart, revealItemInDir, revealDataFile, onOpenInput, errorText*
+### [data] Desktop Connection File (client.json)  [confirmed]
+*`data/client-config.md` - The shape, location and life cycle of the desktop app's only persisted state - the server URL, session token, user and reminder marker. - status: active - source: src-tauri/src/client.rs:16-47, src-tauri/src/client.rs:142-194, src-tauri/src/client.rs:364-402, src-tauri/src/client.rs:470-493, src-tauri/src/lib.rs:36-38, docs/scripts/build-run-dev.py:91-100 - keywords: client.json, ClientConfig, serverUrl, token, user, reminderLastFired, config_path, app_config_dir, dirs::config_dir, load_config, save_config, ConnectionInfo, com.dtbao.quanlychitieu*
 
-# IPC Contract
+# Desktop Connection File (client.json)
 
-> Fourteen `#[tauri::command]`s registered in one `generate_handler!` call, every fallible one returning `Result<_, String>` where the error is a finished Vietnamese sentence; `src/lib/api.ts` is their only caller.
+> The desktop app persists exactly one file: a camelCase JSON `ClientConfig` with the server URL, the bearer token, the signed-in user and the reminder's per-machine marker.
 
-Registration order in `lib.rs`: the ten `db::` commands, then the four
-`reminder::` ones (`take_pending_input`, `hide_window`, `is_autostart`,
-`set_autostart`). Plus one Rust → webview event, `open-input`, covered in
-[renderer-events](renderer-events.md). No capability entry is needed for the app's
-own commands — see [packaging-and-install](../architecture/packaging-and-install.md).
+## Location
 
-## Expenses
+`config_path(identifier)` = `dirs::config_dir()` / `<bundle identifier>` /
+`client.json`, i.e. `%APPDATA%\com.dtbao.quanlychitieu\client.json` on Windows and
+`$XDG_CONFIG_HOME` (or `~/.config`) `/com.dtbao.quanlychitieu/client.json` on Linux.
+It is the folder Tauri's `app_config_dir()` names, computed with `dirs` so it is
+known **before** the Tauri app exists (see [app-startup](../behavior/app-startup.md)).
+If no config dir can be resolved it falls back to the temp dir.
+`build-run-dev.py` derives the same path (reading `identifier` from
+`tauri.conf.json`) to clear the marker for `--remind-now`.
 
-| Command | `api.ts` | Arguments | Returns |
-|---|---|---|---|
-| `list_month` | `listMonth` | `year: i32, month: u32` | `MonthData` |
-| `add_expense` | `addExpense` | `amount: i64, category_id: i64, spent_on: String, note: Option<String>` | `i64` — the new row id |
-| `delete_expense` | `deleteExpense` | `id: i64` | `()` |
+## Shape
 
-Errors: `list_month` rejects a month outside 1..=12 with
-*"Tháng \"{month}\" không hợp lệ."* `add_expense` rejects a non-positive amount
-(*"Số tiền phải lớn hơn 0."*), a malformed or non-existent date (*"Ngày \"{date}\"
-không hợp lệ (định dạng YYYY-MM-DD)."*) and an unknown category (*"Loại chi tiêu
-không tồn tại."*); a missing `note` becomes `""` in the wrapper and is trimmed in
-`insert_expense`. `delete_expense` reports *"Không tìm thấy khoản chi cần xóa."*
-when no row was affected.
+`ClientConfig`, `#[serde(rename_all = "camelCase", default)]` — every field is
+optional on read:
 
-## Categories
+| Field (JSON) | Type | Meaning |
+|---|---|---|
+| `serverUrl` | string | normalised base URL, no trailing slash (e.g. `https://chitieu.example.com`); `""` until the first sign-in |
+| `token` | string \| null | the bearer session secret (64 hex chars); `null` when signed out |
+| `user` | `{ id, username, isAdmin }` \| null | the account the token belongs to |
+| `reminderLastFired` | string | `YYYY-MM-DD` of today's fire on this machine, or `""` |
 
-| Command | `api.ts` | Arguments | Returns |
-|---|---|---|---|
-| `list_categories` | `listCategories` | — | `Vec<Category>`, ordered by `sort_order, id` |
-| `add_category` | `addCategory` | `name: String, icon: Option<String>` | `i64` |
-| `update_category` | `updateCategory` | `id: i64, name: String, icon: Option<String>` | `()` |
-| `delete_category` | `deleteCategory` | `id: i64` | `()` |
+🟢 The token is stored in plain text in the user's profile; the server keeps only
+its SHA-256. On Unix the file is written with mode `0600` (and an older, looser file
+is tightened on the next write); on Windows the per-user config folder is already
+private. Anyone who can read the file can act as that user until the session expires
+or the password changes. The webview never sees the token.
 
-`add_category` trims the name, rejects an empty one (*"Tên loại chi tiêu không được
-để trống."*) and a duplicate (*"Loại chi tiêu \"{name}\" đã tồn tại."* — observed
-through the real bridge on 2026-11-24, arriving as a plain string with no `Error:`
-prefix), and assigns `sort_order = max + 1`. `update_category` applies the same
-validation and reports *"Không tìm thấy loại chi tiêu cần sửa."* for an unknown id.
-`delete_category` refuses while expenses still reference the category
-(*"Không thể xóa: còn {n} khoản chi thuộc loại này…"*) and reports *"Không tìm thấy
-loại chi tiêu cần xóa."* for an unknown id. See
-[expense-and-category-rules](../behavior/expense-and-category-rules.md).
+## Life cycle
 
-## Settings and paths
+| Event | Change |
+|---|---|
+| start | `load_config`: missing or unparsable file → all defaults (no error) |
+| `server_login` success | `serverUrl`, `token`, `user` written |
+| an API call answers 401 | `token` and `user` cleared if the token is still the one that call sent (the URL stays) |
+| `server_logout` | `token` and `user` cleared, URL kept so re-sign-in needs only the account |
+| reminder fires | `reminderLastFired` = today |
+| `reset_reminder_today` (reminder time changed) | `reminderLastFired` = `""` |
 
-| Command | `api.ts` | Arguments | Returns |
-|---|---|---|---|
-| `get_settings` | `getSettings` | — | `BTreeMap<String, String>` → `Record<string, string>` |
-| `set_setting` | `setSetting` | `key: String, value: String` | `()` — upsert |
-| `data_file_path` | `dataFilePath` | — | `String` — the resolved `data.db` path |
+Every change goes through `Client::update`, which mutates the in-memory copy under
+a mutex and rewrites the whole file pretty-printed (`create_dir_all` first, `write_private`). Errors
+are Vietnamese (*"Không lưu được cấu hình kết nối: …"*). There is no atomic
+rename; a crash mid-write leaves a broken file that the next start reads as
+defaults (signed out).
 
-`set_setting` is the **only** settings writer; there is no reminder-specific
-setter, so the frontend must know the literal key strings. See
-[settings-store](../data/settings-store.md). `data_file_path` is the one command
-that takes no `Db` state.
+`connection_info` exposes `{ serverUrl, user }` to the frontend, with `user` only
+when a token is present.
 
-`revealDataFile` is **not** a command: `api.ts` resolves the path with
-`dataFilePath()` and hands it to the opener plugin's `revealItemInDir`, which
-Explorer opens on the file. That is the one plugin call the webview makes, hence
-the `opener:default` capability.
-
-## Window, reminder and autostart
-
-| Command | `api.ts` | Arguments | Returns |
-|---|---|---|---|
-| `take_pending_input` | `takePendingInput` | — | `bool` |
-| `hide_window` | `hideWindow` | — | `()`; error *"Không ẩn được cửa sổ: …"* |
-| `is_autostart` | `isAutostart` | — | `bool` |
-| `set_autostart` | `setAutostart` | `enabled: bool` | `()` |
-
-`take_pending_input` atomically swaps a flag to `false` and returns its previous
-value — a one-shot "was an input request pending" read. See
-[renderer-events](renderer-events.md). `hide_window` hides the `main` window, the
-same effect as its X button; the entry form calls it on Esc over an empty form (the
-frontend never closes the window itself — see
-[tray-and-window-lifecycle](../behavior/tray-and-window-lifecycle.md)). Verified on
-2026-11-24: the window disappears while the page stays loaded. `is_autostart` /
-`set_autostart` wrap the autostart plugin's `autolaunch()` handle and map its errors
-to Vietnamese strings.
-
-Every `db::` command takes the shared connection through `with_conn!`, whose only
-own error is *"Cơ sở dữ liệu đang bị khóa."* (a poisoned mutex).
-
-## Argument naming and errors across the boundary
-
-Tauri maps camelCase JS argument keys onto snake_case Rust parameters, so
-`api.ts` passes `categoryId` and `spentOn` for `category_id` and `spent_on`. Getting
-this wrong fails at runtime with a missing-argument error, not at compile time —
-the command names and keys in `api.ts` are hand-written strings.
-
-A rejected command rejects the `invoke` promise with the Rust `String` itself.
-`errorText` returns a string error unchanged (and an `Error`'s message, or a
-generic Vietnamese fallback, for anything else), so components display the sentence
-as written. See [vietnamese-error-strings](../rule/vietnamese-error-strings.md).
+Tested by `config_round_trips_and_a_missing_or_broken_file_is_empty`.
 
 ## See also
 
-- [db-module-api](db-module-api.md) — what sits behind the `db::` wrappers
-- [renderer-events](renderer-events.md)
+- [desktop-server-connection](../behavior/desktop-server-connection.md)
+- [settings-store](settings-store.md)
+- [ipc-contract](../interface/ipc-contract.md)
+
+### [interface] Frontend Data Boundary and Tauri Commands  [confirmed]
+*`interface/ipc-contract.md` - How src/lib/api.ts reaches the server on web and desktop, and every Tauri command the desktop webview may invoke, with arguments, returns and errors. - status: active - source: src/lib/api.ts, src/lib/http.ts, src-tauri/src/lib.rs:83-93, src-tauri/src/client.rs, src-tauri/src/reminder.rs:199-237 - keywords: api.ts, request, http, invoke, inDesktopApp, isTauri, apiPath, errorFromResponse, NETWORK_ERROR, onAuthRequired, generate_handler, api_request, server_login, server_logout, connection_info, reset_reminder_today, take_pending_input, hide_window, is_autostart, set_autostart, onOpenInput, errorText, currentUser*
+
+# Frontend Data Boundary and Tauri Commands
+
+> `src/lib/api.ts` is the only module that talks to the outside: one table of REST calls, sent with `fetch` in a browser and through the Rust command `api_request` in the desktop app; the desktop registers nine `#[tauri::command]`s in total, down from fourteen in v0.1.0.
+
+## Transport selection
+
+`inDesktopApp = isTauri()` is evaluated once. `request(method, path, body)`:
+
+- **desktop** → `invoke("api_request", { method, path, body: body ?? null })`; Rust
+  adds the bearer token and returns parsed JSON or rejects with a Vietnamese string
+  (see [desktop-server-connection](../behavior/desktop-server-connection.md));
+- **browser** → `http()`: same-origin `fetch` with `credentials: "same-origin"` (the
+  `HttpOnly` cookie rides along), JSON body with `content-type: application/json`.
+  A network failure rejects with `NETWORK_ERROR` (*"Không kết nối được máy chủ.
+  Kiểm tra mạng rồi thử lại."*); a non-2xx with `errorFromResponse(status, text)`;
+  a 401 also notifies every `onAuthRequired` listener (unless the call asked to stay
+  quiet — login and logout do). Empty 2xx body → `undefined`.
+
+Paths come from `apiPath(...segments)` = `/api/` + URL-encoded segments joined with
+`/` (`src/lib/http.ts`). `errorFromResponse`: the server's `{ error }` string if
+present; else 401 → *"Phiên đăng nhập đã hết hạn. Hãy đăng nhập lại."*, 502/503/504/
+530 → *"Không kết nối được máy chủ. Máy chủ có thể đang tắt."*, otherwise *"Máy chủ
+trả về lỗi {status}."* — an HTML proxy page never reaches the screen. Both helpers
+are pure and tested in `src/lib/http.test.js`.
+
+## The calls (`api.ts` → route)
+
+| Function | Route |
+|---|---|
+| `listMonth(year, month)` | `GET /api/months/{year}/{month}` |
+| `addExpense({ amount, categoryId, spentOn, note? })` → id | `POST /api/expenses` |
+| `deleteExpense(id)` | `DELETE /api/expenses/{id}` |
+| `listCategories()` / `addCategory(name, icon?)` → id / `updateCategory(id, name, icon?)` / `deleteCategory(id)` | `/api/categories[/{id}]` |
+| `getSettings()` / `setSetting(key, value)` | `GET /api/settings`, `PUT /api/settings/{key}` |
+| `login(username, password, serverUrl?)` | desktop `server_login`; web `POST /api/auth/login` (quiet 401) |
+| `logout()` | desktop `server_logout`; web `POST /api/auth/logout` |
+| `currentUser()` → `User \| null` | desktop `connection_info().user`; web `GET /api/auth/me` (401 → `null`) |
+| `changePassword(current, next)` | `POST /api/auth/password` |
+| `listUsers()` / `createUser(username, password, isAdmin)` / `resetUserPassword(id, password)` | `/api/admin/users…` |
+| `listDownloads()` | `GET /api/downloads` — always `fetch` (web only) |
+| `downloadUrl(name)` | `/downloads/<encoded>` string for a link |
+
+Contracts of the routes: [rest-api](rest-api.md). Function names of the v0.1.0
+data calls were kept, so components did not change for the move.
+
+## Tauri commands (desktop)
+
+Registered in `lib.rs` `generate_handler!`, all reached only through `api.ts`:
+
+| Command | `api.ts` | Arguments → returns |
+|---|---|---|
+| `api_request` | `request` (desktop) | `method, path, body: Option<Value>` → `Value`; path allow-list, 401 → `auth-required` |
+| `server_login` | `login` | `serverUrl, username, password` → `User` |
+| `server_logout` | `logout` | → `()` |
+| `connection_info` | `connection`, `currentUser` | → `{ serverUrl, user \| null }` |
+| `reset_reminder_today` | `resetReminderToday` | → `()`; clears `reminderLastFired` |
+| `take_pending_input` | `takePendingInput` | → `bool` (one-shot swap) |
+| `hide_window` | `hideWindow` | → `()`; *"Không ẩn được cửa sổ: …"* |
+| `is_autostart` | `isAutostart` | → `bool`; *"Không đọc được trạng thái khởi động cùng hệ thống: …"* |
+| `set_autostart` | `setAutostart` | `enabled` → `()`; *"Không đổi được cài đặt khởi động cùng hệ thống: …"* |
+
+In a browser, `takePendingInput` resolves `false`, `hideWindow` is a no-op and
+`onOpenInput` subscribes to nothing; `connection`, `resetReminderToday`,
+`isAutostart`, `setAutostart` are only called behind `inDesktopApp` checks.
+
+Events (Rust → webview): `open-input` and `auth-required` — see
+[renderer-events](renderer-events.md).
+
+## Errors across the boundary
+
+Tauri rejects `invoke` with the command's `Err(String)` itself; `fetch` failures are
+turned into strings by `http()`. So every rejection is a plain Vietnamese string and
+`errorText(e)` returns it unchanged (an `Error`'s `message`, or a generic fallback,
+for anything else). See [vietnamese-error-strings](../rule/vietnamese-error-strings.md).
+
+Tauri maps camelCase JS argument keys (`serverUrl`) to snake_case Rust parameters;
+command names and keys are hand-written strings, so a typo fails only at runtime.
+
+## History
+
+v0.1.0 had fourteen commands: ten data commands over the local SQLite
+(`list_month`, `add_expense`, … `data_file_path`) plus the four window/autostart
+ones. The data commands became REST routes; `data_file_path` and the
+`revealDataFile` opener call were removed with local data. See
+[db-module-api](db-module-api.md).
+
+## See also
+
+- [rest-api](rest-api.md)
+- [desktop-server-connection](../behavior/desktop-server-connection.md)
 - [domain-types](../data/domain-types.md)
 
 ### [interface] Backend Events and the Pending-Input Handshake  [confirmed]
-*`interface/renderer-events.md` - The one event the Rust side emits, and why the same intent is also delivered as a polled flag. - status: active - source: src-tauri/src/reminder.rs:29-35, src-tauri/src/reminder.rs:135-141, src-tauri/src/reminder.rs:191-196, src-tauri/src/lib.rs:23-26, src/lib/api.ts:74-83, src/App.tsx:75-86, src/main.tsx:7 - keywords: open-input, open_input, PendingInput, AtomicBool, take_pending_input, emit, listen, onOpenInput, StrictMode*
+*`interface/renderer-events.md` - The two events the Rust side emits (open-input, auth-required), and why the input request is also delivered as a polled flag. - status: active - source: src-tauri/src/reminder.rs:32-38, src-tauri/src/reminder.rs:145-151, src-tauri/src/reminder.rs:201-206, src-tauri/src/lib.rs:20-25, src-tauri/src/client.rs, src/lib/api.ts:48-60, src/lib/api.ts:181-203, src/App.tsx:60-76, src/App.tsx:142-153, src/main.tsx - keywords: auth-required, AUTH_REQUIRED_EVENT, onAuthRequired, open-input, open_input, PendingInput, AtomicBool, take_pending_input, emit, listen, onOpenInput, StrictMode*
 
 # Backend Events and the Pending-Input Handshake
 
-> One event, `open-input`, plus a polled flag that covers the case where the event fires before the webview is listening.
+> Two events: `open-input` (plus a polled flag that covers the case where it fires before the webview is listening) and, since 0.2.0, `auth-required` when the server session is gone.
 
 ## The event
 
@@ -983,6 +1160,19 @@ The frontend subscribes with `api.onOpenInput(handler)`, which wraps
 awaits the `listen` promise before unlistening. The handler in `App.tsx` switches
 to the calendar view, resets the selected day to today, and bumps `focusTick` so the
 amount field takes focus with a visual pulse.
+
+## `auth-required`
+
+| Name | Payload | Emitted by |
+|---|---|---|
+| `auth-required` | `()` | `client.rs` (`AUTH_REQUIRED_EVENT`): `api_request` or the reminder's `call_blocking` got a 401 (or there was no token) |
+
+`api.onAuthRequired(handler)` registers the handler in a local set (fed by the
+browser transport's 401s) and, on the desktop, also `listen("auth-required")`, so
+a lost session noticed by the reminder thread — not by any call the page made —
+still sends the UI back to sign-in. `App` subscribes once and sets the user to
+`null` (see [frontend-app-shell](../behavior/frontend-app-shell.md)). The token has
+already been dropped from `client.json` when the event fires.
 
 ## Why the flag exists as well
 
@@ -1032,85 +1222,92 @@ commands on others, so the flag must be atomic — it is (`AtomicBool`,
 - [frontend-app-shell](../behavior/frontend-app-shell.md)
 - [ipc-contract](ipc-contract.md)
 
-### [interface] db.rs and reminder.rs Internal API  [confirmed]
-*`interface/db-module-api.md` - The plain Rust functions behind the commands, the with_conn! macro, and the split that keeps them testable. - status: active - source: src-tauri/src/db.rs:16-17, src-tauri/src/db.rs:61-385, src-tauri/src/db.rs:389-398, src-tauri/src/reminder.rs:18-187 - keywords: with_conn, Db, db_path, open, init_schema, valid_date, sql_err, insert_expense, remove_expense, month_data, day_total, all_categories, insert_category, rename_category, remove_category, duplicate_or_sql_err, all_settings, setting, put_setting, should_remind, parse_hhmm, ensure_defaults, PendingInput, FireLock*
+### [interface] expense-core API (Model and Store)  [confirmed]
+*`interface/core-store-api.md` - The public functions and types of the shared core crate - input rules in model.rs and the user-scoped SQLite store in store.rs - and the split that keeps them testable. - status: active - source: crates/expense-core/src/lib.rs, crates/expense-core/src/model.rs:7-110, crates/expense-core/src/store.rs:15-570, crates/expense-core/Cargo.toml, crates/expense-server/src/state.rs - keywords: expense_core, MAX_AMOUNT, model, store, legacy, sqlite feature, valid_date, normalize_username, check_password_strength, USERNAME_MAX, PASSWORD_MIN, SEED_CATEGORIES, open, is_legacy, init_schema, create_user, user_by_name, user_by_id, list_users, count_users, set_password_hash, insert_session, session_user, delete_session, delete_expired_sessions, insert_expense, remove_expense, month_data, day_total, count_expenses, all_categories, insert_category, rename_category, remove_category, unique_or_sql_err, all_settings, setting, put_setting, UserRecord, sql_err*
 
-# db.rs and reminder.rs Internal API
+# expense-core API (Model and Store)
 
-> Every query is a plain function over `&Connection`; the commands are one-line macro calls that lock the mutex and forward. That split is what makes the in-memory tests possible.
+> Every store function is a plain function over `&Connection` plus the acting user's id, returning `Result<_, String>` with a Vietnamese message; the server's handlers only forward to it on the blocking pool.
 
-## The `with_conn!` macro
+This replaces the v0.1.0 desktop `db.rs` (deleted in 0.2.0; see
+[db-module-api](db-module-api.md) for what it was).
 
-```
-with_conn!($db:expr, |$conn:ident| $body:expr)
-```
+## Crate shape
 
-It locks `$db.0` (the `Mutex<Connection>` inside `Db`, registered as managed
-state); on a poisoned lock it returns `Err("Cơ sở dữ liệu đang bị khóa.")`, so it
-only type-checks inside a function returning `Result<_, String>`. It binds `$conn`
-to `&*guard` and evaluates `$body` as the result — `$body` must itself be the
-`Result<T, String>` the command returns. Every `db::` command is a single call into
-this macro except `data_file_path`, which takes no state and calls `db_path()`.
+`lib.rs` re-exports `Category`, `Expense`, `MonthData`, `User`. Modules: `model`
+(always), `store` and `legacy` (feature `sqlite`, on by default; it pulls
+`rusqlite` with `bundled`).
 
-## db.rs functions
+## model.rs
+
+| Item | Contract |
+|---|---|
+| `Category`, `Expense`, `MonthData`, `User` | serde camelCase — see [domain-types](../data/domain-types.md) |
+| `SEED_CATEGORIES: [(&str, &str); 8]` | name + emoji seeded for every new account |
+| `valid_date(s) -> bool` | `YYYY-MM-DD` shape + a real day (`NaiveDate::from_ymd_opt`) |
+| `USERNAME_MAX = 64`, `normalize_username(raw) -> Result<String, String>` | trims; refuses empty, > 64 chars, any whitespace or control char |
+| `PASSWORD_MIN = 8`, `check_password_strength(pw) -> Result<(), String>` | length in characters only |
+| `MAX_AMOUNT = 999_999_999_999` | largest expense in VND; the entry form's `MAX_AMOUNT`, now enforced on the server too |
+
+## store.rs
+
+Errors are Vietnamese; `sql_err` wraps driver errors as *"Lỗi cơ sở dữ liệu: …"*
+(→ HTTP 500, see [rest-api](rest-api.md)).
 
 | Signature (as text) | Notes |
 |---|---|
-| `db_path() -> Result<PathBuf, String>` | executable's folder + `data.db` |
-| `open(path: &PathBuf) -> Result<Connection, String>` | opens, then `init_schema`; Vietnamese error naming the folder |
-| `init_schema(conn) -> rusqlite::Result<()>` | public, idempotent DDL + seed |
-| `valid_date(s: &str) -> bool` | private; shape check then `NaiveDate::from_ymd_opt` — see [date-and-money-formats](../data/date-and-money-formats.md) |
-| `sql_err(e: rusqlite::Error) -> String` | private; `"Lỗi cơ sở dữ liệu: {e}"` |
-| `insert_expense(conn, amount: i64, category_id: i64, spent_on: &str, note: &str) -> Result<i64, String>` | validates, trims note |
-| `remove_expense(conn, id: i64) -> Result<(), String>` | not-found when 0 rows |
-| `month_data(conn, year: i32, month: u32) -> Result<MonthData, String>` | joins categories, orders `spent_on DESC, id DESC`, accumulates totals in one pass |
-| `day_total(conn, spent_on: &str) -> Result<i64, String>` | `COALESCE(SUM(amount_vnd), 0)`; **no command wraps it** — used by the reminder |
-| `all_categories(conn) -> Result<Vec<Category>, String>` | `ORDER BY sort_order, id` |
-| `insert_category(conn, name: &str, icon: &str) -> Result<i64, String>` | `sort_order = max + 1` |
-| `rename_category(conn, id: i64, name: &str, icon: &str) -> Result<(), String>` | not-found when 0 rows |
-| `remove_category(conn, id: i64) -> Result<(), String>` | usage-guarded, not-found when 0 rows |
-| `duplicate_or_sql_err(e: rusqlite::Error, name: &str) -> String` | private; `SqliteFailure` with `extended_code == SQLITE_CONSTRAINT_UNIQUE` (2067) → "đã tồn tại", else `sql_err` |
-| `all_settings(conn) -> Result<BTreeMap<String, String>, String>` | |
-| `setting(conn, key: &str) -> Result<Option<String>, String>` | single-key read; no command wraps it |
-| `put_setting(conn, key: &str, value: &str) -> Result<(), String>` | upsert |
+| `SCHEMA_VERSION = 1`, `SETTING_KEY_MAX = 64`, `SETTING_VALUE_MAX = 1024` | |
+| `open(path) -> Result<Connection, String>` | refuses a v0.1.0 file, WAL, `init_schema` |
+| `is_legacy(conn) -> rusqlite::Result<bool>` | `categories` without `user_id` |
+| `init_schema(conn)` | idempotent DDL + `user_version` — see [sqlite-schema](../data/sqlite-schema.md) |
+| `create_user(conn, username, password_hash, is_admin) -> Result<i64, String>` | normalises the name; one transaction inserts the user and seeds categories; duplicate → "đã tồn tại" |
+| `user_by_name(conn, name) -> Result<Option<UserRecord>, String>` | trims; case-insensitive via `COLLATE NOCASE` |
+| `user_by_id`, `list_users` (ordered by id, no hashes), `count_users` | `UserRecord { user, password_hash }` is only for the auth layer |
+| `set_password_hash(conn, user_id, hash)` | one transaction: update + delete **every** session of the user; unknown id → "Không tìm thấy tài khoản." |
+| `insert_session(conn, token_hash, user_id, expires_at)` | |
+| `session_user(conn, token_hash, now, renew_until) -> Result<Option<User>, String>` | expired → deleted and `None`; live → `expires_at = renew_until` (sliding) |
+| `delete_session`, `delete_expired_sessions(conn, now) -> usize` | |
+| `insert_expense(conn, user_id, amount, category_id, spent_on, note) -> i64` | 0 < amount ≤ `MAX_AMOUNT` (else *"Số tiền vượt quá giới hạn 999.999.999.999 ₫."*), `valid_date`, category must belong to the user; note trimmed |
+| `remove_expense(conn, user_id, id)` | 0 rows → "Không tìm thấy khoản chi cần xóa." |
+| `month_data(conn, user_id, year, month) -> MonthData` | month 1..=12; joins categories; `spent_on DESC, id DESC`; totals in one pass |
+| `day_total(conn, user_id, spent_on) -> i64` | validates the date; `COALESCE(SUM, 0)` — the reminder's question |
+| `count_expenses(conn, user_id)` | used by the importer's "account must be empty" guard |
+| `all_categories(conn, user_id)` | `ORDER BY sort_order, id` |
+| `insert_category`, `rename_category`, `remove_category` | see [expense-and-category-rules](../behavior/expense-and-category-rules.md) |
+| `all_settings(conn, user_id) -> BTreeMap`, `setting(conn, user_id, key)`, `put_setting(conn, user_id, key, value)` | size-checked upsert — see [settings-store](../data/settings-store.md) |
 
-`day_total` and `setting` exist for the reminder scheduler, not for the webview,
-which reads settings in bulk via `get_settings`.
+**Isolation contract:** rows of another user behave exactly like rows that do not
+exist, so a guessed id reveals nothing. Tested by
+`one_user_cannot_see_or_touch_another_users_rows`.
 
-## reminder.rs items
+## How the server calls it
 
-| Item | Notes |
-|---|---|
-| `KEY_TIME`, `KEY_ENABLED`, `KEY_LAST_FIRED`, `AUTOSTART_FLAG` | `pub const`s: `"reminder_time"`, `"reminder_enabled"`, `"reminder_last_fired"`, `"--autostart"` |
-| `DEFAULT_TIME`, `POLL` | private: `"20:00"`, 30 s |
-| `PendingInput(pub AtomicBool)`, `FireLock(pub Mutex<()>)` | managed state, both `Default` |
-| `ensure_defaults(conn) -> Result<(), String>` | seeds the two reminder keys when absent |
-| `parse_hhmm(s: &str) -> Option<NaiveTime>` | private; trims, `split_once(':')`, so `"7:5"` parses |
-| `should_remind(now: NaiveDateTime, reminder_hhmm: &str, has_entry_today: bool, last_fired_date: &str) -> bool` | the whole decision, I/O-free |
-| `spawn(app: AppHandle)` | starts the polling thread |
-| `open_input(app)`, `show_window(app)` | see [renderer-events](renderer-events.md) |
-| `build_tray(app) -> tauri::Result<()>` | see [tray-and-window-lifecycle](../behavior/tray-and-window-lifecycle.md) |
+`AppState::db(f)` runs `f(&Connection)` on `tokio::task::spawn_blocking` under a
+`Mutex<Connection>` (one connection for the whole server) and maps an `Err(String)`
+through `ApiError::from_store`. Handlers pass the session user's id; they never
+build SQL. A poisoned mutex (a panic in an earlier request) is recovered with
+`PoisonError::into_inner` rather than locking everyone out until a restart — the SQL
+runs in transactions, so the connection is still sound.
 
 ## Why the split
 
-`month_data(&conn, …)` and `should_remind(…)` can be called against
-`Connection::open_in_memory()` or a fixed `NaiveDateTime` in a unit test;
-`list_month(state)` and `tick(app)` cannot, because they need Tauri managed state or
-an `AppHandle`. All 14 `cargo test` cases target the plain functions. See
+Every function takes `&Connection`, so the tests use
+`Connection::open_in_memory()` + `init_schema` (`store::tests::mem()`), with
+helpers `user()` and `category_id()`. See
 [testing-conventions](../rule/testing-conventions.md).
 
 ## See also
 
-- [ipc-contract](ipc-contract.md)
+- [rest-api](rest-api.md)
 - [sqlite-schema](../data/sqlite-schema.md)
-- [reminder-scheduler](../behavior/reminder-scheduler.md)
+- [legacy-import](../behavior/legacy-import.md)
 
 ### [interface] CLI Flags and Environment Variables  [confirmed]
-*`interface/cli-flags-and-env.md` - Every flag the app accepts and every env var that changes how it runs or builds. - status: active - source: src-tauri/src/lib.rs:41-43, src-tauri/src/lib.rs:93-96, src-tauri/src/reminder.rs:25-27, vite.config.ts:5-6, docs/scripts/build-run-dev.py:34, docs/scripts/build-run-dev.py:101-105, docs/scripts/build-run-dev.py:129-136 - keywords: --autostart, AUTOSTART_FLAG, TAURI_DEV_HOST, WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS, --remote-debugging-port, --cdp*
+*`interface/cli-flags-and-env.md` - The desktop app's one flag and every env var that changes how the app runs or builds; the server's CLI is a separate doc. - status: active - source: src-tauri/src/lib.rs:40-42, src-tauri/src/lib.rs:58-61, src-tauri/src/reminder.rs:28-30, vite.config.ts:5-6, docs/scripts/build-run-dev.py:44, docs/scripts/build-run-dev.py:203-213 - keywords: --autostart, AUTOSTART_FLAG, TAURI_DEV_HOST, WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS, --remote-debugging-port, --cdp*
 
 # CLI Flags and Environment Variables
 
-> The app understands exactly one flag, `--autostart`; everything else here belongs to the dev loop.
+> The desktop app understands exactly one flag, `--autostart`; everything else here belongs to the dev loop. The server's subcommands and flags are in [server-cli](server-cli.md).
 
 ## Application flags
 
@@ -1119,7 +1316,7 @@ an `AppHandle`. All 14 `cargo test` cases target the plain functions. See
 | `--autostart` | The window is **not** shown at startup — the app comes up hidden in the tray. |
 
 `run()` decides with `std::env::args().any(|a| a == AUTOSTART_FLAG)`. The autostart
-plugin is initialised with `Some(vec![AUTOSTART_FLAG])`, so the login entry Windows
+plugin is initialised with `Some(vec![AUTOSTART_FLAG])`, so the login entry the OS
 runs carries the flag: "started by the OS" and "started by the user" are
 distinguished by argv alone. No other flag is parsed anywhere in the binary.
 
@@ -1138,120 +1335,304 @@ Neither is read by Rust code — both act on layers underneath it.
 
 ## See also
 
+- [server-cli](server-cli.md) — `expense-server serve|create-user|reset-password|import-db`
+
 - [app-startup](../behavior/app-startup.md) — what `--autostart` changes
 - [build-scripts](../behavior/build-scripts.md)
 - [build-and-dev-environment](../architecture/build-and-dev-environment.md)
 
-### [behavior] Application Startup  🟡 [inferred - verify]
-*`behavior/app-startup.md` - The exact order run() wires the app together, and which step depends on which. - status: active - source: src-tauri/src/main.rs, src-tauri/src/lib.rs:8-33, src-tauri/src/lib.rs:35-69, src-tauri/src/lib.rs:71-136 - keywords: run, main.rs, windows_subsystem, db_path, ensure_defaults, started_by_autostart, single_instance, register_quick_entry, manage, setup, on_window_event, generate_handler*
+### [interface] REST API Contract  [confirmed]
+*`interface/rest-api.md` - Every route under /api with method, auth requirement, body, success status and failure statuses, plus the error shape shared by web and desktop. - status: active - source: crates/expense-server/src/api.rs, crates/expense-server/src/error.rs, crates/expense-server/src/auth.rs, crates/expense-server/src/downloads.rs:19-69, crates/expense-core/src/model.rs:7-45, src/lib/api.ts:97-174, crates/expense-server/tests/api.rs, crates/expense-server/tests/hardening.rs - keywords: json_errors, /api/health, /api/auth/login, /api/auth/logout, /api/auth/me, /api/auth/password, /api/months, /api/days, /api/expenses, /api/categories, /api/settings, /api/admin/users, /api/downloads, ApiError, from_store, error JSON, client desktop, 401, 403, 404, 409, 429*
 
-# Application Startup
+# REST API Contract
 
-> Open the database and seed settings *before* Tauri exists, then register plugins and managed state, and only in `setup` build the tray, register the global shortcut and start the scheduler.
+> JSON in and out, camelCase, under `/api`, served by `expense-server`; every failure is an HTTP status plus `{ "error": "<Vietnamese sentence>" }`. The browser authenticates with the `qlct_session` cookie, the desktop app with `Authorization: Bearer`.
 
-## What it does
+Shapes (`Category`, `Expense`, `MonthData`, `User`) are in
+[domain-types](../data/domain-types.md); auth rules in
+[auth-and-sessions](../behavior/auth-and-sessions.md). The router is
+`api::router()`, nested at `/api` by `lib.rs` `app()`.
 
-1. `main.rs` calls `quan_ly_chi_tieu_lib::run()`. In release builds it also sets
-   `windows_subsystem = "windows"`, so there is no console window; that is all it
-   does.
-2. `open_database()` resolves `db::db_path()` and `db::open()`s it. Any failure
-   goes to `fatal`: the Vietnamese message is shown in a `MessageBoxW` titled
-   "Quản lý chi tiêu" and the process exits with code 1 — a release build has no
-   console and there is no window yet, so a message box is the only place the user
-   can read why.
-3. Still inside `open_database()`, `reminder::ensure_defaults(&conn)` seeds
-   `reminder_time` and `reminder_enabled` if absent (a failure also goes to
-   `fatal`). This runs before anything else can read them.
-4. Compute `started_by_autostart` by scanning argv for `--autostart`.
-5. Build `tauri::Builder::default()` and register plugins in order:
-   - `tauri_plugin_single_instance` (desktop only) — its callback calls
-     `reminder::show_window`, so a second launch raises the existing window instead
-     of opening a second process against the same database file;
-   - `tauri_plugin_opener`;
-   - `tauri_plugin_notification`;
-   - `tauri_plugin_autostart` with `MacosLauncher::LaunchAgent` and args
-     `["--autostart"]`.
-6. `.manage()` three pieces of state: `Db(Mutex<Connection>)`,
-   `PendingInput(AtomicBool)`, `FireLock(Mutex<()>)`.
-7. `.setup(...)`:
-   - build the tray (`reminder::build_tray`, `?` — a tray failure fails setup);
-   - `register_quick_entry` (desktop only): add the global-shortcut plugin and
-     register `ctrl+alt+n` → `reminder::open_input` on Pressed; any failure is
-     printed with `eprintln!` and startup continues without the shortcut;
-   - show the window **unless** `started_by_autostart`;
-   - spawn the reminder thread.
-8. `.on_window_event` intercepts `CloseRequested` to hide instead of close.
-9. `.invoke_handler` registers all fourteen commands.
-10. `.run(tauri::generate_context!())`.
+## Routes
 
-## Why the order matters
+Auth column: **public** = no session; **user** = any live session (`AuthUser`,
+else 401); **admin** = live session of an `is_admin` user (`AdminUser`, 401 without
+a session, 403 otherwise).
 
-- Settings are seeded at step 3, before the scheduler spawned at step 7 can read
-  them, so the first tick never sees a half-configured reminder.
-- Managed state is registered before `setup`, because `setup` spawns a thread that
-  immediately reaches for `Db` and `FireLock`, and the shortcut handler reaches for
-  `PendingInput`.
-- Single-instance is registered first among the plugins; it is the guard that keeps
-  two processes from sharing one SQLite file. Verified 2026-11-24: launching the
-  dev exe a second time exited with code 0 and made the first instance's hidden
-  window visible.
-- The global-shortcut plugin is added inside `setup` (through `app.plugin(...)`)
-  rather than on the builder, so a registration failure can be logged and
-  tolerated instead of failing the whole build chain.
+| Method + path | Auth | Body | Success |
+|---|---|---|---|
+| `GET /health` | public | — | 200 `{ ok: true, version }` (crate version) |
+| `GET /downloads` | public | — | 200 `[{ name, size }]` sorted by name |
+| `POST /auth/login` | public | `{ username, password, client? }` | 200 `{ user, token? }` — see below |
+| `POST /auth/logout` | user | — | 204, clears the cookie, deletes this session |
+| `GET /auth/me` | user | — | 200 `User` |
+| `POST /auth/password` | user | `{ current, new }` | 204; ends the user's other sessions |
+| `GET /months/{year}/{month}` | user | — | 200 `MonthData` |
+| `GET /days/{date}/total` | user | — | 200 `{ total }` (0 for a day with nothing) |
+| `POST /expenses` | user | `{ amount, categoryId, spentOn, note? }` | 201 `{ id }` |
+| `DELETE /expenses/{id}` | user | — | 204 |
+| `GET /categories` | user | — | 200 `Category[]` ordered `sort_order, id` |
+| `POST /categories` | user | `{ name, icon? }` | 201 `{ id }` |
+| `PUT /categories/{id}` | user | `{ name, icon? }` | 204 |
+| `DELETE /categories/{id}` | user | — | 204 |
+| `GET /settings` | user | — | 200 `{ [key]: value }` |
+| `PUT /settings/{key}` | user | `{ value }` | 204 (upsert) |
+| `GET /admin/users` | admin | — | 200 `User[]` ordered by id |
+| `POST /admin/users` | admin | `{ username, password, isAdmin? }` | 201 `{ id }` |
+| `POST /admin/users/{id}/password` | admin | `{ password }` | 204; ends all of that user's sessions |
+| anything else under `/api` | — | — | 404 `{ error: "Không có API này." }` |
 
-## Edge cases
+Outside `/api`: `GET /downloads/{name}` streams an installer (public), and every
+other path is the embedded web app — see
+[server-http-surface](../behavior/server-http-surface.md).
 
-- **Started at login (`--autostart`).** The window stays hidden. The user sees only
-  the tray icon until the reminder fires, they click the tray, or they press
-  `Ctrl+Alt+N`.
-- **Second launch.** The single-instance callback raises the first window; the
-  second process exits without opening the database.
-- **`Ctrl+Alt+N` owned by another app.** Registration fails, one line goes to
-  stderr, the app runs without the shortcut. The entry form's hint still advertises
-  it — see [tray-and-window-lifecycle](tray-and-window-lifecycle.md).
-- **Unopenable database.** A message box titled "Quản lý chi tiêu" shows the
-  Vietnamese message from `db::open` (it names the folder and suggests reinstalling
-  elsewhere); closing it exits with code 1. Verified on 2026-11-24 by running the
-  debug exe from a folder where `data.db` is a directory: before `da9c484` the
-  process died with exit 101 and no dialog, after it the dialog appeared. See
-  [sqlite-schema](../data/sqlite-schema.md) for the install-location cause.
+## Login reply
+
+`client: "desktop"` → the reply carries `token` (64 hex chars) and **no cookie**.
+Any other value or none → the reply has no `token` and sets
+`qlct_session=<token>; Path=/; HttpOnly; SameSite=Strict; Max-Age=2592000` (+
+`Secure` when the server runs with an https `--public-url`). Wrong credentials →
+401 *"Sai tên tài khoản hoặc mật khẩu."* for both an unknown user and a wrong
+password; a locked username → 429 *"Đăng nhập sai quá nhiều lần. Hãy thử lại sau
+{n} giây."*
+
+## Error shape and status mapping
+
+`ApiError { status, message }` renders as `{ "error": message }`. For a 5xx the
+detail is logged to stderr (`[error] <code> <message>`) and the client gets only the
+fixed *"Lỗi máy chủ. Hãy thử lại sau."* — database and file-system details never
+reach users (`error.rs`, since `d913759`). Store errors (plain Vietnamese
+strings from `expense-core`) are mapped by `ApiError::from_store` on their stable
+phrases:
+
+| Message | Status |
+|---|---|
+| starts with *"Lỗi cơ sở dữ liệu"* | 500 |
+| contains *"Không tìm thấy"* | 404 |
+| contains *"đã tồn tại"* | 409 |
+| anything else (validation) | 400 |
+
+Fixed messages: 401 *"Phiên đăng nhập đã hết hạn hoặc chưa đăng nhập. Hãy đăng nhập
+lại."*; 403 *"Chỉ tài khoản quản trị mới làm được việc này."*; password checks
+(`check_password_strength`, `normalize_username`) and a wrong current password
+(*"Mật khẩu hiện tại không đúng."*) are 400.
+
+**Rewording a store message can change its HTTP status.** The phrase vocabulary is a
+contract between `expense-core` and `error.rs` (tested by
+`store_messages_map_to_statuses`).
+
+**Every error under `/api` is JSON.** `api.rs` `json_errors` (a `map_response`
+layer on the API router) rewrites any 4xx/5xx whose body is not JSON — axum's own
+rejections before a handler runs — into `{ "error" }` with a Vietnamese sentence:
+400 *"Yêu cầu không hợp lệ."*, 404 *"Không có API này."*, 405 *"Phương thức này
+không được hỗ trợ."*, 413 *"Dữ liệu gửi lên quá lớn."*, 415 *"Dữ liệu gửi lên phải ở
+dạng JSON."*, 422 *"Dữ liệu gửi lên thiếu hoặc sai trường."*, any 5xx *"Lỗi máy
+chủ. Hãy thử lại sau."*, other 4xx *"Yêu cầu không được chấp nhận."* Tested by
+`framework_errors_are_json_in_vietnamese` (`tests/hardening.rs`).
+
+Login specifics: a username failing `normalize_username` gets the plain 401; while
+the limiter refuses (locked name, or a full limiter) the answer is 429. See
+[auth-and-sessions](../behavior/auth-and-sessions.md). `POST /auth/password` can
+answer 429 too. Successful cookie-authenticated calls carry a renewed `Set-Cookie`.
+
+## Ownership
+
+Every user route acts on `auth.user.id` only. An id belonging to another account
+behaves exactly like a missing id (404 *"Không tìm thấy…"*, or 400 *"Loại chi tiêu
+không tồn tại."* for an expense on someone else's category) — tested by
+`another_users_rows_are_not_found`.
+
+## Clients
+
+`src/lib/api.ts` builds every path with `apiPath(...segments)` (each segment
+URL-encoded) and calls it through one `request()` that picks the transport. The
+v0.1.0 command names map onto routes one to one (`listMonth` → `GET /months/…`,
+`addExpense` → `POST /expenses`, …). See [ipc-contract](ipc-contract.md).
 
 ## See also
 
-- [reminder-scheduler](reminder-scheduler.md)
-- [tray-and-window-lifecycle](tray-and-window-lifecycle.md)
-- [cli-flags-and-env](../interface/cli-flags-and-env.md)
+- [auth-and-sessions](../behavior/auth-and-sessions.md)
+- [core-store-api](core-store-api.md)
+- [vietnamese-error-strings](../rule/vietnamese-error-strings.md)
 
-### [behavior] Reminder Scheduler  [confirmed]
-*`behavior/reminder-scheduler.md` - The polling thread that decides whether to nag the user, and the two locks that keep it from double-firing. - status: active - source: src-tauri/src/reminder.rs:18-133, src-tauri/src/reminder.rs:228-286, src/components/Settings.tsx:94-104 - keywords: spawn, tick, should_remind, parse_hhmm, POLL, FireLock, Db mutex, reminder_last_fired, notification, open_input*
+### [interface] Server Command Line  [confirmed]
+*`interface/server-cli.md` - The expense-server subcommands, their flags and defaults, how passwords are read, and what each prints or refuses. - status: active - source: crates/expense-server/src/main.rs, crates/expense-server/src/cli.rs:14-178, crates/expense-server/src/cli.rs:180-242 - keywords: expense-server, serve, create-user, reset-password, import-db, --bind, --data, --downloads, --public-url, --admin, --password-stdin, --user, 127.0.0.1:8787, rpassword, clap*
 
-# Reminder Scheduler
+# Server Command Line
 
-> A detached thread ticks every 30 seconds; it fires at most once per calendar day, only if the day has no expense yet and the configured time has passed.
+> Four clap subcommands — `serve`, `create-user`, `reset-password`, `import-db` — each taking `--data`; messages are Vietnamese and any failure prints `Lỗi: <message>` and exits 1.
+
+`main.rs` parses `Cli` and runs `cli::run`; an `Err(message)` is printed to stderr
+as `Lỗi: {message}` with exit code 1. `--version` / `--help` come from clap
+(`about` is Vietnamese).
+
+## Common flag
+
+`--data <THƯ_MỤC>` on every subcommand: the folder holding `server.db`; default
+`data/` beside the executable, created if missing. Opening goes through
+`store::open`, so a v0.1.0 `data.db` given as the data file is refused with a hint
+to use `import-db`. See [sqlite-schema](../data/sqlite-schema.md).
+
+## `serve`
+
+| Flag | Default | Effect |
+|---|---|---|
+| `--bind <addr>` | `127.0.0.1:8787` | listen address (localhost only by default; the tunnel points here) |
+| `--downloads <dir>` | `downloads/` beside the executable | folder offered at `/downloads` |
+| `--public-url <url>` | none | printed at start; an `https://` URL turns on the cookie's `Secure` flag |
+
+On start: opens the store; with zero users prints how to create the first admin;
+spawns an hourly sweeper deleting expired sessions (a failure is a `[warn]` line);
+binds (failure → *"Không lắng nghe được trên {bind}: …"*); prints *"Quản lý chi tiêu
+server {version} đang chạy tại http://{bind}"*; serves until Ctrl+C with graceful
+shutdown (*"Đang dừng máy chủ..."*). Uses production argon2 parameters. See
+[server-http-surface](../behavior/server-http-surface.md).
+
+## `create-user <username> [--admin] [--password-stdin]`
+
+Reads a new password (below), hashes it with argon2id and calls
+`store::create_user` (seeds the eight default categories). Username rules:
+trimmed, 1..=64 characters, no whitespace or control characters; a duplicate
+(case-insensitive) → *"Tài khoản "{name}" đã tồn tại."* Prints *"Đã tạo tài khoản
+"{name}" (quản trị)."* for an admin.
+
+## `reset-password <username> [--password-stdin]`
+
+Looks the user up (case-insensitive; unknown → *"Không có tài khoản "{name}"."*),
+reads a new password, stores the new hash and **deletes every session** of that
+user. This is the only recovery path for a forgotten admin password.
+
+## `import-db --user <username> <file>`
+
+Imports a v0.1.0 desktop `data.db` into an existing account and prints the counts
+(expenses, new categories, merged categories, settings). See
+[legacy-import](../behavior/legacy-import.md).
+
+## Reading a password
+
+`read_new_password(from_stdin)`: with `--password-stdin` **or when stdin is not a
+terminal**, one line is read from stdin (trailing CR/LF stripped) — that is how
+`build-run-dev.py` seeds the dev account. On a terminal, `rpassword` prompts twice
+(*"Mật khẩu: "*, *"Nhập lại mật khẩu: "*) and refuses a mismatch. Either way the
+password must have at least 8 characters (`PASSWORD_MIN`). Passwords are never
+accepted as a command-line argument.
+
+## See also
+
+- [server-deployment](../architecture/server-deployment.md)
+- [cli-flags-and-env](cli-flags-and-env.md) — the desktop app's flag and the dev env vars
+- [auth-and-sessions](../behavior/auth-and-sessions.md)
+
+### [behavior] Desktop Application Startup  🟡 [inferred - verify]
+*`behavior/app-startup.md` - The exact order run() wires the desktop app together, and which step depends on which. - status: active - source: src-tauri/src/main.rs, src-tauri/src/lib.rs:1-96, src-tauri/src/client.rs, src/App.tsx:55-76 - keywords: run, main.rs, windows_subsystem, generate_context, Client::load, config_path, started_by_autostart, single_instance, register_quick_entry, manage, setup, on_window_event, generate_handler*
+
+# Desktop Application Startup
+
+> Load the server connection (`client.json`) *before* the Tauri builder exists, register plugins and managed state, and only in `setup` build the tray, register the global shortcut, maybe show the window and start the reminder thread.
 
 ## What it does
 
-`spawn(app)` starts a detached OS thread running forever: call `tick`, print any
-error to stderr (`reminder tick failed: …`), sleep `POLL` (30 s). The first tick
-runs **immediately, with no leading sleep** — deliberate: it is what makes the app
-open the input form right away when you log into Windows after the reminder time
-has already passed.
+1. `main.rs` calls `quan_ly_chi_tieu_lib::run()`; release builds set
+   `windows_subsystem = "windows"` (no console).
+2. `tauri::generate_context!()` is taken first, and
+   `client::Client::load(client::config_path(&context.config().identifier))` reads
+   `client.json` (missing or broken → empty defaults; never fails). See
+   [client-config](../data/client-config.md).
+3. `started_by_autostart` = argv contains `--autostart`.
+4. Builder plugins, in order: `tauri_plugin_single_instance` (desktop only; its
+   callback calls `reminder::show_window`), `opener` (now unused by the frontend —
+   see [packaging-and-install](../architecture/packaging-and-install.md)),
+   `notification`, `autostart` (`MacosLauncher::LaunchAgent`, args `["--autostart"]`).
+5. `.manage()`: `Client`, `PendingInput(AtomicBool)`, `FireLock(Mutex<()>)`.
+6. `.setup(...)`: build the tray (`?` — a tray failure fails setup);
+   `register_quick_entry` (global shortcut plugin + `ctrl+alt+n` →
+   `reminder::open_input`; a failure is logged and tolerated); show the window
+   unless `started_by_autostart`; spawn the reminder thread.
+7. `.on_window_event`: `CloseRequested` → `prevent_close` + hide.
+8. `.invoke_handler`: the nine commands (see [ipc-contract](../interface/ipc-contract.md)).
+9. `.run(context)`.
+
+Then the webview loads and `App` asks `currentUser()` → `connection_info`: with a
+stored token it goes straight to the calendar, otherwise to the sign-in screen
+(see [frontend-app-shell](frontend-app-shell.md)). Whether the stored token is still
+valid is only learned at the first API call (a 401 sends the UI back to sign-in).
+
+## Why the order matters
+
+- **`Client` is managed before the builder runs** (`lib.rs` comment): the main
+  window is created, and its page can call commands, before the `setup` hook. The
+  path is therefore resolved with `dirs::config_dir()` rather than Tauri's
+  `app_config_dir()`, which needs a built app.
+- Managed state precedes `setup`, because `setup` spawns the reminder thread that
+  reads `Client` and `FireLock`, and the shortcut handler uses `PendingInput`.
+- Single-instance is the first plugin: a second launch raises the existing window
+  instead of running two schedulers against the same `client.json` (the code
+  comment says so since `ee28799`).
+- The global-shortcut plugin is added inside `setup` so a registration failure can
+  be logged rather than abort the builder chain.
+
+## What startup no longer does
+
+v0.1.0 opened `data.db` beside the exe, seeded reminder defaults
+(`ensure_defaults`) and, on failure, showed a `MessageBoxW` via `fatal()` and exited
+with code 1. All of that went with the local database in 0.2.0 (`windows-sys`
+removed from `Cargo.toml`). Startup has no fatal path of its own now; server
+problems surface later as Vietnamese messages in the UI.
+
+## Edge cases
+
+- **`--autostart`**: window stays hidden; the reminder thread still runs (and does
+  nothing while signed out).
+- **Second launch**: raises the first window, the second process exits.
+- **`Ctrl+Alt+N` taken by another app**: one stderr line, app runs without it.
+- **No server configured yet**: the sign-in screen asks for the address.
+
+🟡 The 0.2.0 desktop startup has not been re-verified at runtime against a server in
+this sync; the order is read from code.
+
+## See also
+
+- [desktop-server-connection](desktop-server-connection.md)
+- [reminder-scheduler](reminder-scheduler.md)
+- [tray-and-window-lifecycle](tray-and-window-lifecycle.md)
+
+### [behavior] Reminder Scheduler  [confirmed]
+*`behavior/reminder-scheduler.md` - The desktop polling thread that asks the server whether anything was logged today and decides whether to nag the user, at most once per day per machine. - status: active - source: src-tauri/src/reminder.rs:1-143, src-tauri/src/reminder.rs:238-311, src-tauri/src/client.rs, src/components/Settings.tsx:72-93 - keywords: spawn, tick, should_remind, parse_hhmm, reminder_settings, POLL, FireLock, server_error, call_blocking, reminderLastFired, reset_reminder_today, /api/settings, /api/days/{date}/total, notification, open_input*
+
+# Reminder Scheduler
+
+> A detached desktop thread ticks every 30 seconds; while signed in it reads the account's reminder settings from the server and, once the time has passed, asks the server for today's total; it fires at most once per calendar day per machine.
+
+The reminder exists only in the desktop app; the web app has none.
+
+## What it does
+
+`spawn(app)` starts a detached OS thread: `tick`, print a non-empty error to stderr
+(`reminder tick failed: …`), sleep `POLL` (30 s). The first tick runs immediately —
+what makes a login after the reminder time open the form right away.
 
 Each `tick`:
 
-1. Take today's date from `Local::now().naive_local()`, formatted `%Y-%m-%d`.
-2. Lock `FireLock` for the whole read-decide-write section.
-3. In a **nested scope**, lock `Db` and:
-   - read `reminder_enabled`; if it is not exactly `"1"`, return early;
-   - read `reminder_time` (default `"20:00"`) and `reminder_last_fired` (default
-     `""`);
-   - compute `has_entry = day_total(conn, today)? > 0`;
-   - call `should_remind(...)`; if true, write today into `reminder_last_fired`
-     *before* releasing the database lock.
-4. Drop the database guard.
-5. If it decided to fire: show an OS notification (title "Quản lý chi tiêu", body
-   "Hôm nay bạn chưa ghi khoản chi nào. Nhập ngay nhé!") and call
-   `open_input(app)`. The notification result is ignored.
+1. No token in `client.json` → return (signed out is not an error).
+2. Today = `Local::now().naive_local()` formatted `%Y-%m-%d` (the PC's clock).
+3. Lock `FireLock` for the whole read-decide-write section.
+4. `GET /api/settings` via `client::call_blocking`; `reminder_settings(&json)` →
+   `(enabled, time)`: enabled unless `reminder_enabled == "0"`, time default
+   `"20:00"`. See [settings-store](../data/settings-store.md).
+5. `last` = `client.json` `reminderLastFired`.
+6. If disabled, or `should_remind(now, time, false, last)` is already false (time
+   not reached, already fired today, malformed time) → return **without** a second
+   request.
+7. `GET /api/days/{today}/total` → `total`; `fire = should_remind(now, time,
+   total > 0, last)`.
+8. If firing: write `reminderLastFired = today` (through `Client::update`) **before**
+   showing anything; then an OS notification ("Quản lý chi tiêu" / "Hôm nay bạn chưa
+   ghi khoản chi nào. Nhập ngay nhé!", result ignored) and `open_input(app)`.
+
+Errors: `server_error` turns `CallError::Unauthorized` into an empty string (silent;
+`call_blocking` has already emitted `auth-required`) and keeps other messages
+(unreachable server, 5xx) for the stderr line. A failed tick simply retries 30 s
+later.
 
 ## The decision function
 
@@ -1260,57 +1641,55 @@ should_remind(now: NaiveDateTime, reminder_hhmm: &str,
               has_entry_today: bool, last_fired_date: &str) -> bool
 ```
 
-It is pure, which is why it is the part with real test coverage (six tests).
-
 | Condition | Result |
 |---|---|
-| `reminder_hhmm` fails to parse | `false` — a malformed time never fires |
-| `has_entry_today` | `false` — something was logged, nothing to nag about |
-| `last_fired_date` equals today | `false` — at most once per calendar day |
+| `reminder_hhmm` fails to parse | `false` |
+| `has_entry_today` | `false` |
+| `last_fired_date` equals today | `false` |
 | otherwise | `now.time() >= at` |
 
-`parse_hhmm` trims, splits once on `:`, parses both halves and builds a `NaiveTime`
-with seconds 0; an empty string, a missing colon, an empty half, non-numeric parts,
-or an out-of-range hour/minute (`25:00`, `20:61`) all yield `None`. Single-digit
-parts are accepted (`"7:5"` parses), and surrounding spaces are trimmed. A
-*previous* day's stamp does not block today — only an exact match on today's date
-does.
+`parse_hhmm` trims, splits once on `:`, accepts single digits (`"7:5"`), rejects
+out-of-range values. A previous day's stamp never blocks today.
 
-Once the time has passed, the time condition stays true for the rest of the day;
-`reminder_last_fired` alone stops a second notification.
+## Per machine, per account
 
-## Locking discipline
+- The marker is per machine (`client.json`), not per account: two PCs signed in to
+  the same account each remind once. The importer deliberately does not bring the
+  v0.1.0 marker over.
+- Settings and today's total are per account (server), so an expense logged on the
+  phone or web suppresses the desktop reminder.
+- Signing in as a different account on the same PC keeps the marker: if account A's
+  reminder fired today, account B on that PC is not reminded until tomorrow. 🟡
+  Inferred from the code; not tested.
 
-Two locks, deliberately nested in this order and no other:
+## Locking
 
-- **`FireLock` (a `Mutex<()>`, no data)** is held across the entire decide phase, so
-  two overlapping ticks can never both conclude "fire".
-- **The `Db` mutex** is held only inside the nested block, and is released before
-  any I/O. The source comment states the rule outright: notifications and window
-  calls must not run while the database mutex is held.
+`FireLock` (a `Mutex<()>`) serialises the decide phase so two overlapping ticks
+cannot both fire. There is no database mutex any more; `client.json` updates take
+`Client`'s own config mutex briefly. Notification and window calls run after the
+marker is written.
 
-The commands lock the same `Db` mutex from other threads, which is why the order
-matters. Breaking it is how this app would deadlock.
+## Changing the reminder
 
-## Edge cases
+The Settings screen writes `reminder_time` / `reminder_enabled` to the server, and on
+a time change also calls `reset_reminder_today` so the new time can fire today even
+if the old one already did. See [settings-screen](settings-screen.md).
 
-- **Missing `reminder_last_fired`.** Read as an empty string, which never equals a
-  date, so it reads as "never fired". The Settings screen also writes `""` when the
-  reminder time changes, so the key can exist and be empty without ever having
-  fired — same reading, same effect.
-- **Malformed `reminder_time`.** The reminder silently never fires. Nothing
-  validates on write — see [settings-store](../data/settings-store.md).
-- **Clock across midnight.** The date string is recomputed every tick, so the
-  yesterday-stamp stops matching and the new day is eligible again.
+## Tests
+
+`reminder.rs` (7): the `should_remind` truth table, malformed times, `parse_hhmm`
+bounds, and `a_new_account_reminds_at_eight_and_only_0_turns_it_off`. The tick
+itself (HTTP, notification) is not unit-tested; `build-run-dev.py --remind-now`
+makes it fire by hand.
 
 ## See also
 
 - [renderer-events](../interface/renderer-events.md) — how the fire reaches the UI
-- [settings-store](../data/settings-store.md)
+- [desktop-server-connection](desktop-server-connection.md)
 - [testing-conventions](../rule/testing-conventions.md)
 
 ### [behavior] Tray and Window Lifecycle  [confirmed]
-*`behavior/tray-and-window-lifecycle.md` - How the app lives in the tray, what X and Esc really do, who can raise the window, and the system-wide Ctrl+Alt+N. - status: active - source: src-tauri/src/reminder.rs:135-187, src-tauri/src/reminder.rs:198-206, src-tauri/src/lib.rs:8-33, src-tauri/src/lib.rs:47-54, src-tauri/src/lib.rs:110-117, src/components/ExpenseForm.tsx - keywords: build_tray, show_window, hide_window, CloseRequested, prevent_close, main-tray, show_menu_on_left_click, default_window_icon, global shortcut, ctrl+alt+n, register_quick_entry, app.exit*
+*`behavior/tray-and-window-lifecycle.md` - How the app lives in the tray, what X and Esc really do, who can raise the window, and the system-wide Ctrl+Alt+N. - status: active - source: src-tauri/src/reminder.rs:145-197, src-tauri/src/reminder.rs:208-216, src-tauri/src/lib.rs:6-31, src-tauri/src/lib.rs:46-53, src-tauri/src/lib.rs:75-82, src/components/ExpenseForm.tsx - keywords: build_tray, show_window, hide_window, CloseRequested, prevent_close, main-tray, show_menu_on_left_click, default_window_icon, global shortcut, ctrl+alt+n, register_quick_entry, app.exit*
 
 # Tray and Window Lifecycle
 
@@ -1410,87 +1789,99 @@ change. See [app-icon-regeneration](../rule/app-icon-regeneration.md).
 - [renderer-events](../interface/renderer-events.md)
 
 ### [behavior] Expense and Category Rules  [confirmed]
-*`behavior/expense-and-category-rules.md` - What the write paths validate, refuse, and how they detect a duplicate. - status: active - source: src-tauri/src/db.rs:154-197, src-tauri/src/db.rs:274-348, src-tauri/src/db.rs:405-420, src-tauri/src/db.rs:532-605 - keywords: insert_expense, remove_expense, insert_category, rename_category, remove_category, duplicate_or_sql_err, SQLITE_CONSTRAINT_UNIQUE, extended_code, sort_order*
+*`behavior/expense-and-category-rules.md` - What the write paths validate, refuse, and how they detect a duplicate, per account. - status: active - source: crates/expense-core/src/store.rs, crates/expense-core/src/model.rs, crates/expense-server/src/api.rs, crates/expense-server/src/error.rs, crates/expense-server/tests/hardening.rs - keywords: insert_expense, remove_expense, insert_category, rename_category, remove_category, category_belongs, unique_or_sql_err, SQLITE_CONSTRAINT_UNIQUE, extended_code, sort_order, MAX_AMOUNT, user_id*
 
 # Expense and Category Rules
 
-> Every readable rule lives in `db.rs`. The schema enforces several rules too — the amount `CHECK`, `NOT NULL`, the `UNIQUE` category name and, with `foreign_keys = ON`, the category foreign key — but only as raw driver errors, so `db.rs` checks first wherever the user needs a sentence.
+> Every readable rule lives in `expense-core` `store.rs` and acts on one account; the schema backs several of them up (amount `CHECK`, `UNIQUE (user_id, name)`, the category FK) but only with raw driver errors, so the store checks first wherever the user needs a sentence.
+
+Since 0.2.0 the rules run on the server; the HTTP status each message maps to is in
+[rest-api](../interface/rest-api.md) (*"Không tìm thấy…"* → 404, *"…đã tồn tại"* →
+409, other validation → 400).
 
 ## Adding an expense
 
-`insert_expense` checks, in order:
+`insert_expense(conn, user_id, …)` checks, in order:
 
-1. `amount > 0` → *"Số tiền phải lớn hơn 0."* (the `CHECK` constraint backs this
-   up; this check produces the readable message). `amount` is an `i64`, so a
-   non-integer never reaches it — 🟡 inferred: Tauri's argument deserialisation
-   would reject a fractional number before the command runs, with a non-Vietnamese
-   message; the UI only ever sends integers;
-2. `valid_date(spent_on)` → *"Ngày \"{date}\" không hợp lệ (định dạng
-   YYYY-MM-DD)."* — rejects impossible days such as `2026-02-31` (see
+1. `amount > 0` → *"Số tiền phải lớn hơn 0."*;
+2. `amount <= MAX_AMOUNT` (999 999 999 999 VND, the entry form's own cap, `69bd878`)
+   → *"Số tiền vượt quá giới hạn 999.999.999.999 ₫."* — also keeps every sum far
+   from `i64` overflow (`amounts_past_the_app_limit_are_refused`);
+3. `valid_date(spent_on)` → *"Ngày "{date}" không hợp lệ (định dạng YYYY-MM-DD)."*
+   — rejects impossible days such as `2026-02-31` (see
    [date-and-money-formats](../data/date-and-money-formats.md));
-3. the category exists → *"Loại chi tiêu không tồn tại."*
+4. the category exists **and belongs to this user** (`category_belongs`) → else
+   *"Loại chi tiêu không tồn tại."* — another account's category id reads as missing.
 
-The note is trimmed by `insert_expense`; the empty-string default for a missing
-note is applied one layer up, in the `add_expense` command wrapper
-(`note.as_deref().unwrap_or("")`). On success the new row id
-(`last_insert_rowid`) is returned.
+The note is trimmed; a missing `note` in the JSON body becomes `""` in the handler.
+A non-integer `amount` fails JSON deserialisation (422, turned into *"Dữ liệu gửi
+lên thiếu hoặc sai trường."* by `json_errors`). Returns the new row id (201 `{ id }`).
 
 ## Deleting
 
-`remove_expense` reports *"Không tìm thấy khoản chi cần xóa."* when zero rows were
-affected — deleting a missing id is an error, not a silent no-op.
+`remove_expense` deletes `WHERE id = ? AND user_id = ?`; zero rows → *"Không tìm thấy
+khoản chi cần xóa."*
 
-`remove_category` **counts referencing expenses first** and refuses while any
-remain: *"Không thể xóa: còn {n} khoản chi thuộc loại này. Hãy xóa hoặc đổi loại
-cho các khoản đó trước."* This is the guard that produces the readable message. The
-database would refuse too: `init_schema` turns on `PRAGMA foreign_keys = ON` and
-`category_id` references `categories(id)` with no `ON DELETE` clause (so
-`NO ACTION`); a raw `DELETE` of a referenced category fails with `FOREIGN KEY
-constraint failed` (checked against an in-memory database on 2026-11-24), but that
-driver error carries no count and no Vietnamese sentence. The Settings screen
-surfaces the rule as a hint before the user tries.
-
-A category id that matches no row is also an error: *"Không tìm thấy loại chi tiêu
-cần xóa."*
+`remove_category` first checks ownership (*"Không tìm thấy loại chi tiêu cần xóa."*),
+then **counts referencing expenses** and refuses while any remain: *"Không thể xóa:
+còn {n} khoản chi thuộc loại này. Hãy xóa hoặc đổi loại cho các khoản đó trước."*
+The FK (`NO ACTION`, `foreign_keys = ON`) would refuse too, but with a raw driver
+error. The Settings screen states the rule as a hint.
 
 ## Category names
 
-`insert_category` and `rename_category` both trim the name (and the icon) and
-reject an empty name (*"Tên loại chi tiêu không được để trống."*). A new category
-gets `sort_order = COALESCE(MAX(sort_order), -1) + 1` (0 on an empty table), so it
-lands at the end of the list. `rename_category` on an id that matches no row
-reports *"Không tìm thấy loại chi tiêu cần sửa."*
+`insert_category` and `rename_category` trim name and icon and reject an empty name
+(*"Tên loại chi tiêu không được để trống."*). A new category gets
+`sort_order = COALESCE(MAX(sort_order), -1) + 1` within the account. Renaming an id
+that is not this account's → *"Không tìm thấy loại chi tiêu cần sửa."* Names are
+unique per account only; two accounts may both have "Cà phê".
 
 ## Duplicate detection
 
-A duplicate name is detected by **SQLite's extended result code**:
-`duplicate_or_sql_err` matches `rusqlite::Error::SqliteFailure(err, _)` with
-`err.extended_code == rusqlite::ffi::SQLITE_CONSTRAINT_UNIQUE` (2067) and reports
-*"Loại chi tiêu \"{name}\" đã tồn tại."*; anything else falls through to `sql_err`
-(*"Lỗi cơ sở dữ liệu: …"*). The name column is the only UNIQUE constraint on
-`categories`, so a UNIQUE violation there can only mean the name is taken.
+`unique_or_sql_err(e, message)` matches `rusqlite::Error::SqliteFailure` with
+`extended_code == SQLITE_CONSTRAINT_UNIQUE` (2067) → *"Loại chi tiêu "{name}" đã tồn
+tại."* (also used for usernames: *"Tài khoản "{name}" đã tồn tại."*); anything else
+→ `sql_err`. History: v0.1.0 searched the English driver message for `"UNIQUE"`;
+the numeric code survives driver rewording.
 
-History: v0.1.0 stringified the driver error and searched it for `"UNIQUE"`, which
-would break on any reword of the driver's English message. The Electron build
-switched to the numeric code; the Tauri code now does the same with rusqlite.
+## Tests
 
-Tests: `category_names_are_unique_and_not_blank` (duplicate insert) and
-`renaming_onto_an_existing_name_reports_the_duplicate` (rename onto an existing
-name) both assert the "đã tồn tại" message. Observed through the real UI bridge on
-2026-11-24 as well. See [testing-conventions](../rule/testing-conventions.md).
+`store.rs`: `rejects_bad_amount_date_and_category` (including `MAX_AMOUNT + 1`),
+`rejects_dates_that_do_not_exist`, `category_names_are_unique_and_not_blank`,
+`renaming_onto_an_existing_name_reports_the_duplicate`,
+`delete_category_blocked_while_expenses_remain`,
+`one_user_cannot_see_or_touch_another_users_rows`,
+`the_same_category_name_is_fine_across_users`; over HTTP `tests/api.rs`
+`categories_and_settings_crud`, `another_users_rows_are_not_found`. See
+[testing-conventions](../rule/testing-conventions.md).
 
 ## See also
 
 - [sqlite-schema](../data/sqlite-schema.md)
-- [ipc-contract](../interface/ipc-contract.md)
+- [core-store-api](../interface/core-store-api.md)
 - [date-and-money-formats](../data/date-and-money-formats.md)
 
 ### [behavior] Frontend App Shell  [confirmed]
-*`behavior/frontend-app-shell.md` - The state App.tsx owns, when it refetches, and the two shortcuts into the input form. - status: active - source: src/App.tsx, src/components/Footer.tsx, src/components/ExpenseForm.tsx:51-73, src/components/Settings.tsx:60-82 - keywords: View, reload, focusTick, selectDay, addMonths, previousTotal, Ctrl+N, Ctrl+Alt+N, EMPTY*
+*`behavior/frontend-app-shell.md` - The sign-in gate, the state the Shell owns, the header and layout (desktop and phone), when it refetches, and the two shortcuts into the input form. - status: active - source: src/App.tsx, src/index.css, src/lib/api.ts, src/components/Login.tsx, src/components/Footer.tsx, src/components/ExpenseForm.tsx, src/components/Settings.tsx, src/components/ui/tabs.tsx, src-tauri/tauri.conf.json - keywords: App, Shell, currentUser, onAuthRequired, key user.id, visibilitychange, focus reload, 900px, View, VIEWS, showView, reload, focusTick, selectDay, goToMonth, direction, justAddedId, addMonths, previousTotal, MonthNav, Tabs, segmented control, Ctrl+N, Ctrl+Alt+N, EMPTY*
 
 # Frontend App Shell
 
-> `App.tsx` owns the app-level state — two views, one month at a time, the category list — while `ExpenseForm` and `Settings` keep their own local state.
+> `App` first resolves who is signed in and shows `Login` or the `Shell`; the `Shell` owns the app-level state — two views, one month at a time, the category list — while `ExpenseForm` and `Settings` keep their own local state.
+
+## The sign-in gate (`App`)
+
+`App` holds `user: User | null | undefined`. On mount it calls `api.currentUser()`
+(desktop: the stored session from `connection_info`; web: `GET /api/auth/me`, 401 →
+`null`; any error → `null`) and subscribes `api.onAuthRequired(() => setUser(null))`.
+
+- `undefined` (still checking) → renders nothing, to avoid flashing the login form;
+- `null` → `<Login onLoggedIn={setUser} />` (see
+  [sign-in-and-accounts-ui](sign-in-and-accounts-ui.md));
+- a user → `<Shell key={user.id} …>` — **keyed by account**, so signing in as
+  someone else remounts everything and never shows the previous account's state.
+
+Any 401 later (session expired, password changed elsewhere, admin reset) returns to
+`Login`; sign-out from Settings calls `onLoggedOut`.
 
 ## State it owns
 
@@ -1499,22 +1890,46 @@ name) both assert the "đã tồn tại" message. Observed through the real UI b
 | `view` | `"calendar"` \| `"settings"` — no router, no URL |
 | `year` / `month` | the month being shown |
 | `selected` | the selected day key, `YYYY-MM-DD` |
-| `categories` | the category list, loaded once on mount; `reloadCategories` is handed to `Settings` as `onCategoriesChanged` |
+| `categories` | the category list, loaded on mount and on window focus; `reloadCategories` is handed to `Settings` as `onCategoriesChanged` |
 | `data` | the current `MonthData`, starting at the `EMPTY` sentinel |
 | `previousTotal` | last month's total, for the delta line |
 | `error` | one Vietnamese string, rendered with `role="alert"`; a successful `reload()` clears it |
 | `focusTick` | a counter — bumping it focuses the amount field |
+| `direction` | `-1 \| 0 \| 1`: which way the last month change went, so the grid slides in from that side; reset to 0 whenever a view is entered (`showView`) |
+| `justAddedId` | id returned by `addExpense`, set after the refetch; `DayDetail` animates that row in once. Cleared after 1.6 s (`JUST_ADDED_MS`) |
 
-`TopBar` is defined inline in `App.tsx` and renders the two nav buttons that set
-`view`. When `view === "settings"` the whole calendar side is replaced by
-`<Settings>`; the error banner and `Footer` render in both. `Footer` is a static
-copyright line with no props and no logic.
+## Header and layout
+
+The whole screen is one kit `Tabs` (Radix) controlled by `view`. One header row:
+on the left `MonthNav` (month title + `‹ Hôm nay ›`, see
+[calendar-month-view](calendar-month-view.md)) or the heading "Cài đặt"; on the
+right the segmented `TabsList` ("Lịch chi tiêu" | "Cài đặt"), whose thumb index is
+`VIEWS.indexOf(view)`. Arrow keys move between the two tabs. There is no in-app
+app title any more: the window's title bar already carries "Quản lý chi tiêu".
+
+The error banner is a kit `Alert` under the header, in both views. Each view is a
+`TabsContent` with `tabIndex={-1}` (Radix would otherwise add the panel itself as
+a Tab stop). From 900 px the calendar view is a two-column grid,
+`minmax(0,1fr) | minmax(340px,380px)` — the desktop window never gets narrower
+(`minWidth` 960). **Below 900 px only a phone browser remains**: one column with the
+entry form and day list first (`order-1`) and the calendar card after, and
+`index.css` lets the body scroll (`overflow: auto`, `#root` height auto) instead of
+the fixed-height, never-scrolling desktop layout. Left: one card holding
+`MonthSummary` and `Calendar`. Right: an `aside` with `ExpenseForm` above
+`DayDetail`, rows `auto | minmax(11rem,1fr)`. On a short window the list keeps
+11rem and the whole aside scrolls (`overflow-y-auto`, with a negative-margin +
+padding pair so card shadows are not clipped). Measured on 2026-11-24: at the
+default content size (1166×761) the aside does not scroll and the list card is
+183px; at the minimum (944×601) the list is 176px and the aside scrolls 153px.
+
+`Footer` (the copyright line) now renders only at the bottom of the Settings
+view, not under the entry screen.
 
 Not every child is controlled by props. `Calendar`, `MonthSummary` and `DayDetail`
 are; `ExpenseForm` keeps its own form state (amount text, chosen category, note,
 inline error, saving flag, the "saved" line, the remembered category, the Alt-held
 flag) and reads `getSettings()` itself on mount for the remembered category; and
-`Settings` keeps its own reminder, autostart, data-path, edit and notice state and
+`Settings` keeps its own reminder, autostart, edit and notice state and
 fetches those settings itself through `api.ts` on mount. Both mount and unmount with the
 view, so their local state resets when the user switches views.
 
@@ -1528,10 +1943,16 @@ fetch exists purely to feed the "spending vs last month" line in `MonthSummary`.
 It runs on mount and whenever `year` or `month` changes. Failures are caught and
 funnelled through `api.errorText` into the `error` state.
 
+**Reload on return.** The same account is edited from other places (web, phone,
+another PC), so a `window` `focus` or a `visibilitychange` to visible re-runs
+`reload()` and refetches the categories (category errors ignored). There is no
+polling or push; a window left in front does not update by itself.
+
 ## Two ways into the input form
 
-Both switch to the calendar view and bump `focusTick`, but only the first one
-moves the selection:
+Both switch to the calendar view through `showView("calendar")` (which also
+resets `direction`) and bump `focusTick`, but only the first one moves the
+selection:
 
 - the `open-input` event from Rust, subscribed with
   `api.onOpenInput(openInput)` — the effect returns that call directly, because it
@@ -1556,9 +1977,16 @@ still triggers the effect.
 
 ## Crossing months by clicking a day
 
-`selectDay(key)` parses the key; if its year/month differ from the current state it
-calls `setYear`/`setMonth`, which cascades into `reload()`. So selecting a day that
-belongs to an adjacent month navigates there rather than showing stale data.
+`selectDay(key)` parses the key and calls `goToMonth(y, m)`, which does nothing for
+the month already shown and otherwise sets `direction` and calls
+`setYear`/`setMonth`, cascading into `reload()`. So selecting a day that belongs to
+an adjacent month navigates there (with the slide) rather than showing stale data.
+`shiftMonth` and `goToday` go through `goToMonth` too.
+
+## After a save
+
+`saveExpense` awaits `addExpense` (which returns the new id), then `reload()`, then
+sets `justAddedId`, so the row exists before it is asked to animate.
 
 ## See also
 
@@ -1568,53 +1996,70 @@ belongs to an adjacent month navigates there rather than showing stale data.
 - [vietnamese-error-strings](../rule/vietnamese-error-strings.md)
 
 ### [behavior] Calendar and Month Summary  🟡 [inferred - verify]
-*`behavior/calendar-month-view.md` - How the month grid is laid out and shaded, and what the summary header computes. - status: active - source: src/components/Calendar.tsx, src/components/MonthSummary.tsx, src/lib/format.ts, src/index.css - keywords: Calendar, MonthSummary, leadingBlanks, compactVnd, heat, intensity, onShift, onToday*
+*`behavior/calendar-month-view.md` - How the month grid is laid out, shaded and animated, and what the summary at the top of the calendar card computes. - status: active - source: src/components/Calendar.tsx, src/components/MonthSummary.tsx, src/App.tsx, src/lib/format.ts, src/index.css - keywords: Calendar, MonthSummary, MonthNav, leadingBlanks, compactVnd, heat, intensity, direction, enter-month, goToMonth, Badge*
 
 # Calendar and Month Summary
 
-> A Monday-first grid where each day is shaded in proportion to the biggest spending day of that month, above a header that compares the month against the previous one.
+> A Monday-first grid where each day is shaded in proportion to the biggest spending day of that month, under a summary that compares the month against the previous one; a month change slides the grid in from the side it was asked for.
 
 ## Calendar
 
 ```
 Calendar({ year, month, dayTotals: Record<string, number>,
-           selected: string, onSelect: (key: string) => void })
+           selected: string, onSelect: (key: string) => void,
+           direction: -1 | 0 | 1 })
 ```
 
 Renders a 7-column weekday header (`WEEKDAYS`, Monday-first) then a 6-row day grid.
 Leading empty cells come from `leadingBlanks(year, month)`, consistent with
-Monday = 0. Each day is a button showing the day number — a filled circle if it is
-today, a ring if it is `selected` — and, only when the amount is above zero, the
-`compactVnd` total.
+Monday = 0. Each day is a borderless button: the day number (a filled `--primary`
+circle if it is today; `ink` when the day has spending, muted otherwise) and, only
+when the amount is above zero, the `compactVnd` total. The selected day gets a
+`ring-2 ring-primary` and `aria-pressed`; cells use the `press` utility.
 
 **Heat shading.** `max` is the largest `dayTotals` value whose key starts with the
 visible `YYYY-MM` prefix. Per cell:
 
 ```
-intensity = amount > 0 && max > 0 ? 0.1 + 0.45 * (amount / max) : 0
+intensity = amount > 0 && max > 0 ? 0.08 + 0.32 * (amount / max) : 0
 background = rgba(var(--heat), intensity)
 ```
 
-The `0.1` floor matters: without it a small amount next to one huge day would be
-invisible (the code comment says as much). The ceiling is 0.55; 🟡 *inferred:* it
-is kept that low so the text stays readable. `--heat` is stored as an
-`"R, G, B"` triple rather than a hex value precisely so it can be dropped into
+The `0.08` floor keeps a small amount next to one huge day visible. The ceiling is
+0.40: at that tint `ink` text measured 9.0:1 (light) and 10.0:1 (dark) on
+2026-11-24, which is why a day with spending shows its number in `ink`. A muted
+number there fell to 2.7:1. `--heat` is an `"R, G, B"` triple so it can go into
 `rgba()`.
 
 Each cell's `aria-label` states the day plus either the formatted amount or
 "chưa có khoản chi".
 
+**Month slide.** The grid is keyed by `year-month`, so a month change remounts it.
+When `direction` is not 0 it carries `.enter-month`, and `--from-x` is
+`direction × 16px`: back slides in from the left, forward from the right (spring,
+440ms; a cross-fade under reduced motion). `App` computes the direction in
+`goToMonth` by comparing `year × 12 + month`, so the chevrons, "Hôm nay" and a
+calendar click into another month all slide the right way. Entering a view
+(`showView`) resets it to 0, so coming back from Settings does not replay a slide.
+Verified in the browser on 2026-11-24: prev → `-16px`, next → `16px`, Settings and
+back → no animation, "Hôm nay" from December → `-16px`.
+
+## Month navigation
+
+`MonthNav` (inline in `App.tsx`, in the header row) shows the `monthLabel` heading
+and Apple Calendar's cluster beside it: a ghost `‹` (`onShift(-1)`), a secondary
+"Hôm nay" button and a ghost `›` (`onShift(1)`). In the Settings view the header
+shows "Cài đặt" instead.
+
 ## MonthSummary
 
 ```
-MonthSummary({ year, month, monthTotal, previousTotal, daysWithSpending,
-               onShift: (delta: number) => void, onToday: () => void })
+MonthSummary({ monthTotal, previousTotal, daysWithSpending })
 ```
 
-Renders prev/next chevrons calling `onShift(-1 | 1)`, the `monthLabel` heading, a
-"Hôm nay" button, a summary line, and the total.
-
-It computes:
+Sits at the top of the calendar card: "Tổng chi tháng" and the total in
+`font-display text-3xl` on the left; on the right a trend `Badge` and the summary
+line. It computes:
 
 | Value | Formula |
 |---|---|
@@ -1623,10 +2068,11 @@ It computes:
 | `average` | `daysWithSpending > 0 ? round(monthTotal / daysWithSpending) : 0` |
 
 The summary line reads *"{n} ngày có chi tiêu · trung bình {formatVnd(average)}/ngày"*,
-or a zero-state sentence. The delta line renders **only when `previousTotal > 0`**,
-with an up/down glyph coloured `--danger` when spending rose and `--accent` when it
-fell (an unchanged total also gets the down glyph and `--accent`), plus the
-percentage when it can be computed.
+or a zero-state sentence. The badge renders **only when `previousTotal > 0`**:
+`up` (red, `TrendingUp` icon) when spending rose, `down` (green, `TrendingDown`)
+when it fell, each with the absolute delta, the percentage when it can be computed
+and "so với tháng trước"; an unchanged total shows a neutral "Bằng tháng trước"
+(before 2026-11-24 it showed a green down glyph with 0 ₫).
 
 Note the average divides by days that had spending, not by days in the month, so
 a sparse month does not read as artificially cheap. 🟡 *Inferred:* that this is a
@@ -1636,10 +2082,11 @@ deliberate choice — no comment in the code states the intent.
 
 - [frontend-app-shell](frontend-app-shell.md)
 - [theme-tokens](../rule/theme-tokens.md)
+- [ui-kit](../rule/ui-kit.md)
 - [date-and-money-formats](../data/date-and-money-formats.md)
 
 ### [behavior] Expense Entry Form and Day Detail  [confirmed]
-*`behavior/expense-entry-form.md` - How an expense is entered and validated in the UI, and how the selected day is listed. - status: active - source: src/components/ExpenseForm.tsx, src/components/DayDetail.tsx, src/lib/quick-entry.ts, src/lib/format.ts, src/lib/api.ts:86-90, src-tauri/src/reminder.rs:198-206 - keywords: ExpenseForm, DayDetail, QUICK_AMOUNTS, groupDigits, scaleAmount, MAX_AMOUNT, defaultCategoryId, categoryAtShortcut, LAST_CATEGORY_KEY, last_category_id, SAVED_MS, hideWindow, requestSubmit, aria-keyshortcuts, focusTick, radiogroup, onDelete*
+*`behavior/expense-entry-form.md` - How an expense is entered and validated in the UI, and how the selected day is listed. - status: active - source: src/components/ExpenseForm.tsx, src/components/DayDetail.tsx, src/App.tsx, src/lib/quick-entry.ts, src/lib/format.ts, src/lib/api.ts:185-186, src/lib/api.ts:205-210, src-tauri/src/reminder.rs:208-216, src/index.css - keywords: ExpenseForm, DayDetail, dayLabel, amountSize, justAddedId, enter-row, scroll-fade, QUICK_AMOUNTS, groupDigits, scaleAmount, MAX_AMOUNT, defaultCategoryId, categoryAtShortcut, LAST_CATEGORY_KEY, last_category_id, SAVED_MS, hideWindow, requestSubmit, aria-keyshortcuts, focusTick, radiogroup, onDelete*
 
 # Expense Entry Form and Day Detail
 
@@ -1655,15 +2102,22 @@ ExpenseForm({ categories: Category[], spentOn: string,
               focusTick: number })
 ```
 
-Renders, top to bottom: a label row "Số tiền" with a muted hint (`k` nghìn · `tr`
-triệu); the amount input with a ₫ suffix; quick-add chips; a label row "Loại chi
-tiêu" with the hint `Alt` + số; a `radiogroup` of category chips, where only the
-**selected** chip is filled with its `categoryHue` colour (the others are outlined);
-a date field using the native picker overlay; an optional note (`maxLength=120`);
-inline error text; a submit button whose label toggles "Lưu khoản chi" /
-"Đang lưu…" from local `saving` state; and a fixed-height line under it that shows
-either the shortcut hint or the "saved" status. The layout serves
-[fast-entry-goal](../rule/fast-entry-goal.md): the keyboard path is amount → Enter.
+A kit `Card` holding a `<form aria-label="Thêm khoản chi">` (no visible heading:
+the amount field leads the card). Top to bottom: a label row "Số tiền" with the
+hint `k` nghìn · `tr` triệu in kit `Kbd` keycaps; the amount field as the hero (a
+64px filled field, right-aligned like a calculator display, `font-display` 32px
+semibold, stepping down to `text-2xl` past 11 characters and `text-xl` past 15 via
+`amountSize`, with a ₫ suffix); quick-add pills (`Button` secondary `xs`); a label
+row "Loại chi tiêu" with the hint `Alt` + số; a `radiogroup` of pill chips, where
+the **selected** chip is filled with `--primary` and the others sit on `--fill`
+(see [ui-conventions](../rule/ui-conventions.md) for why not `categoryHue`); a date
+field using the native picker overlay, labelled with `dayLabel` ("Hôm nay",
+"Hôm qua", else `dd/mm/yyyy`); an optional note (kit `Input`, `maxLength=120`); an
+inline error (kit `Alert`); the submit `Button` (`lg`, full width) whose label
+toggles "Lưu khoản chi" / "Đang lưu…" from local `saving` state; and a
+fixed-height line under it that shows either the shortcut hint or the "saved"
+status. The layout serves [fast-entry-goal](../rule/fast-entry-goal.md): the
+keyboard path is amount → Enter.
 
 **Focus.** An effect keyed on `spentOn` focuses the amount input (with
 `preventScroll`). It runs on mount, so the caret is in the amount field as soon as
@@ -1714,7 +2168,8 @@ the calendar view:
   exactly like its X button. `hideWindow` invokes the `hide_window` command — see
   [tray-and-window-lifecycle](tray-and-window-lifecycle.md). The frontend never
   closes the window itself (a lesson from the Electron period, recorded in
-  [platform-conversion](../rule/platform-conversion.md)).
+  [platform-conversion](../rule/platform-conversion.md)). In a browser tab there is
+  no tray: `hideWindow` resolves without doing anything, so Esc stops at clearing.
 
 **Default category.** On mount the form reads `api.getSettings()` once and takes
 `last_category_id` (`LAST_CATEGORY_KEY`) as the remembered category when it parses
@@ -1735,8 +2190,8 @@ remembered-category read is still pending. The server re-validates the same thin
 
 **On success** the amount and note are cleared (category and date stay), the amount
 field is refocused, and the "saved" line reads *"Đã lưu 50.000 ₫ · 🍜 Ăn uống"*
-(amount via `formatVnd`, the category's icon and name, plus `· dd/mm/yyyy` when the
-day is not today). The form then writes the category id to `last_category_id` with
+(amount via `formatVnd`, the category's icon and name, plus `· Hôm qua` or
+`· dd/mm/yyyy` from `dayLabel` when the day is not today). The form then writes the category id to `last_category_id` with
 `api.setSetting`; a failure there is swallowed on purpose — remembering the
 category is a convenience and must not turn a successful save into an error.
 
@@ -1746,25 +2201,36 @@ already a plain string, so `errorText` passes it through; the earlier `String(er
 path (which showed an `Error: ` prefix under Electron) is gone.
 
 **The saved line.** It shares one fixed-height (20px) slot under the submit button
-with the shortcut hint (`Enter` lưu · `Esc` đóng · `Ctrl+Alt+N` mở từ mọi nơi). The
-two paragraphs are stacked and cross-fade by opacity, so the button never moves.
+with the shortcut hint — desktop: `Enter` lưu · `Esc` đóng · `Ctrl+Alt+N` mở từ mọi
+nơi; web: `Enter` lưu · `Esc` xóa (no global shortcut, no window to hide). The
+two paragraphs are stacked, so the button never moves: the hint lifts 8px out as
+the confirmation rises 8px in, and back when it clears (opacity + translate on the
+spring, 440ms).
 The status paragraph has `role="status"` and is always in the DOM; the hint is
 `aria-hidden` while the status shows. The text uses the `ink` colour for contrast;
 only the check icon uses `accent`. A timer clears the line after 3 s (`SAVED_MS`).
-Motion is opacity only, and the global reduced-motion rule in `src/index.css`
-shortens it.
+Under reduced motion the global rule in `src/index.css` drops the translate and
+keeps the cross-fade.
 
 ## DayDetail
 
 ```
-DayDetail({ dateKey: string, expenses: Expense[], onDelete: (id: number) => void })
+DayDetail({ dateKey: string, expenses: Expense[], onDelete: (id: number) => void,
+            justAddedId: number | null })
 ```
 
-Header shows `longDate(dateKey)` and the day's total. With no rows it shows
-"Ngày này chưa có khoản chi nào."; otherwise a scrollable list where each row is a
-category-hued icon chip, the category name, the note (rendered only when non-empty),
-the formatted amount, and a trash button revealed on hover/focus that calls
-`onDelete(e.id)`.
+A kit `Card`; the header shows `longDate(dateKey)` and the day's total. With no
+rows it shows "Ngày này chưa có khoản chi nào."; otherwise a scrollable list (no
+row borders; a row highlights on hover) where each row is a category-hued icon
+tile, the category name, the note (rendered only when non-empty), the formatted
+amount, and a `destructive` icon `Button` revealed on hover/focus that calls
+`onDelete(e.id)` straight away, with no confirmation.
+
+The row whose id equals `justAddedId` carries `.enter-row`: it drops in 6px from
+above (towards the form it came from) and flashes `--primary-soft` once. Observed
+running on 2026-11-24 (`getAnimations()` → `enter-row`, `flash-row`). The list has
+`.scroll-fade`, so its top or bottom edge fades only when more rows are hidden
+there.
 
 It computes its own `total` by reducing the `expenses` array it was handed — it does
 **not** reuse `dayTotals` or `monthTotal`. `App.tsx` passes a filtered array, so the
@@ -1777,168 +2243,614 @@ displayed total always matches the visible rows even mid-refetch.
 - [date-and-money-formats](../data/date-and-money-formats.md)
 
 ### [behavior] Settings Screen  🟡 [inferred - verify]
-*`behavior/settings-screen.md` - The single admin surface — categories, reminder, autostart, and the data folder. - status: active - source: src/components/Settings.tsx, src-tauri/src/reminder.rs:208-226, src/lib/api.ts:59-62 - keywords: Settings, Switch, revealDataFile, reminder_time, reminder_enabled, isAutostart, dataFilePath*
+*`behavior/settings-screen.md` - The Settings view - categories, account, users, downloads, reminder and autostart - and which sections appear on the web versus the desktop. - status: active - source: src/components/Settings.tsx, src/components/Account.tsx, src/components/Downloads.tsx, src/components/Section.tsx, src/components/Footer.tsx, src-tauri/src/reminder.rs:218-237, src-tauri/src/client.rs, src/lib/api.ts:176-190 - keywords: Settings, Section, SwitchRow, AccountSection, UsersSection, Downloads, reminder_time, reminder_enabled, resetReminderToday, isAutostart, setAutostart, SYSTEM_NAME, inDesktopApp, announce, report*
 
 # Settings Screen
 
-> Four unrelated concerns on one screen; the only one with non-obvious logic is autostart, which re-reads the OS after every write.
+> Categories on the left; on the right the account, then users (admins), then either the installers (web) or the reminder and autostart (desktop). The v0.1.0 "Dữ liệu" (data file) section is gone with the local database.
+
+## Sections and where they appear
+
+| Section | Web | Desktop | Doc |
+|---|---|---|---|
+| Loại chi tiêu (categories) | yes | yes | below |
+| Tài khoản (account, sign-out, password) | yes | yes, plus the connected server URL | [sign-in-and-accounts-ui](sign-in-and-accounts-ui.md) |
+| Người dùng (admins only) | yes | yes | same |
+| Tải ứng dụng (installers) | yes | no | same |
+| Nhắc nhở (reminder) | no | yes | below |
+| Khởi động (autostart) | no | yes | below |
+
+Tray, autostart and the reminder exist only in the desktop app, so the web hides
+those sections (`api.inDesktopApp`) and does not call `isAutostart`.
 
 ## Categories
 
-Add (name required, icon optional and capped at `maxLength=4` for an emoji), inline
-edit of name + icon, and delete. A hint states that a category with existing
-expenses cannot be deleted; that guard is enforced in `src-tauri/src/db.rs`, and the
-failure arrives as a Vietnamese message through `api.errorText`. See
-[expense-and-category-rules](expense-and-category-rules.md).
+Add (name required — a blank name is refused in the component — icon optional,
+`maxLength=4`), inline edit of name + icon, delete. The hint says a category with
+expenses cannot be deleted; the server enforces it and its sentence arrives through
+`api.errorText`. Changes call `onCategoriesChanged` so the shell reloads the list.
+See [expense-and-category-rules](expense-and-category-rules.md).
 
-## Reminder
+## Reminder (desktop)
 
-A `Switch` for "Bật nhắc nhở" and a time field using the native picker overlay.
-Both persist through the generic `setSetting` call with the literal keys
-`reminder_enabled` and `reminder_time`.
+On mount `getSettings()` fills the switch (on unless `reminder_enabled === "0"`) and
+the time (default `20:00`). The switch writes `reminder_enabled` `"1"`/`"0"`; the
+time field (native picker overlay, 24-hour display) writes `reminder_time` and then
+calls `resetReminderToday()` — the per-machine "already fired today" marker in
+`client.json` is cleared so the new time can still fire today. Both are account
+settings on the server, so they follow the account to other PCs. See
+[settings-store](../data/settings-store.md).
 
-When the time changes, the screen also clears `reminder_last_fired` — otherwise a
-stamp already written today would suppress the newly chosen time until tomorrow.
-See [settings-store](../data/settings-store.md).
+## Autostart (desktop)
 
-## Autostart
+The "Khởi động cùng {SYSTEM_NAME}" switch (`Windows` when the user agent says so,
+otherwise "máy tính" — the app also ships for Linux) calls `setAutostart`, then
+re-reads `isAutostart` and shows that. The success notice is chosen from the
+*requested* value, so after a write the OS ignored the switch can show off while the
+notice says on — trust the switch. In a `tauri dev` run it registers the dev exe.
 
-The "Khởi động cùng Windows" `Switch` calls `setAutostart`, then **re-reads**
-`isAutostart` and renders that result rather than the optimistic local value.
-🟡 *Inferred:* this is defensive — showing the toggle as on when the OS disagrees
-would be worse than showing it off. Under Tauri `set_autostart` does report the
-plugin's error as a Vietnamese string (*"Không đổi được cài đặt khởi động cùng
-Windows: …"*), which the screen shows; the re-read additionally catches a write
-that "succeeded" without taking effect.
+## Banner, layout
 
-The success notice does **not** follow the re-read: it is chosen from the value the
-user *requested*, so after a write the OS ignored, the switch can show off while
-the notice still says *"Ứng dụng sẽ khởi động cùng Windows."* Trust the switch,
-not the notice.
-
-🟡 *Inferred (plugin behaviour, not in the code):* in a `tauri dev` run this
-registers `src-tauri/target/debug/quan-ly-chi-tieu.exe`, not the installed app.
-Harmless in dev, but the toggle's state there says nothing about a real install.
-
-## Data location
-
-Shows the path from `dataFilePath` and a button calling `revealDataFile()` to open
-the containing folder. That call takes no argument: `api.ts` asks Rust for the
-path (`data_file_path`) and hands it to the opener plugin's `revealItemInDir`, so
-the screen cannot point Explorer anywhere else. Verified working on 2026-11-24. See
-[ipc-contract](../interface/ipc-contract.md).
-
-## Layout note
-
-The notice/error banner renders **above** the cards on purpose: at the bottom of the
-scrolling panel it was being clipped by the window edge.
+`announce` / `report` feed one banner (kit `Alert`, success or destructive) rendered
+**above** the cards; it scrolls itself into view (smoothly unless reduced motion),
+because an action near the bottom of the right column (creating an account) would
+otherwise report out of sight. Sections are `Section` cards. From 900 px two
+columns, `minmax(0,1fr) | minmax(320px,380px)`; below that (a phone browser) one
+column. The copyright `Footer` sits at the bottom.
 
 ## Theme
 
-There is no theme control here or anywhere else. The two `Switch` instances are
-reminder and autostart only; light/dark follows `prefers-color-scheme` with no
-manual override — see [theme-tokens](../rule/theme-tokens.md).
+No theme control; light/dark follows `prefers-color-scheme` — see
+[theme-tokens](../rule/theme-tokens.md).
 
 ## See also
 
-- [ipc-contract](../interface/ipc-contract.md)
+- [sign-in-and-accounts-ui](sign-in-and-accounts-ui.md)
 - [frontend-app-shell](frontend-app-shell.md)
+- [ipc-contract](../interface/ipc-contract.md)
 
 ### [behavior] Build and Dev Helper Scripts  [confirmed]
-*`behavior/build-scripts.md` - What the two Python helpers do, and which confusing failure each guard prevents. - status: active - source: docs/scripts/build-release.py, docs/scripts/build-run-dev.py, src-tauri/tauri.conf.json - keywords: build-release.py, build-run-dev.py, app_is_running, port_in_use, make_reminder_due, dev_port, DEV_DB, NSIS_DIR, LNK1104, WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS*
+*`behavior/build-scripts.md` - What the Python helpers for dev runs and Windows release builds do, including the local dev server, and which confusing failure each guard prevents. - status: active - source: docs/scripts/build-release.py, docs/scripts/build-run-dev.py, src-tauri/tauri.conf.json, vite.config.ts - keywords: build-release.py, build-run-dev.py, is_running, port_in_use, start_dev_server, make_reminder_due, client_config_path, dev_port, DEV_DB, DEV_SERVER_DIR, target/dev-server, dev-password, --no-server, --skip-server, package_server, workspace_version, NSIS_DIR, LNK1104, WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS*
 
 # Build and Dev Helper Scripts
 
-> Two scripts that exist almost entirely for their guards: each one turns a cryptic downstream failure into a sentence you can act on.
+> `build-run-dev.py` runs the desktop app against a local dev server it starts itself; `build-release.py` builds the Windows installer and the Windows server zip. Both exist largely for their guards.
 
-Both derive the repo root from their own path (`parents[2]`), so they work from any
-working directory; both resolve `pnpm` / `cargo` with `shutil.which` rather than
-running through a shell, and reconfigure stdout/stderr to UTF-8 so Vietnamese text
-survives the Windows console. Neither puts Rust on PATH: on a machine where
-`cargo` lives only in `~/.cargo/bin`, the caller must add it first (the
-2026-11-24 runs exported it).
-
-## build-release.py
-
-Stages, aborting immediately on any non-zero exit:
-
-1. **Guard:** `quan-ly-chi-tieu.exe` must not be running (`tasklist /FI "IMAGENAME
-   eq …"`). *Prevents:* a bare `LNK1104` linker error — the running exe holds a
-   lock on its own file, and the linker's message never says so.
-2. Snapshot the mtimes of existing `*-setup.exe` files under
-   `src-tauri/target/release/bundle/nsis`.
-3. Resolve `pnpm`; run `pnpm install` if `node_modules` is missing.
-4. `cargo test --manifest-path src-tauri/Cargo.toml`, then `pnpm test` — both
-   skipped with `--skip-tests`.
-5. `pnpm build` (frontend bundle).
-6. `pnpm tauri build` (NSIS installer).
-7. Find the newest `*-setup.exe`; fail if none exists.
-8. Print its path, size in MB, and — by comparing against the step-2 snapshot —
-   whether it is actually fresh or a stale artifact from an earlier run.
-9. `--open` reveals it with `explorer.exe /select,<setup>`.
-
-| Flag | Effect |
-|---|---|
-| `--skip-tests` | skip stage 4 |
-| `--open` | reveal the installer in Explorer afterwards |
-
-Run on 2026-11-24: 14 cargo tests and 12 node tests passed and
-`Quản lý chi tiêu_0.1.0_x64-setup.exe` (≈2.9 MB) was produced. A first attempt
-failed at stage 6 because `tauri build` refuses mismatched Tauri npm/crate minors —
-see [dependency-pinning](../rule/dependency-pinning.md).
+Both derive the repo root from their own path (`parents[2]`), resolve `pnpm` /
+`cargo` with `shutil.which` (no shell), and reconfigure stdout/stderr to UTF-8 for
+Vietnamese output. Neither puts Rust on PATH (`~/.cargo/bin` on the owner's machine
+must be added by the caller).
 
 ## build-run-dev.py
 
-Runs `pnpm tauri dev`, which itself starts Vite through `beforeDevCommand` and
-rebuilds/restarts the app on a `src-tauri` edit. The dev database is
-`src-tauri/target/debug/data.db` (`DEV_DB`).
+1. Refuse `--reset-db` with `--remind-now` (the reminder settings live in the data
+   `--reset-db` deletes) and either of them with `--no-server`.
+2. **Guard:** probe the Vite port (read from `vite.config.ts`, fallback 1430) on every
+   address `localhost` resolves to — Vite binds `[::1]`, an IPv4-only probe would
+   miss it. *Prevents:* a second run dying on `strictPort` with the cause buried.
+3. `pnpm install` if `node_modules` is missing; `--reset-db` removes
+   `target/dev-server/data`; `--remind-now` runs `make_reminder_due()`.
+4. Unless `--no-server`: `start_dev_server()` — if something already listens on
+   `127.0.0.1:8787` it is reused; otherwise `cargo build -p expense-server`, create
+   `target/dev-server/downloads`, on a fresh database run
+   `create-user dev --admin --password-stdin` with the dev password `dev-password`,
+   start `serve --data target/dev-server/data --downloads target/dev-server/downloads`
+   and wait up to 5 s for the port (an early exit fails the run).
+5. `pnpm tauri dev` (with `-- -- --autostart` for `--autostart`, and
+   `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS=--remote-debugging-port=<PORT>` for
+   `--cdp[=PORT]`, default 9222).
+6. On exit or Ctrl+C the dev server it started is terminated.
 
-**Guard:** before starting, probe the Vite port across *every* address
-`socket.getaddrinfo("localhost", port)` returns. An IPv4-only probe would report the
-port free because Vite binds `[::1]`. *Prevents:* a second dev server that dies on
-`strictPort`, with the real cause buried. The port is read from `vite.config.ts`
-by regex (`port:\s*(\d+)`, fallback 1430).
+In the app, connect to `http://127.0.0.1:8787` as `dev`. The connection is stored in
+the real per-user `client.json`, shared with an installed copy of the app.
 
 | Flag | Effect |
 |---|---|
-| `--reset-db` | delete the dev database first |
-| `--autostart` | pass `--autostart` through as `tauri dev -- -- --autostart` (the first `--` is eaten by `tauri dev`) |
-| `--remind-now` | force the reminder due (below) |
-| `--cdp[=PORT]` | set `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS=--remote-debugging-port=<PORT>`, default 9222 |
+| `--reset-db` | delete the dev server's data first |
+| `--autostart` | start hidden in the tray |
+| `--remind-now` | make the reminder due (below) |
+| `--cdp[=PORT]` | expose WebView2 DevTools |
+| `--no-server` | do not start the dev server (use your own) |
 
-Also: runs `pnpm install` when `node_modules` is missing. `--reset-db` together with
-`--remind-now` is a hard error, checked before anything runs — the reminder
-settings live in the database `--reset-db` deletes. Verified 2026-11-24:
-`--cdp` brought the app up with its page on `http://127.0.0.1:9222/json`.
+**`make_reminder_due()`** (needs an existing dev database, else a warning): with
+`sqlite3` on `target/dev-server/data/server.db`, upsert `reminder_time = "00:01"` and
+`reminder_enabled = "1"` for **every** user, delete every expense dated today (all
+users), commit; then set `reminderLastFired` to `""` in `client.json`
+(`client_config_path()` mirrors Tauri's config dir: `%APPDATA%`, macOS Application
+Support, or `$XDG_CONFIG_HOME`/`~/.config`, plus the `identifier`). The reminder fires
+within 30 s of signing in.
 
-**`make_reminder_due()`** opens the dev database with `sqlite3` and: upserts
-`reminder_time = "00:01"`, upserts `reminder_enabled = "1"`, deletes the
-`reminder_last_fired` row, deletes every `expenses` row whose `spent_on` is today
-(printing the count), then commits. The app should fire within 30 seconds — see
-[reminder-scheduler](reminder-scheduler.md). Without a dev database it only prints
-a warning and the dev run continues without the reminder setup.
+## build-release.py (Windows)
 
-## The couplings to watch
+1. **Guards:** `quan-ly-chi-tieu.exe` must not run, and unless `--skip-server`
+   neither may `expense-server.exe` (`tasklist`). *Prevents:* a bare `LNK1104` — a
+   running exe locks its own file.
+2. Snapshot mtimes of `target/release/bundle/nsis/*-setup.exe`.
+3. `pnpm install` if needed; **`pnpm build` first** (the server tests serve the
+   embedded web app); then `cargo test --workspace` and `pnpm test` unless
+   `--skip-tests`.
+4. `pnpm tauri build` → NSIS setup; fail if none; compare with the snapshot to say
+   whether it is fresh.
+5. Unless `--skip-server`, `package_server(setup)`: `cargo build --release -p
+   expense-server`, stage `target/release/package/expense-server-<v>-windows-x86_64/`
+   with the exe, `downloads/<setup>`, `deploy/` and `README-server.md`, zip it. The
+   version comes from `[workspace.package]` (`workspace_version()`).
+6. Print paths and sizes; `--open` reveals the result in Explorer.
 
-- 🟢 `make_reminder_due` writes **raw SQL against the real schema** — the
-  `settings` key/value convention, the three reminder key names, and
-  `expenses.spent_on`. There is no shared constant. Renaming a **key** makes the
-  script keep exiting zero while silently failing to make the reminder fire;
-  renaming the `settings` / `expenses` table or the `spent_on` column fails
-  loudly instead (`sqlite3.OperationalError`). A schema rename should grep this
-  script as a caller.
+The Linux app and server are only built by the release workflow.
+
+## Couplings to watch
+
+- 🟢 `make_reminder_due` writes raw SQL against the server schema (`settings(user_id,
+  key, value)` with its `ON CONFLICT(user_id, key)`, `expenses.spent_on`, the two
+  reminder key strings) and the `reminderLastFired` JSON key. Renaming a key keeps it
+  exiting zero while the reminder silently does not fire; renaming a table or column
+  fails loudly.
 - 🟢 The port probe reads `vite.config.ts`, but `tauri.conf.json` hard-codes
-  `devUrl: http://localhost:1430`. Changing the Vite port alone gives a probe that
-  agrees with Vite and a webview pointed at the old, dead URL.
+  `devUrl` 1430, and the dev server address `127.0.0.1:8787` is duplicated in the
+  script, the Vite proxy and the server's `--bind` default.
 
 ## See also
 
 - [dev-and-release-commands](../rule/dev-and-release-commands.md)
-- [sqlite-schema](../data/sqlite-schema.md)
+- [server-deployment](../architecture/server-deployment.md)
 - [settings-store](../data/settings-store.md)
 
+### [behavior] Accounts, Passwords and Sessions  [confirmed]
+*`behavior/auth-and-sessions.md` - How the server hashes passwords, issues and checks session tokens for web and desktop, throttles wrong passwords, and which actions end which sessions. - status: active - source: crates/expense-server/src/auth.rs, crates/expense-server/src/api.rs, crates/expense-server/src/state.rs, crates/expense-server/src/lib.rs, crates/expense-server/tests/hardening.rs, crates/expense-server/src/cli.rs:124-178, crates/expense-core/src/store.rs, crates/expense-core/src/model.rs, crates/expense-server/tests/api.rs - keywords: argon2id, begin, succeed, LIMITER_CAPACITY, MAX_CONCURRENT_HASHES, Semaphore, verify_password, hash_password, renew_session_cookie, cookie_token, PasswordHashing, fast_for_tests, verify_blocking, dummy_hash, new_token, token_hash, SHA-256, qlct_session, HttpOnly, SameSite=Strict, Secure, Bearer, AuthUser, AdminUser, SESSION_TTL_SECS, sliding expiry, LoginLimiter, MAX_FAILURES, LOCKOUT, 429, session sweeper, change password, reset password*
+
+# Accounts, Passwords and Sessions
+
+> Accounts are created only by an administrator; passwords are argon2id; a session is a random 32-byte secret the server stores only as SHA-256, carried by an `HttpOnly` cookie on the web and a bearer header on the desktop, sliding 30 days; five wrong passwords lock a username for a minute.
+
+Describes the tree after the hardening commits `442a659` and `d913759`.
+
+## Accounts
+
+- No sign-up. The first admin is created on the server machine
+  (`expense-server create-user <name> --admin`); after that an admin creates
+  accounts from Settings → Người dùng (`POST /api/admin/users`). See
+  [server-cli](../interface/server-cli.md).
+- Usernames: trimmed, 1..=64 characters, no whitespace/control characters, unique
+  ignoring case (`COLLATE NOCASE`). Passwords: at least 8 characters, nothing else.
+- Every new account gets its own eight seeded categories and no settings.
+- There is no account deletion, rename, or admin-flag change after creation.
+
+## Passwords
+
+`PasswordHashing` builds `Argon2id` v0x13 with the crate's default costs in
+production (`fast_for_tests()` uses m=8, t=1, p=1 in tests). The stored value is the
+PHC string, so verification reads its own parameters. Hashing and verifying run on
+`spawn_blocking`. With **no stored hash** (unknown username) `verify_blocking` still
+verifies once against a fixed dummy hash, so response time does not reveal whether
+an account exists; both cases answer the same 401 *"Sai tên tài khoản hoặc mật
+khẩu."*
+
+## Tokens and how a request is authenticated
+
+- `new_token()`: 32 bytes from `OsRng`, hex (64 chars). The `sessions` row stores
+  `token_hash = hex(SHA-256(token))`; a leaked database holds no usable token.
+- `request_token`: the `Authorization: Bearer <token>` header first, else the
+  `qlct_session` cookie. Both clients may hit the same routes.
+- `AuthUser` extractor: hash the token, `store::session_user(hash, now, now + TTL)`
+  — an expired row is deleted and rejected, a live one has its `expires_at` pushed
+  to now + 30 days (`SESSION_TTL_SECS`), i.e. **sliding expiry on every
+  authenticated request**. No token / no live row → 401.
+- `AdminUser` = `AuthUser` + `is_admin`, else 403.
+
+## Web vs desktop sign-in
+
+`POST /api/auth/login` with `client: "desktop"` returns the token in the body and
+sets no cookie; otherwise it sets `qlct_session` (`Path=/; HttpOnly;
+SameSite=Strict; Max-Age=2592000`, `Secure` when `--public-url` is https) and never
+puts the token in the body, so page script cannot read it. The desktop keeps its
+token in [client-config](../data/client-config.md).
+
+**The cookie slides with the session.** `lib.rs` `renew_session_cookie` (a layer on
+the `/api` router) re-sends `Set-Cookie` with a fresh `Max-Age` on every
+**successful** `/api` response to a request that carried the cookie and no
+`Authorization` header, unless the handler set the cookie itself (sign-in,
+sign-out). A failed call (e.g. 401) renews nothing. Before `d913759` the browser
+dropped the cookie 30 days after sign-in even for an active user. Tested by
+`an_active_web_session_keeps_its_cookie_alive`.
+
+## Throttling password guesses
+
+`LoginLimiter` (`auth.rs`): an in-memory map keyed by the lower-cased, trimmed
+username, shared by sign-in and password change.
+
+1. `login` first runs `normalize_username`; a name no account can have (> 64
+   characters, whitespace, empty) gets the same 401 without a hash and without a
+   limiter entry (`oversized_usernames_are_refused_without_being_tracked`).
+2. `begin(username)` — one locked step — refuses with 429 *"Đăng nhập sai quá nhiều
+   lần. Hãy thử lại sau {n} giây."* while the name is locked, otherwise **counts the
+   attempt before the password is checked**; the attempt that reaches
+   `MAX_FAILURES` (5) sets `locked_until = now + LOCKOUT` (60 s) for the ones after
+   it. Counting first means concurrent guesses cannot exceed five
+   (`concurrent_guesses_cannot_exceed_the_lockout`).
+3. A correct password calls `succeed`, which removes the entry.
+4. `POST /auth/password` calls `begin(own username)` before checking the current
+   password and `succeed` after, so guessing from a borrowed session is throttled by
+   the same counter (`guessing_the_current_password_is_throttled_too`).
+
+Capacity: at most `LIMITER_CAPACITY` = 10 000 names; when full and a new name
+arrives, unlocked entries are dropped; if every remembered name is locked the new
+attempt gets 429 *"Máy chủ đang bận. Hãy thử lại sau."* A restart forgets
+everything — accepted: it buys an attacker one more minute per restart.
+
+**Hashing concurrency:** `AppState::verify_password` / `hash_password` take a
+permit from a `tokio::sync::Semaphore` of `min(available CPUs, 8)`
+(`MAX_CONCURRENT_HASHES`) before running argon2 on the blocking pool, so a burst of
+unauthenticated logins cannot exhaust memory (~19 MiB per run) or starve the
+database's blocking threads.
+
+## What ends a session
+
+| Action | Sessions ended |
+|---|---|
+| `POST /auth/logout` | this one (row deleted, cookie cleared with `Max-Age=0`) |
+| `POST /auth/password` (own change) | **all** of the user's sessions, then the current one is re-inserted — every other device is signed out |
+| admin reset (`POST /admin/users/{id}/password`) or CLI `reset-password` | **all** of that user's sessions |
+| 30 days without a request | expired; deleted on next use or by the hourly sweeper in `serve` |
+
+A client that then gets 401 returns to the sign-in screen (web: listeners in
+`api.ts`; desktop: the token is dropped and `auth-required` is emitted — see
+[desktop-server-connection](desktop-server-connection.md)).
+
+## Tests
+
+`tests/hardening.rs` (the four tests named above);
+`tests/api.rs`: `web_login_uses_an_httponly_cookie_and_logout_ends_it`,
+`wrong_passwords_lock_the_username_for_a_minute`,
+`only_admins_manage_accounts_and_a_reset_ends_sessions`,
+`changing_your_own_password_keeps_only_this_session`; unit tests in `auth.rs`
+(hash/verify with per-salt difference, token digests,
+`five_attempts_are_admitted_then_the_name_locks_and_a_success_resets`, cookie flags) and
+`store.rs` (`sessions_expire_slide_and_die_with_a_password_change`,
+`usernames_are_unique_ignoring_case`).
+
+## See also
+
+- [rest-api](../interface/rest-api.md)
+- [sqlite-schema](../data/sqlite-schema.md)
+- [sign-in-and-accounts-ui](sign-in-and-accounts-ui.md)
+
+### [behavior] Server HTTP Surface - Router, Web App, Downloads, Headers  [confirmed]
+*`behavior/server-http-surface.md` - How one server origin serves the API, the embedded web app with client-side routes, and the installer downloads, and which headers every response carries. - status: active - source: crates/expense-server/src/lib.rs, crates/expense-server/src/web.rs:1-54, crates/expense-server/src/downloads.rs:1-126, crates/expense-server/src/state.rs, crates/expense-server/src/cli.rs:180-242, crates/expense-server/tests/web.rs - keywords: app, Router, nest /api, fallback, web::serve, RustEmbed, index.html, SPA fallback, Cache-Control, immutable, no-cache, downloads::list, downloads::file, safe_name, content_disposition, RFC 5987, security_headers, CSP, X-Frame-Options, nosniff, Referrer-Policy, spawn_blocking*
+
+# Server HTTP Surface — Router, Web App, Downloads, Headers
+
+> One origin, three areas: `/api/...` (REST), `/downloads/<file>` (installers, public) and everything else (the React app embedded at build time, with client-side routes falling back to `index.html`); a response layer adds a same-origin CSP and three hardening headers.
+
+## Router
+
+`lib.rs` `app(state)`:
+
+1. `.nest("/api", api::router().layer(renew_session_cookie))` — see
+   [rest-api](../interface/rest-api.md). Inside, `api::router()` itself carries the
+   `json_errors` layer (every non-JSON 4xx/5xx becomes `{ "error" }` in
+   Vietnamese); outside it, `renew_session_cookie` re-sends the web cookie with a
+   fresh `Max-Age` after a successful cookie-authenticated call (see
+   [auth-and-sessions](auth-and-sessions.md));
+2. `.route("/downloads/{name}", get(downloads::file))`;
+3. `.fallback(web::serve)`;
+4. `.layer(map_response(security_headers))` over all of it.
+
+`AppState` holds the single `Mutex<Connection>`, `Config { downloads_dir,
+secure_cookie }`, the `LoginLimiter`, the hashing parameters and a semaphore of
+`min(CPUs, 8)` argon2 slots. DB work runs on `spawn_blocking` (see
+[core-store-api](../interface/core-store-api.md)).
+
+## Security headers
+
+`security_headers` sets, unless a handler already set them (`entry().or_insert`):
+
+| Header | Value |
+|---|---|
+| `Content-Security-Policy` | `default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'` |
+| `X-Content-Type-Options` | `nosniff` |
+| `X-Frame-Options` | `DENY` |
+| `Referrer-Policy` | `same-origin` |
+
+`'unsafe-inline'` for styles exists because React sets per-category tints through
+inline `style` attributes (`categoryHue`). A new external font, image host or API
+origin would be blocked by this CSP — change it deliberately.
+
+No CORS layer: the browser app is same-origin and the desktop app calls from Rust.
+
+## The embedded web app (`web::serve`)
+
+`dist/` is embedded with `rust-embed` (see
+[build-and-dev-environment](../architecture/build-and-dev-environment.md)).
+For a request path (leading `/` stripped, empty → `index.html`):
+
+1. an embedded file with that path → served with its guessed MIME type;
+2. else, if the last segment has **no dot** → a client-side route → `index.html`
+   (or 503 *"Giao diện web chưa được build…"* when `dist/` was empty at build time);
+3. else → 404 *"Không tìm thấy."* (a missing `/x.js` is a real 404).
+
+Caching: paths under `assets/` (Vite's hashed names) get `public,
+max-age=31536000, immutable`; everything else, including `index.html`, `no-cache`,
+so a new server version reaches browsers on the next load.
+
+## Downloads
+
+Public on purpose: an installer is not secret, and a new user downloads the app
+before having an account on it.
+
+- `GET /api/downloads` (`downloads::list`): plain files directly inside
+  `downloads_dir`, as `[{ name, size }]` sorted by name; names failing `safe_name`
+  and non-files are skipped; a missing folder → `[]`.
+- `GET /downloads/{name}` (`downloads::file`): `safe_name` first (non-empty, no
+  leading `.`, none of `/ \ : NUL`, not `..`) — refused before the filesystem is
+  touched; then must be a regular file; streamed with `application/octet-stream`,
+  `Content-Length`, and `Content-Disposition: attachment; filename="<ASCII
+  fallback>"; filename*=UTF-8''<percent-encoded>` so "Quản lý chi tiêu_…-setup.exe"
+  keeps its Vietnamese name. Any failure → 404 *"Không tìm thấy tệp."*
+
+## Lifecycle
+
+`serve` opens the store, builds `AppState` with production argon2 costs, spawns the
+hourly expired-session sweeper, binds, serves with graceful Ctrl+C shutdown. See
+[server-cli](../interface/server-cli.md).
+
+## Tests
+
+`tests/web.rs`: `the_web_app_is_served_with_client_side_routes` (index, a deep
+route, cache headers, `nosniff`, a missing asset 404),
+`installers_are_listed_and_served_byte_for_byte`,
+`no_downloads_folder_means_an_empty_list`; unit tests `only_plain_names_pass` and
+`vietnamese_names_survive_the_header` in `downloads.rs`. They need `dist/` built
+first.
+
+## See also
+
+- [server-deployment](../architecture/server-deployment.md)
+- [auth-and-sessions](auth-and-sessions.md)
+- [sign-in-and-accounts-ui](sign-in-and-accounts-ui.md) — the Downloads list in the UI
+
+### [behavior] Importing a v0.1.0 data.db  [confirmed]
+*`behavior/legacy-import.md` - How a single-user v0.1.0 desktop database is copied into one server account, what is matched, skipped and refused. - status: active - source: crates/expense-core/src/legacy.rs, crates/expense-core/src/store.rs, crates/expense-server/src/cli.rs:70-79, crates/expense-server/src/cli.rs:166-176, docs/deploy/server.md - keywords: import-db, import_legacy, ImportReport, is_legacy, DEVICE_SETTINGS, reminder_last_fired, categories_matched, categories_added, SQLITE_OPEN_READ_ONLY, v0.1.0, data.db*
+
+# Importing a v0.1.0 data.db
+
+> `expense-server import-db --user <name> <data.db>` copies every expense, category and account-level setting of a v0.1.0 desktop file into one existing, still-empty account, in one transaction, without touching the source file.
+
+## Why it exists
+
+v0.1.0 kept everything in `data.db` beside the installed `.exe` (by default under
+`%LOCALAPPDATA%\Quản lý chi tiêu\`). Installing 0.2.0 does not touch that file and
+the new desktop app no longer reads it; this import is the only way the old records
+reach the server. The server's own `store::open` refuses such a file as its data
+file, pointing here.
+
+## Steps (`legacy::import_legacy(conn, path, user_id)`)
+
+1. Open the source **read-only, without create** (`SQLITE_OPEN_READ_ONLY`), so a
+   mistyped path fails instead of leaving an empty file. Failure → *"Không mở được
+   tệp "{path}" để nhập. Chi tiết: …"*.
+2. Refuse a file that is not a v0.1.0 database (`is_legacy` false) → *"… không phải
+   tệp dữ liệu của bản desktop 0.1.0."*
+3. Refuse an account that already has expenses → *"Tài khoản này đã có dữ liệu chi
+   tiêu; chỉ nhập được vào tài khoản chưa có khoản chi nào."* — so running it twice
+   can never double the records.
+4. Read all categories (`sort_order, id`), expenses (by id, including
+   `created_at`) and settings; close the source.
+5. In one transaction on the server DB:
+   - **categories by name**: a name the account already has (the seeded defaults
+     have the same names) maps to that category (`categories_matched`); any other
+     name is inserted at the end of the account's order (`categories_added`);
+   - **expenses**: inserted with the re-mapped category id and the original
+     `created_at`; an expense whose category id is unknown aborts the import
+     (*"Tệp nguồn có khoản chi trỏ tới loại chi tiêu không tồn tại (id …)."*);
+   - **settings** through `put_setting`, **except** `DEVICE_SETTINGS =
+     ["reminder_last_fired"]`, which described one installation, not the account
+     (the marker now lives in each device's `client.json`);
+   - commit.
+6. Return `ImportReport { categories_added, categories_matched, expenses, settings }`;
+   the CLI prints *"Đã nhập vào "{user}": {n} khoản chi, {a} loại chi tiêu mới ({m}
+   loại trùng tên được gộp), {s} cài đặt."*
+
+The importer copies amounts and dates as stored; it does not re-run `valid_date` or
+the amount checks on old rows.
+
+The "account already has expenses" check (step 3) runs **inside** the import
+transaction (`69bd878`): with the server running (WAL), an expense written between
+the check and the inserts makes the commit fail with `SQLITE_BUSY` instead of
+mixing the two. So steps 3 and 5 are one atomic unit.
+
+## Tests
+
+`imports_every_row_onto_the_right_categories` (fixture: seeded categories in
+v0.1.0 order but different ids, one custom category, five expenses over two months,
+three settings — the device marker is not imported),
+`refuses_an_account_that_already_has_expenses`,
+`refuses_a_file_that_is_not_a_v010_database`, and in `store.rs`
+`open_refuses_a_v010_desktop_file`. 🟡 Not run against the owner's real v0.1.0
+`data.db`.
+
+## See also
+
+- [sqlite-schema](../data/sqlite-schema.md) — both schemas
+- [server-cli](../interface/server-cli.md)
+- [settings-store](../data/settings-store.md)
+
+### [behavior] Desktop App to Server Connection  [confirmed]
+*`behavior/desktop-server-connection.md` - How the desktop app signs in, normalises the server address, forwards every API call with its bearer token, and reacts to a lost session or an unreachable server. - status: active - source: src-tauri/src/client.rs, src-tauri/src/lib.rs:33-38, src-tauri/src/reminder.rs:93-143, src/lib/api.ts:46-95, src/lib/api.ts:126-159, src/lib/http.ts - keywords: Client, api_request, server_login, server_logout, connection_info, call_blocking, normalize_server_url, api_path_allowed, CallError, Unauthorized, auth-required, AUTH_REQUIRED_EVENT, error_text, unreachable, reqwest, rustls, bearer_auth, QuanLyChiTieu-Desktop*
+
+# Desktop App to Server Connection
+
+> The webview never touches the network: every API call goes through the Rust command `api_request`, which checks the path, adds `Authorization: Bearer <token>` from `client.json` and turns failures into Vietnamese sentences; a 401 drops the token and emits `auth-required`.
+
+## The `Client` state
+
+Managed Tauri state built before the builder (see [app-startup](app-startup.md)):
+a `reqwest::Client` (rustls, connect timeout 8 s, total timeout 20 s, user agent
+`QuanLyChiTieu-Desktop/<version>`, **redirects disabled** — following one would
+re-send the password or the bearer token to wherever it points), the `client.json` path, and the
+`ClientConfig` behind a mutex (see [client-config](../data/client-config.md)).
+
+## Server address normalisation
+
+`normalize_server_url(input)` (used by `server_login`):
+
+- trim; empty → *"Hãy nhập địa chỉ máy chủ."*; any inner whitespace → invalid;
+- scheme `http://` / `https://` kept (case-insensitive); any other `x://` → invalid;
+- no scheme → `http` for `localhost` or an IPv4 address, `https` for anything else
+  (a local server speaks plain HTTP; a public one sits behind the tunnel's HTTPS);
+- trailing slashes dropped; host must be ASCII alphanumeric, `.` or `-`; a port is
+  1–5 digits;
+- invalid → *"Địa chỉ máy chủ không hợp lệ. Ví dụ: https://chitieu.example.com"*.
+
+So `chitieu.example.com/` → `https://chitieu.example.com`, `localhost:8787` →
+`http://localhost:8787`. IPv6 literals are not accepted.
+
+## Sign-in (`server_login`)
+
+POST `{base}/api/auth/login` with `client: "desktop"`. The reply must be JSON:
+a non-JSON 5xx is reported with `error_text`, any other non-JSON reply or a JSON
+reply without both `token` and `user` → *"{base} không phải máy chủ Quản lý chi
+tiêu."* (guards against typing the address of some other site). A non-2xx JSON
+reply shows the server's own `error`. On success `serverUrl`, `token` and `user` are
+saved and the `User` is returned. A network failure → *"Không kết nối được máy chủ
+{base}. Kiểm tra mạng, hoặc máy chủ có đang chạy không."*
+
+## Every other call (`api_request(method, path, body)`)
+
+1. `api_path_allowed(path)`: an **allow-list** — must start with `/api/`, every
+   character in `[A-Za-z0-9-._~%/]`, and no segment after `/api/` empty, `.`, `..`
+   or containing `%2e` (any case). Else *"Đường dẫn API không hợp lệ."* An
+   allow-list because the URL parser drops tabs and newlines before resolving dot
+   segments, so a deny-list on the raw string could be walked around
+   (`/api/.	./x` → `/api/../x`). The proxy cannot be steered at another host,
+   a query or a non-API path.
+2. `Client::call`: no token → `Unauthorized("Chưa đăng nhập máy chủ.")`; method
+   parsed; JSON body attached when present; send with `bearer_auth`.
+3. Response: **401** → clear `token` and `user` in `client.json` **only if the
+   stored token is still the one this call sent** (a slow call, e.g. the reminder's,
+   must not sign out a newer session), return `Unauthorized`; other non-2xx → `error_text`; empty 2xx body → `null`; else the
+   parsed JSON (unparsable → *"Máy chủ trả về dữ liệu không đọc được."*).
+4. `api_request` maps `Unauthorized` to an emitted `auth-required` event **and** a
+   rejected promise with the message; `Other` to a rejected promise.
+
+`error_text(base, status, body)` mirrors the web's `errorFromResponse`
+(`src/lib/http.ts`): the server's `{ "error" }` string first; else 401 → *"Phiên
+đăng nhập đã hết hạn. Hãy đăng nhập lại."*, 502–504 or 530 (Cloudflare's origin
+down) → *"Không kết nối được máy chủ {base}. Máy chủ có thể đang tắt."*, anything
+else → *"Máy chủ trả về lỗi {status}."* A proxy's HTML page never reaches the screen.
+
+## Sign-out and other commands
+
+- `server_logout`: best-effort `POST /api/auth/logout`, then clear `token` and
+  `user` — the server URL stays so signing in again needs only the account.
+- `connection_info`: `{ serverUrl, user }`, `user` only when a token exists; the
+  frontend uses it at start (`currentUser`) and to prefill the server field.
+- `reset_reminder_today`: clear `reminderLastFired` (see
+  [reminder-scheduler](reminder-scheduler.md)).
+- `call_blocking(app, method, path)`: for the reminder thread; runs `Client::call`
+  on Tauri's async runtime and also emits `auth-required` on a 401.
+
+## Offline behaviour
+
+There is no local cache or queue. Without a connection every load and save fails
+with the "Không kết nối được máy chủ" sentence; the entry form keeps what was typed.
+The reminder skips the tick (logged to stderr) and tries again 30 s later.
+
+## Tests
+
+`server_urls_get_a_scheme_and_lose_trailing_slashes`,
+`only_api_paths_pass_the_proxy`,
+`config_round_trips_and_a_missing_or_broken_file_is_empty` (client.rs). The
+network path itself has no automated test; 🟡 it has not been exercised against a
+server behind a real Cloudflare Tunnel.
+
+## See also
+
+- [ipc-contract](../interface/ipc-contract.md)
+- [auth-and-sessions](auth-and-sessions.md)
+- [renderer-events](../interface/renderer-events.md)
+
+### [behavior] Sign-in, Account and Downloads Screens  [confirmed]
+*`behavior/sign-in-and-accounts-ui.md` - What the Login screen, the Account and Users sections and the Downloads list do on web and desktop, and how they validate before calling the server. - status: active - source: src/components/Login.tsx, src/components/Account.tsx, src/components/Downloads.tsx, src/components/Section.tsx, src/lib/downloads.ts, src/lib/downloads.test.js, src/lib/api.ts:126-174, src/App.tsx:55-76 - keywords: Login, AccountSection, UsersSection, Downloads, Section, SwitchRow, Field, PASSWORD_MIN, platformOf, PLATFORM_LABEL, fileSize, sortForPlatform, autoComplete, current-password, inDesktopApp, signOut, changePassword, resetUserPassword, createUser*
+
+# Sign-in, Account and Downloads Screens
+
+> A sign-in card gates the whole app; Settings gains "Tài khoản" for everyone, "Người dùng" for admins, and on the web "Tải ứng dụng" with the installers the server offers, the visitor's platform first.
+
+## Login (`Login.tsx`)
+
+Shown by `App` whenever there is no signed-in user (see
+[frontend-app-shell](frontend-app-shell.md)).
+
+- **Fields:** on the desktop, "Địa chỉ máy chủ" (`type="url"`, hint "Ví dụ:
+  https://chitieu.example.com", prefilled from `connection().serverUrl`), then
+  "Tên tài khoản" (`autoComplete="username"`, autofocused) and "Mật khẩu"
+  (`autoComplete="current-password"`). Visible labels and standard autocomplete
+  tokens so password managers fill them; paste is never blocked.
+- **Checks before calling:** desktop with an empty server → *"Hãy nhập địa chỉ máy
+  chủ."*; empty username or password → *"Hãy nhập tên tài khoản và mật khẩu."*
+- **Submit:** `api.login(username, password, serverUrl)` (desktop →
+  `server_login`; web → `POST /api/auth/login` with 401 not broadcast). Busy label
+  *"Đang đăng nhập…"*; on failure the server's sentence is shown and the password
+  field is cleared.
+- Footer note: no account or forgotten password → ask the server's admin (there is
+  no self-service reset).
+- **Web only:** a second card "Ứng dụng cho máy tính" with the `Downloads` list,
+  because a first-time visitor often came to get the desktop app.
+- The page scrolls inside `<main>` so a short window still reaches the button
+  (from 900 px up the body never scrolls).
+
+## Account section (`AccountSection`)
+
+Everyone sees it in Settings: the username (plus "Quản trị" badge for admins), on
+the desktop the connected server URL, a sign-out button and a change-password form
+(current, new, repeat). `PASSWORD_MIN = 8` mirrors the server's minimum so the hint
+is honest; the form flags a too-short new password and a mismatch inline and does
+not submit while either holds. Success clears the fields and announces that other
+devices were signed out (the server ends every other session — see
+[auth-and-sessions](auth-and-sessions.md)). Sign-out calls `api.logout()`, ignores
+its failure (the session may already be gone) and returns to Login.
+
+## Users section (`UsersSection`, admins only)
+
+Lists accounts (`listUsers`, "(bạn)" marks oneself, "Quản trị" badge), creates one
+(name, password, admin switch → `createUser`, then reloads the list) and sets a new
+password for one (`resetUserPassword`, announced as signing that account out
+everywhere). Hint: every account has its own ledger; there is no free sign-up.
+Errors and notices go to the Settings banner through `report` / `announce`.
+
+## Downloads list (`Downloads.tsx`, web only)
+
+Fetches `GET /api/downloads` through `api.listDownloads()` (always `fetch`; the list
+is public), sorts with `sortForPlatform(list, navigator.userAgent)` and renders one
+row per file: a platform label, the file name and size, and a plain
+`<a href="/downloads/<encoded name>" download>` "Tải về" button so the browser
+handles the download. Empty list → *"Máy chủ chưa có bộ cài nào…"*; loading and
+error states are inline text.
+
+`src/lib/downloads.ts` (import-free, tested in `downloads.test.js`):
+
+| Helper | Rule |
+|---|---|
+| `platformOf(name)` | `.exe`/`.msi` → windows; `.deb`/`.appimage`/`.rpm` → linux; else other |
+| `PLATFORM_LABEL` | Windows / Linux / "Tệp khác" |
+| `fileSize(bytes)` | B, KB, MB with at most one decimal and the `vi-VN` comma (`2,8 MB`) |
+| `sortForPlatform(files, ua)` | the visitor's platform first (Android's "Linux" UA is treated as other), stable within groups |
+
+## Shared layout pieces (`Section.tsx`)
+
+`Section` (titled card with a hint), `SwitchRow` (label + `Switch` bound by id) and
+`Field` (label, control, optional hint with an id for `aria-describedby`) — used by
+Settings, Account and Login so the sections look alike.
+
+## See also
+
+- [settings-screen](settings-screen.md)
+- [desktop-server-connection](desktop-server-connection.md)
+- [rest-api](../interface/rest-api.md)
+
 ### [rule] Fast, Clean Expense Entry  [confirmed]
-*`rule/fast-entry-goal.md` - The product goal every change is judged against - logging an expense must be fast, keyboard-only and uncluttered. - status: active - source: conversation, src/components/ExpenseForm.tsx, src/lib/quick-entry.ts, src-tauri/src/lib.rs:8-33, src-tauri/src/lib.rs:100-109, src-tauri/src/reminder.rs:198-206 - keywords: product goal, input time, fast entry, keyboard-first, quick capture, clean UI, Ctrl+Alt+N*
+*`rule/fast-entry-goal.md` - The product goal every change is judged against - logging an expense must be fast, keyboard-only and uncluttered. - status: active - source: conversation, src/components/ExpenseForm.tsx, src/lib/quick-entry.ts, src-tauri/src/lib.rs:6-31, src-tauri/src/lib.rs:65-74, src-tauri/src/reminder.rs:208-216 - keywords: product goal, input time, fast entry, keyboard-first, quick capture, clean UI, Ctrl+Alt+N*
 
 # Fast, Clean Expense Entry
 
@@ -2014,162 +2926,189 @@ this goal decides between their suggestions when they conflict.
 - [ui-conventions](ui-conventions.md)
 
 ### [rule] Errors Are Vietnamese Sentences  [confirmed]
-*`rule/vietnamese-error-strings.md` - Every failure that can reach a user is a finished Vietnamese sentence, not a code. - status: active - source: src-tauri/src/db.rs, src-tauri/src/reminder.rs:198-226, src-tauri/src/lib.rs:35-69, src/lib/api.ts:85-90, src/App.tsx, src/components/ExpenseForm.tsx:194-223, src/components/Settings.tsx:84-92 - keywords: errorText, Result String, sql_err, with_conn, role alert, setSetting, hideWindow*
+*`rule/vietnamese-error-strings.md` - Every failure that can reach a user is a finished Vietnamese sentence, from the store through HTTP and the desktop proxy to the screen. - status: active - source: crates/expense-core/src/store.rs, crates/expense-core/src/model.rs, crates/expense-server/src/error.rs, crates/expense-server/src/api.rs, crates/expense-server/src/cli.rs, src-tauri/src/client.rs, src-tauri/src/reminder.rs:208-237, src/lib/http.ts, src/lib/api.ts:205-210, src/App.tsx, src/components/ExpenseForm.tsx, src/components/Settings.tsx:62-70 - keywords: errorText, errorFromResponse, error_text, ApiError, from_store, json_errors, Result String, sql_err, role alert, NETWORK_ERROR, Lỗi máy chủ*
 
 # Errors Are Vietnamese Sentences
 
-> Every Rust command returns `Result<_, String>` where the error is a finished Vietnamese sentence meant for direct display; anything else arriving at the webview is a bug.
+> The store returns `Result<_, String>` with a finished Vietnamese sentence; the server carries it as `{ "error": "…" }` with a matching status; both clients unwrap it back to the bare string; anything else reaching the screen is a bug.
 
-## The convention
+## The chain
 
-Every error `db.rs` and `reminder.rs` return to the webview is a `String` holding a
-complete sentence a user can act on — never an error code, never an enum, never
-English. Where it helps, the message names the offending value or path and
-suggests the fix (the database-open failure names the folder and suggests
-reinstalling somewhere writable).
+1. **Store / model** (`expense-core`): every user-facing failure is a complete
+   sentence, naming the value and the fix where useful (*"Không thể xóa: còn {n}
+   khoản chi thuộc loại này. Hãy xóa hoặc đổi loại …"*). Driver errors become
+   *"Lỗi cơ sở dữ liệu: …"* (`sql_err`).
+2. **Server** (`error.rs`): `ApiError::from_store` picks the status from stable
+   phrases (*Lỗi cơ sở dữ liệu* → 500, *Không tìm thấy* → 404, *đã tồn tại* → 409,
+   else 400) and renders `{ "error": message }`. **5xx detail is logged, never
+   shown:** the client gets *"Lỗi máy chủ. Hãy thử lại sau."* `json_errors` turns
+   axum's own non-JSON rejections into Vietnamese JSON too. See
+   [rest-api](../interface/rest-api.md).
+3. **Browser** (`src/lib/http.ts`): `errorFromResponse` returns the `error` string,
+   or a Vietnamese fallback by status (401, 502–504/530 "server down", otherwise
+   *"Máy chủ trả về lỗi {status}."*); a failed `fetch` is `NETWORK_ERROR`.
+4. **Desktop** (`client.rs`): `error_text` applies the same rules with the server
+   address in the sentence; network failures say *"Không kết nối được máy chủ
+   {base}…"*; the command rejects with the plain string.
+5. **Screen**: `api.errorText(e)` — a string passes through, an `Error` gives its
+   `message`, anything else a generic Vietnamese fallback.
 
-Internal failures are wrapped the same way: `sql_err` formats any rusqlite error as
-*"Lỗi cơ sở dữ liệu: {e}"*; a poisoned connection mutex becomes *"Cơ sở dữ liệu
-đang bị khóa."* (`with_conn!`); plugin failures in `hide_window`, `is_autostart`
-and `set_autostart` are prefixed with a Vietnamese sentence before the detail.
+A proxy's HTML error page (Cloudflare when the origin is down) must never reach
+the screen; both clients check for JSON first.
 
-## Carrying the message across IPC
+**The phrase vocabulary is load-bearing twice**: tests assert it with `contains`,
+and `from_store` maps it to HTTP statuses. Rewording *"Không tìm thấy…"* or *"…đã tồn
+tại"* changes an API status. Treat a message edit as a contract change.
 
-Tauri rejects the `invoke` promise with the command's `Err` value itself, so the
-webview receives the bare Vietnamese string — no wrapper, no `Error:` prefix.
-Observed on 2026-11-24 for a duplicate category name (`typeof e === "string"`).
-There is no envelope to maintain; see [ipc-contract](../interface/ipc-contract.md).
+## Desktop-only and CLI messages
 
-One failure never reaches the webview at all: a database that will not open (or
-settings that cannot be seeded) fails in `run()` before the builder exists. `fatal`
-shows that Vietnamese message in a native message box and exits — a release build
-has no console — see [app-startup](../behavior/app-startup.md).
+Plugin failures in `hide_window`, `is_autostart`, `set_autostart` are prefixed
+Vietnamese sentences (*"…khởi động cùng hệ thống: …"* since the Linux build — no
+longer "cùng Windows"). The server CLI prints *"Lỗi: {message}"* and exits 1.
 
 ## The frontend gate
 
-`api.errorText(e)` is the one place a rejection is turned into display text. A
-`string` rejection *is* the message; an `Error` object contributes its `.message`;
-anything else falls back to a generic Vietnamese "unknown error".
+`App.tsx` routes load and delete failures into its `error` state (`role="alert"`).
+`Settings.tsx` routes every failure through `report()` into a banner shared with
+`announce()`. `ExpenseForm.tsx` shows `api.errorText(err)` for a rejected save.
+`Login.tsx` shows the server's sentence for a failed sign-in.
 
-`App.tsx` routes its load and delete failures through it into an `error` string
-rendered with `role="alert"`. `Settings.tsx` routes every failure through a local
-`report()` helper that calls `errorText`, and renders the result in a shared
-error/notice line with `role="status"`. `ExpenseForm.tsx` keeps its own `error`
-string, rendered with `role="alert"`, and fills it with `api.errorText(err)` when a
-save is rejected.
-
-Do not format a backend error inside a component — add it in Rust, or route the
-rejection through `errorText`.
-
-**Exception: checks made before any call.** A component may set its own Vietnamese
-message when it refuses input without calling Rust at all: the amount and category
-checks in `ExpenseForm` and the blank-name check when adding a category in
-`Settings`. Those strings are written in the component.
+**Exception — checks made before any call:** a component may write its own
+Vietnamese message when it refuses input without calling the server (amount and
+category in the entry form, a blank category name, the login form's empty fields,
+the password form's length/mismatch hints).
 
 ## Deliberately silent
 
-Not violations, but worth knowing:
+- the remembered-category write after a save, and `hideWindow()` on Esc;
+- `takePendingInput()` on mount; the window-focus category refresh;
+- sign-out ignores a failed `logout` call (the session may already be gone);
+- the reminder thread logs failures to stderr in English (`reminder tick failed:
+  …`); a signed-out tick is not logged at all; a failed global-shortcut
+  registration is one stderr line.
 
-- after a successful save the form writes the remembered category with
-  `setSetting` and swallows a failure — a convenience write must not turn a saved
-  expense into an error; the same for `hideWindow()` on Esc. See
-  [expense-entry-form](../behavior/expense-entry-form.md);
-- `App.tsx` calls `takePendingInput()` on mount with an empty `catch`, so a failure
-  there shows nothing;
-- the reminder thread prints a failed tick to stderr in English
-  (`reminder tick failed: …`), and a global-shortcut registration failure likewise
-  — developer signals with no user-facing surface.
+## No i18n
 
-## Consequences to keep in mind
-
-- **Some messages are load-bearing for tests.** The Rust tests match substrings for
-  the delete guard (`"Không thể xóa"`) and duplicate names (`"đã tồn tại"`), so
-  rewording those fails `cargo test`. That is intentional — see
-  [testing-conventions](testing-conventions.md).
-- **Rewording is a user-visible change.** Treat a message edit as a UI change, not
-  a refactor.
-- **There is no i18n layer.** The app is Vietnamese-only; the NSIS installer offers
-  Vietnamese and English (`languages`), but the application itself does not.
+The app, the web app and the server CLI are Vietnamese-only. The NSIS installer
+offers Vietnamese and English, the application does not.
 
 ## See also
 
-- [ipc-contract](../interface/ipc-contract.md) — the exact strings per command
-- [expense-and-category-rules](../behavior/expense-and-category-rules.md)
+- [rest-api](../interface/rest-api.md)
+- [ipc-contract](../interface/ipc-contract.md)
+- [testing-conventions](testing-conventions.md)
 
 ### [rule] Theme Tokens and Global CSS  [confirmed]
-*`rule/theme-tokens.md` - The semantic colour tokens every component must use, and the global rules in index.css. - status: active - source: src/index.css - keywords: --canvas, --surface, --border, --text, --primary, --accent, --danger, --heat, @theme inline, prefers-color-scheme, call-attention*
+*`rule/theme-tokens.md` - The semantic colour, elevation and motion tokens every component must use, and the global rules in index.css. - status: active - source: src/index.css - keywords: --canvas, --surface, --surface-raised, --fill, --border, --text, --primary, --accent, --danger, --heat, --elevation-card, --ease-spring, --press-scale, --travel, @theme inline, prefers-color-scheme, prefers-reduced-motion, prefers-contrast, press, enter-month, enter-row, scroll-fade, call-attention*
 
 # Theme Tokens and Global CSS
 
-> One set of semantic tokens defined twice — light and dark — and mapped into Tailwind at runtime, so no component ever writes a hex value.
+> One set of semantic tokens defined twice (light and dark) and mapped into Tailwind at runtime, so no component ever writes a hex value. The palette follows Apple's grouped-content look.
 
 ## The tokens
 
-`:root` defines the raw values; a `@media (prefers-color-scheme: dark)` block
+`:root` defines the raw values (with `color-scheme: light dark`, so native pickers
+and scrollbars follow the scheme); a `@media (prefers-color-scheme: dark)` block
 redefines the same names.
 
-| Token | Role |
+| Token | Light / dark | Role |
+|---|---|---|
+| `--canvas` | `#f5f5f7` / `#000000` | page background |
+| `--surface` | `#ffffff` / `#1c1c1e` | cards |
+| `--surface-2` | `#ebebf0` / `#2c2c2e` | filled inputs, the data-path box |
+| `--surface-raised` | `#ffffff` / `#636366` | the segmented-control thumb |
+| `--fill` / `--fill-strong` | `rgba(118,118,128,.12/.2)` / `(.24/.32)` | translucent neutral fills for controls (secondary buttons, chips, segmented track, hovers); they adapt to whatever they sit on |
+| `--border` | `rgba(60,60,67,.14)` / `rgba(255,255,255,.1)` | hairlines (kbd keycaps) |
+| `--text` / `--text-muted` | `#1d1d1f` `#6a6a6f` / `#f5f5f7` `#98989d` | body and secondary text |
+| `--primary` / `--on-primary` | `#0066cc` / `#0071e3`, white on both | action and selection |
+| `--primary-soft` | `#e5f0fb` / `#0f2742` | the just-saved row flash |
+| `--accent` | `#1d7533` / `#30d158` | green: "spending went down", success |
+| `--danger` | `#d70015` / `#ff453a` | red: destructive actions, "spending went up" |
+| `--heat` | `0, 102, 204` / `10, 132, 255` | an `"R, G, B"` triple, **not** a hex, so it fits `rgba(var(--heat), α)` for calendar shading and the call-attention ring |
+| `--elevation-card` / `--elevation-raised` | soft shadows / a 1px white hairline and a deep shadow | card lift and thumb lift; in the dark, depth reads from lightness |
+
+**Contrast is part of the token contract.** Every text pairing is ≥ 4.5:1 in both
+schemes, white on `--primary` included (5.57 light, 4.70 dark), and `--primary` is
+≥ 3:1 against `--surface` so focus and selection rings stay visible. That is why the
+dark primary is `#0071e3`, not Apple's `#0a84ff` (white on it is only 3.65:1), and
+why light `--accent` / `--text-muted` are a shade darker than Apple's. Ratios were
+computed on 2026-11-24; re-check them when changing a value.
+
+`@theme inline` maps Tailwind names onto the custom properties, so utilities resolve
+at **runtime**: `--color-canvas`, `-surface`, `-surface-2`, `-surface-raised`,
+`-fill`, `-fill-strong`, `-primary`, `-primary-soft`, `-on-primary`, `-accent`,
+`-danger`, plus two renames: `--border` → `--color-line` and `--text` →
+`--color-ink` (`--text-muted` → `--color-ink-muted`). So the utilities are
+`border-line`, `text-ink`, `text-ink-muted`; there is no `border-border` or
+`text-text`. Elevations map to `shadow-card` and `shadow-raised`. `--heat` has no
+Tailwind mapping; it is used only through `rgba(var(--heat), α)`.
+
+## Type
+
+`--font-sans`: Segoe UI Variable **Text** → Segoe UI → system-ui. `--font-display`
+(`font-display` utility): Segoe UI Variable **Display**, for the big numbers and
+titles (≥ 20px). Windows 11's own face, cut per optical size.
+
+Tracking is size-specific, baked into the scale with Tailwind's
+`--text-*--letter-spacing`: `text-xs` +0.01em, `text-lg` −0.01em, `text-xl`
+−0.012em, `text-2xl` −0.016em, `text-3xl` −0.02em (line-height 1.1). Components do
+not add `tracking-*` on top, except the amount field (−0.02em at 32px).
+
+## Motion
+
+| Token / rule | What it does |
 |---|---|
-| `--canvas` / `--surface` / `--surface-2` | page and card backgrounds |
-| `--border` | hairlines |
-| `--text` / `--text-muted` | body and secondary text |
-| `--primary` / `--primary-soft` / `--on-primary` | the blue action colour |
-| `--accent` | green — "spending went down", positive states |
-| `--danger` | red — destructive actions, "spending went up" |
-| `--heat` | an `"R, G, B"` triple, **not** a hex — so it can go inside `rgba(var(--heat), α)` for the calendar shading |
+| `--ease-spring` (`ease-spring`) | a critically damped spring (Apple damping 1.0) sampled into `linear()`. Its shape depends only on ωt, so it pairs with **440ms** for Apple response 0.3s (`duration-440`) |
+| `@utility press` | press feedback on pointer-down: `scale: var(--press-scale)` in 100ms ease-out, springs back on release. Owns the element's whole `transition`, so a `press` element carries no other transition utility |
+| `.enter-month` | the new month grid fades in from `--from-x` (±16px, set by `Calendar`) |
+| `.enter-row` | a just-saved row drops 6px in from above and flashes `--primary-soft` once (1.4s) |
+| `.scroll-fade` | scroll-edge mask: a 20px fade only at an edge with more content past it, driven by `animation-timeline: scroll(self)` over two `@property` lengths; no fade when the list does not overflow |
+| `.call-attention` | pulses a `--heat` box-shadow ring twice when the amount field is summoned by Ctrl+N, the reminder or Ctrl+Alt+N |
 
-A separate `@theme inline` block maps Tailwind utility colour names
-(`--color-surface`, `--color-ink`, `--color-ink-muted`, `--color-primary`, …) onto
-those custom properties, so classes like `bg-surface` and `text-ink-muted` resolve
-at **runtime** rather than being baked at build time. That is what lets one
-stylesheet serve both schemes with no class toggling.
-
-Two tokens are renamed on the way into Tailwind: `--border` becomes
-`--color-line` and `--text` becomes `--color-ink` (with `--text-muted` as
-`--color-ink-muted`). So the utilities are `border-line`, `text-ink` and
-`text-ink-muted` — there is no `border-border` or `text-text`. The other tokens keep
-their names (`--color-canvas`, `--color-surface-2`, `--color-accent`, …). `--heat`
-has no Tailwind mapping at all; it is only used through `rgba(var(--heat), α)`.
-
-Font stack `--font-sans`: Segoe UI Variable Text → Segoe UI → system-ui →
-sans-serif.
-
-## Light/dark
-
-`prefers-color-scheme` is the **only** mechanism. There is no `data-theme`
-attribute, no toggle control, no `localStorage` read anywhere in `src/`. If a manual
-override is ever wanted, it has to be added — it is not lying dormant.
+Keyframes multiply their travel by `--travel`, so a single knob turns slides into
+cross-fades.
 
 ## Global rules
 
 | Rule | Why |
 |---|---|
 | `.money { font-variant-numeric: tabular-nums }` | amounts line up in columns |
-| `body { overflow: hidden }` | the window is chrome-less content only; the page itself never scrolls, panels do |
-| `:focus-visible` always visible, only restyled | keyboard navigation stays usable |
-| thin themed scrollbars | match the surface colours |
-| `prefers-reduced-motion` collapses all durations | animation is opt-out at the OS level |
-| `.call-attention` keyframe | pulses a `box-shadow` ring in `--heat` when the amount field is summoned by Ctrl+N or the reminder |
+| `body { overflow: hidden }` | the window is chrome-less content only; panels scroll, the page never does |
+| `:focus-visible` 2px `--primary` outline, offset 2px | keyboard focus always visible. It is unlayered, so it beats Tailwind's layered `outline-none`; it no longer forces a radius, so the ring follows each control's own corners |
+| thin scrollbars in `--fill-strong` | match the surfaces |
+| `prefers-reduced-motion: reduce` | `--press-scale: 1`, `--travel: 0`, and every transition keeps only colour, background, border, opacity and box-shadow (`!important`). Feedback stays; travel goes: slides become cross-fades, thumbs jump |
+| `prefers-contrast: more` | stronger `--border` and fills, cards get a visible 1px outline (per scheme) |
+
+Light/dark: `prefers-color-scheme` is the **only** mechanism. No `data-theme`
+attribute, no toggle, no `localStorage` read anywhere in `src/`. Tailwind's `dark:`
+variant also follows the media query, but components should not need it: a token
+carries both values.
 
 ## See also
 
 - [ui-conventions](ui-conventions.md)
-- [calendar-month-view](../behavior/calendar-month-view.md) — the `--heat` consumer
+- [ui-kit](ui-kit.md): the shadcn/ui components that consume these tokens
+- [calendar-month-view](../behavior/calendar-month-view.md), the `--heat` consumer
 
 ### [rule] UI Conventions  [confirmed]
-*`rule/ui-conventions.md` - Three cross-component conventions: category colour, the native picker overlay, and money display. - status: active - source: src/lib/format.ts:89-93, src/lib/picker.ts:10-28, src/components/ExpenseForm.tsx, src/components/Settings.tsx - keywords: categoryHue, CATEGORY_HUES, openPicker, openPickerOnKey, showPicker, formatVnd, compactVnd*
+*`rule/ui-conventions.md` - Cross-component conventions: category colour, the native picker overlay, money display, and building on the UI kit. - status: active - source: src/lib/format.ts, src/lib/picker.ts:10-28, src/components/ExpenseForm.tsx, src/components/DayDetail.tsx, src/components/Settings.tsx, src/components/ui/button.tsx - keywords: categoryHue, CATEGORY_HUES, openPicker, openPickerOnKey, showPicker, formatVnd, compactVnd, components/ui, kit*
 
 # UI Conventions
 
-> Three small rules that are easy to break by writing a component the obvious way instead of the way this app already does it.
+> Small rules that are easy to break by writing a component the obvious way instead of the way this app already does it.
 
 ## A category's colour is derived, not stored
 
 There is no colour column on `categories`. `categoryHue(id)` indexes a fixed hue
 palette — `[214, 152, 25, 340, 265, 190, 45, 0]` — with `abs(id - 1) % 8`, and every
-use renders it as `hsl(hue 65% 42%)`: with an alpha (`/ 0.18`) for the tinted icon
-backgrounds in the day list and Settings, and opaque for the selected chip in the
-entry form.
+use renders it as `hsl(hue 65% 42% / 0.16)`: the tinted icon tiles in the day list
+and in Settings.
+
+The **selected chip in the entry form does not use it** (since 2026-11-24). White
+text on `hsl(hue 65% 42%)` measured 2.76:1 (hue 152), 3.10:1 (45) and 3.31:1 (190),
+and no single HSL lightness brings every hue to 4.5:1; the selected chip is filled
+with `--primary` instead (≥ 4.7:1 in both schemes), and the emoji tells the
+categories apart.
 
 The effect: a category keeps the same accent everywhere (day list, form chips,
 settings) with nothing persisted, and the eight seeded categories each get a
@@ -2198,6 +3137,10 @@ everywhere else. The workaround, in `src/lib/picker.ts`:
 those exceptions are swallowed on purpose. Used by the date field in `ExpenseForm`
 and the reminder time field in `Settings`.
 
+The overlay input is `opacity-0`, so its own focus outline is invisible too. The
+wrapper draws the ring instead (`focus-within:outline-2 outline-offset-2
+outline-primary`), which keeps keyboard focus visible on these two fields.
+
 ## Money is formatted by the helpers, never inline
 
 `formatVnd` for anything with room, `compactVnd` for calendar cells. Do not call
@@ -2205,171 +3148,158 @@ and the reminder time field in `Settings`.
 `"1,25tr"` compact form all live in `src/lib/format.ts`. Any element showing an
 amount also carries the `.money` class for tabular figures.
 
+## Styled elements come from the kit
+
+Buttons, text inputs, labels, cards, switches, the view switcher, keycaps, banners
+and pills are the shadcn/ui components in `src/components/ui/`, never re-styled
+`<button>`s per screen. See [ui-kit](ui-kit.md) for the list and its exceptions
+(the category radiogroup, the picker overlays).
+
 ## See also
 
+- [ui-kit](ui-kit.md)
 - [theme-tokens](theme-tokens.md)
 - [ui-design-skills](ui-design-skills.md)
 - [date-and-money-formats](../data/date-and-money-formats.md)
 - [expense-entry-form](../behavior/expense-entry-form.md)
 
 ### [rule] Dev and Release Commands  [confirmed]
-*`rule/dev-and-release-commands.md` - Which command to run for which job, and when to prefer the Python helper. - status: active - source: package.json, src-tauri/tauri.conf.json, docs/scripts/build-release.py, docs/scripts/build-run-dev.py, docs/scripts/bump-version.py - keywords: pnpm tauri dev, pnpm tauri build, pnpm build, pnpm test, cargo test, cargo fmt, cargo clippy, build-release.py, build-run-dev.py, --cdp*
+*`rule/dev-and-release-commands.md` - Which command to run for which job - desktop, web, server - and when to prefer the Python helper. - status: active - source: package.json, vite.config.ts, src-tauri/tauri.conf.json, Cargo.toml, crates/expense-server/src/cli.rs, docs/scripts/build-release.py, docs/scripts/build-run-dev.py, docs/scripts/bump-version.py - keywords: pnpm tauri dev, pnpm tauri build, pnpm dev, pnpm build, pnpm test, cargo test --workspace, cargo fmt --all, cargo clippy --workspace, cargo run -p expense-server, build-release.py, build-run-dev.py, --no-server, --cdp*
 
 # Dev and Release Commands
 
-> The raw commands work, but the two Python helpers are the sanctioned path — they add the guards that turn a cryptic failure into a sentence.
+> Build the frontend first, then work from the repo root: one Cargo workspace, one `target/`. The Python helpers are the sanctioned path for running the desktop app and for Windows release builds.
 
-## Raw commands
+## Raw commands (repo root)
 
 ```
-pnpm install                     # frontend dependencies
-pnpm tauri dev                   # run the whole app in dev (starts Vite itself)
-pnpm build                       # tsc + vite build — frontend check only, not an app build
-pnpm test                        # node --test over src/lib/*.test.js
-cd src-tauri && cargo test       # the Rust tests
-cd src-tauri && cargo fmt --check && cargo clippy --all-targets -- -D warnings
-pnpm tauri build                 # release build + NSIS installer
-pnpm tauri icon app-icon.svg     # regenerate the icon set
+pnpm install
+pnpm build                          # tsc + vite -> dist/ (also what the server embeds)
+pnpm test                           # node --test over src/lib/*.test.js
+cargo test --workspace              # core, server (needs dist/), desktop
+cargo fmt --all --check && cargo clippy --workspace --all-targets -- -D warnings
+cargo run -p expense-server -- serve --data target/dev-server/data   # a local server on :8787
+cargo run -p expense-server -- create-user <name> --admin --data target/dev-server/data
+pnpm dev                            # web app in a browser on :1430, /api proxied to :8787
+pnpm tauri dev                      # desktop app in dev (starts Vite itself)
+pnpm tauri build                    # release desktop bundle (NSIS on Windows, deb+AppImage on Linux)
+pnpm tauri icon app-icon.svg        # regenerate the icon set
 ```
 
-`pnpm dev` alone starts only Vite — useful almost never; use `pnpm tauri dev`.
-Rust must be on PATH for anything that compiles (`~/.cargo/bin` on the owner's
-machine is not on every shell's default PATH).
+Rust must be on PATH (`~/.cargo/bin` on the owner's machine is not on every
+shell's PATH). The server must be rebuilt after `pnpm build` to serve a new web app.
 
 ## Preferred: the helpers
 
 ```
-python docs/scripts/build-release.py              # cargo test + pnpm test -> frontend -> NSIS
-python docs/scripts/build-release.py --skip-tests --open
-
-python docs/scripts/build-run-dev.py              # run dev
-python docs/scripts/build-run-dev.py --reset-db   # wipe the dev DB, start from empty
+python docs/scripts/build-run-dev.py              # dev server (dev / dev-password) + desktop dev run
+python docs/scripts/build-run-dev.py --no-server  # use a server you run yourself
+python docs/scripts/build-run-dev.py --reset-db   # wipe the dev server's data first
 python docs/scripts/build-run-dev.py --remind-now --autostart
-python docs/scripts/build-run-dev.py --cdp        # DevTools / CDP at http://127.0.0.1:9222
+python docs/scripts/build-run-dev.py --cdp        # WebView2 DevTools on http://127.0.0.1:9222
+
+python docs/scripts/build-release.py              # tests -> NSIS installer -> server zip
+python docs/scripts/build-release.py --skip-tests --skip-server --open
 ```
 
-Use `--remind-now --autostart` to reproduce the awkward case by hand: logged into
-Windows, reminder time already passed, nothing entered yet. `--remind-now` needs an
-existing dev database — with none it only prints a warning, so run once first.
-`--reset-db` and `--remind-now` cannot be combined.
-
-What the helpers add over the raw commands is in
-[build-scripts](../behavior/build-scripts.md).
+In the dev app connect to `http://127.0.0.1:8787`. For the web app in a browser,
+run the dev server (the helper, or `cargo run` above) and `pnpm dev`, then open
+`http://localhost:1430`. Details in [build-scripts](../behavior/build-scripts.md).
 
 ## Where the artifacts land
 
 | Thing | Path |
 |---|---|
-| Installer | `src-tauri/target/release/bundle/nsis/Quản lý chi tiêu_<version>_x64-setup.exe` |
-| Dev exe | `src-tauri/target/debug/quan-ly-chi-tieu.exe` |
-| Dev database | `src-tauri/target/debug/data.db` |
-| Installed database | next to the installed `.exe` |
+| Windows installer | `target/release/bundle/nsis/Quản lý chi tiêu_<version>_x64-setup.exe` |
+| Linux bundles (CI/release only) | `target/release/bundle/deb/*.deb`, `target/release/bundle/appimage/*.AppImage` |
+| Server zip (Windows, local) | `target/release/package/expense-server-<version>-windows-x86_64.zip` |
+| Dev exe / dev server binary | `target/debug/quan-ly-chi-tieu.exe`, `target/debug/expense-server.exe` |
+| Dev server data | `target/dev-server/data/server.db` |
+| Desktop connection (dev and installed alike) | `%APPDATA%\com.dtbao.quanlychitieu\client.json` |
 
-All of `src-tauri/target/` is ignored by `src-tauri/.gitignore`.
+All of `target/` is ignored by the root `.gitignore`.
 
-## Debugging and driving the webview
+## Debugging
 
-There is no menu and therefore no F12. `build-run-dev.py --cdp` sets
-`WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS=--remote-debugging-port=9222`; attach a
-Chromium DevTools client to `http://127.0.0.1:9222`, or drive the page over CDP
-(real key events via `Input.dispatchKeyEvent`, state via `Runtime.evaluate`). That
-is how the Tauri build was verified on 2026-11-24. In dev, `import('/src/lib/api.ts')`
-from the page reaches the same bridge the components use. For an OS-level check of
-the global shortcut, send the keys with Win32 `keybd_event` and read the window by
-its title — see [tray-and-window-lifecycle](../behavior/tray-and-window-lifecycle.md).
+No menu, no F12 in the desktop app: `build-run-dev.py --cdp` and attach a Chromium
+DevTools client to `http://127.0.0.1:9222`, or drive the page over CDP. The web app
+is debugged in the browser's own DevTools. The server logs 5xx details and warnings
+to stderr.
 
 ## Version numbers
 
-The version lives in `src-tauri/Cargo.toml` and nowhere else. Set it with
-`python docs/scripts/bump-version.py <version>`, which also writes `Cargo.lock`,
-the README badge and the changelog section (dry-run on a scratch copy 2026-11-24:
-all four updated). Full flow in [release-process](release-process.md). Dependency
-versions follow [dependency-pinning](dependency-pinning.md).
+Only in `[workspace.package]` of the root `Cargo.toml`; set with
+`python docs/scripts/bump-version.py <version>`. Full flow in
+[release-process](release-process.md); dependency rules in
+[dependency-pinning](dependency-pinning.md).
 
 ## See also
 
 - [build-and-dev-environment](../architecture/build-and-dev-environment.md)
 - [ci-pipeline](ci-pipeline.md)
-- [release-process](release-process.md)
+- [server-cli](../interface/server-cli.md)
 
 ### [rule] CI Pipeline  [confirmed]
-*`rule/ci-pipeline.md` - When CI runs, which gates it applies in what order, and what it deliberately skips. - status: active - source: .github/workflows/ci.yml, package.json - keywords: check job, windows-latest, cancel-in-progress, pnpm build, pnpm test, cargo fmt, clippy, cargo test, rust-cache, frozen-lockfile*
+*`rule/ci-pipeline.md` - When CI runs, which gates the Windows and Linux jobs apply in what order, and what each deliberately skips. - status: active - source: .github/workflows/ci.yml, package.json, src-tauri/tauri.linux.conf.json - keywords: check job, linux job, windows-latest, ubuntu-22.04, cancel-in-progress, pnpm build, pnpm test, cargo fmt --all, cargo clippy --workspace, cargo test --workspace, rust-cache, frozen-lockfile, libwebkit2gtk-4.1-dev, linux-bundles*
 
 # CI Pipeline
 
-> One `check` job on `windows-latest`: install, type-check + bundle the frontend, run the frontend unit tests, then rustfmt, clippy and the Rust tests. It skips the installer, which is the whole reason it stays short.
+> Two jobs on every branch push: `check` on Windows (frontend build + tests, rustfmt, clippy, workspace tests) and `linux` on Ubuntu (the same gates plus the `.deb` / `.AppImage` bundles, uploaded as an artifact). Neither builds the Windows installer.
 
-This doc covers the **check** workflow. The separate release workflow is in
-[release-process](release-process.md).
+The release workflow is in [release-process](release-process.md).
 
 ## Triggers
 
-Runs on `push` to **every branch** (`branches: ["**"]` — deliberate, so a branch is
-checked before it ever becomes a PR) and on `pull_request`. Tags are excluded: a
-version tag belongs to the release workflow, which runs the tests itself.
+`push` to every branch (`branches: ["**"]`, tags excluded) and `pull_request`.
+`concurrency` keyed by workflow + ref with `cancel-in-progress: true`. Both jobs
+carry `if: github.event_name != 'pull_request' || <head repo differs>`, so a
+same-repo PR is covered by its push run and only fork PRs run on `pull_request`.
 
-A `concurrency` group keyed `${{ github.workflow }}-${{ github.ref }}` with
-`cancel-in-progress: true` kills a stale run when a newer push lands on the same
-ref.
+## `check` (windows-latest)
 
-The job carries an `if` guard so a **same-repo** pull request does not run twice:
-it executes on `pull_request` only when the head repo differs from the base repo,
-i.e. only for fork PRs. A same-repo PR is already covered by its push run.
+checkout → `pnpm/action-setup@v4` (10, **before** setup-node or its pnpm cache cannot
+resolve) → `setup-node@v4` (22, `cache: pnpm`) → `pnpm install --frozen-lockfile` →
+`pnpm build` (tsc + vite; also produces the `dist/` the server embeds) → `pnpm test`
+→ `dtolnay/rust-toolchain@stable` (rustfmt, clippy) → `Swatinem/rust-cache@v2`
+(workspace root) → `cargo fmt --all --check` → `cargo clippy --workspace
+--all-targets -- -D warnings` → `cargo test --workspace`.
 
-## Runner
+The order matters: `pnpm build` must precede the Rust steps, because
+`crates/expense-server/tests/web.rs` asserts on the embedded `index.html`.
 
-`windows-latest`, because the product ships only a Windows NSIS installer and, on
-Windows, Tauri needs no system packages installed first. The repo is private, so
-Windows minutes bill at 2×.
+## `linux` (ubuntu-22.04)
 
-## Gates, in order
+`apt-get install libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev
+libxdo-dev libssl-dev patchelf libfuse2` (WebKitGTK for Tauri, the app indicator for
+the tray, FUSE for AppImage), then the same steps as `check`, then `pnpm tauri
+build` (`tauri.linux.conf.json` → deb + appimage) and `upload-artifact`
+`linux-bundles` (`target/release/bundle/deb/*.deb`,
+`target/release/bundle/appimage/*.AppImage`, `if-no-files-found: error`).
 
-| # | Step | Note |
-|---|---|---|
-| 1 | `actions/checkout@v4` | |
-| 2 | `pnpm/action-setup@v4` (version 10) | must come **before** setup-node, or its pnpm cache cannot resolve |
-| 3 | `actions/setup-node@v4` | node 22, `cache: pnpm` |
-| 4 | `pnpm install --frozen-lockfile` | |
-| 5 | `pnpm build` | tsc + vite — catches type errors and unused locals |
-| 6 | `pnpm test` | `node --test` over `src/lib/*.test.js` |
-| 7 | `dtolnay/rust-toolchain@stable` | components `rustfmt`, `clippy` |
-| 8 | `Swatinem/rust-cache@v2` | workspace `src-tauri` |
-| 9 | `cargo fmt --check` | in `src-tauri` |
-| 10 | `cargo clippy --all-targets -- -D warnings` | any warning fails the job |
-| 11 | `cargo test` | in `src-tauri` |
+It exists because no development machine builds Linux: CI is the only place the
+Linux app and server are proven to compile and bundle.
 
-Any failing step fails the job. Every one of these commands passed locally on
-2026-11-24 on the `build/tauri-platform` branch; the workflow itself has not yet run
-on GitHub for that branch (not pushed).
+🟡 **Status:** the `linux` job was added in `a59939a`; its result on GitHub was
+pending at the time of this sync (not observed). The Windows `check` passing
+locally was re-confirmed on 2026-11-24: `pnpm test` 25/25 and `cargo test
+--workspace` all green.
 
-**Step 6 needs no display and no Rust.** `src/lib/quick-entry.ts` imports nothing,
-and its tests load the `.ts` file through Node's type stripping (default from Node
-22.18), so `node-version: 22` must keep resolving to a 22.x at or past that
-release. See [testing-conventions](testing-conventions.md).
+## Deliberately not in CI
 
-## Deliberately not in the check job
-
-`tauri build` / NSIS bundling. It costs minutes of Windows runner time on every
-push, and `docs/scripts/build-release.py` produces the installer on demand. There
-is also no Linux or macOS leg — the product does not ship there.
-
-The consequences:
-
-- **A normal push never proves the installer builds.** That only happens on a
-  version tag or a local `build-release.py` run.
-- **A Tauri npm/crate version mismatch passes CI.** Only the bundle step checks it
-  (see [dependency-pinning](dependency-pinning.md)), so it would first fail in the
-  release workflow.
-
-🟡 Also absent on the frontend: any linter or formatter (no ESLint, no Prettier) —
-`src/` is checked by `tsc` and the unit tests only. The Rust side has rustfmt and
-clippy.
+- The Windows NSIS bundle (`tauri build` on Windows): minutes of 2×-billed Windows
+  time per push; `build-release.py` and the release workflow build it. So a Tauri
+  npm/crate minor mismatch is first caught by the Linux job's `tauri build`
+  (it runs the same check) or the release — see
+  [dependency-pinning](dependency-pinning.md).
+- macOS — not shipped.
+- 🟡 No frontend linter or formatter (no ESLint, no Prettier); the Rust side has
+  rustfmt and clippy.
 
 ## See also
 
 - [dev-and-release-commands](dev-and-release-commands.md)
-- [git-commit-policy](git-commit-policy.md)
 - [testing-conventions](testing-conventions.md)
+- [release-process](release-process.md)
 
 ### [rule] Git and Commit Policy  🟡 [inferred - verify]
 *`rule/git-commit-policy.md` - Branch flow, commit message style, and what automation may and may not push. - status: active - source: .claude/gitconfig.yml, .gitignore, conversation - keywords: auto_push, protected_branches, push_set_upstream, Conventional Commits, developing, v0.1.0*
@@ -2458,83 +3388,73 @@ gets to run on it.
 - [release-process](release-process.md)
 
 ### [rule] Testing Conventions  [confirmed]
-*`rule/testing-conventions.md` - Where tests live, what they run against, and what they deliberately assert on. - status: active - source: src-tauri/src/db.rs:481-618, src-tauri/src/reminder.rs:228-286, src/lib/quick-entry.test.js, src/lib/quick-entry.ts, package.json, tsconfig.json - keywords: cargo test, cfg(test), open_in_memory, init_schema, should_remind, node:test, node --test, type stripping, quick-entry.test.js, assert contains*
+*`rule/testing-conventions.md` - Where tests live, what they run against, and what they deliberately assert on. - status: active - source: crates/expense-core/src/store.rs, crates/expense-core/src/model.rs, crates/expense-core/src/legacy.rs, crates/expense-server/src/auth.rs, crates/expense-server/src/error.rs, crates/expense-server/src/downloads.rs:128-159, crates/expense-server/tests/api.rs, crates/expense-server/tests/web.rs, crates/expense-server/tests/hardening.rs, src-tauri/src/client.rs, src-tauri/src/reminder.rs:238-311, src/lib/quick-entry.test.js, src/lib/format.test.js, src/lib/http.test.js, src/lib/downloads.test.js, package.json, tsconfig.json - keywords: cargo test --workspace, cfg(test), open_in_memory, mem(), legacy_fixture, fast_for_tests, tower oneshot, http-body-util, tests/api.rs, tests/web.rs, tests/hardening.rs, node:test, node --test, type stripping, assert contains*
 
 # Testing Conventions
 
-> Rust unit tests beside the code they cover, against an in-memory SQLite and pure functions; plain `node:test` for the frontend's pure helpers. No framework, no fixtures, no mocks.
+> Rust unit tests beside the code against in-memory SQLite and pure functions, plus HTTP-level integration tests that drive the axum router in-process; plain `node:test` for the frontend's pure helpers. No framework, no mocks.
 
-## What exists
+## What exists (run 2026-11-24 on `e63a586`)
 
-26 tests: 14 in Rust (`cargo test` — 8 in `db.rs`, 6 in `reminder.rs`), 12 in
-`src/lib/quick-entry.test.js` (`pnpm test`). All passed on 2026-11-24.
+**Rust — `cargo test --workspace`: 54, all passing.**
 
-- **`db.rs` `mod tests`** — seeding idempotence, month aggregation (per-day and
-  per-month totals, another month not leaking in, `day_total`), insert validation
-  (amount, malformed date, month 13, unknown category), `rejects_dates_that_do_not_exist`
-  (Feb 29/31 in a common year, Apr 31, month 00, day 00; Feb 29 in a leap year
-  accepted), `renaming_onto_an_existing_name_reports_the_duplicate`, the delete
-  guard (refused while an expense remains, allowed after), unique and non-blank
-  names, settings round-trip.
-- **`reminder.rs` `mod tests`** — `should_remind` across its whole truth table:
-  silent before the time, fires at and after it, a previous day's stamp does not
-  block, silent once something is logged, fires only once per day, a table of
-  malformed times, and `parse_hhmm` boundaries (`00:00`, `23:59`, space-padded).
-- **`src/lib/quick-entry.test.js`** — `k` / `t` / `m` scaling (case-insensitive),
-  non-multiplier keys, an empty amount, the `MAX_AMOUNT` cap; `defaultCategoryId`
-  keeping a live selection, preferring a live remembered id, falling back to the
-  first, `null` for no categories; `categoryAtShortcut` mapping `1`–`9` and
-  ignoring everything else.
+| Where | Count | Covers |
+|---|---|---|
+| `expense-core` (`model.rs`, `store.rs`, `legacy.rs`) | 19 | date validity, username rules, camelCase JSON; seeding, month totals, validation incl. `MAX_AMOUNT`, duplicates, delete guard, settings, **cross-user isolation**, sessions (expire, slide, die on password change), case-insensitive usernames, refusing a v0.1.0 file; the import (row mapping, non-empty account, wrong file) |
+| `expense-server` unit (`auth.rs`, `error.rs`, `downloads.rs`) | 7 | argon2 hash/verify, token digests, limiter, cookie flags, store-message → status mapping, safe file names, RFC 5987 header |
+| `tests/api.rs` | 9 | health public / data needs a session, web cookie login + logout, lockout, expense round trip, categories + settings CRUD, other users' rows 404, admin-only account management + reset ends sessions, own password change keeps only this session, unknown routes JSON 404 |
+| `tests/web.rs` | 3 | embedded app + client-side routes + cache and security headers; installers listed and served byte for byte; no downloads folder → `[]` |
+| `tests/hardening.rs` | 6 | concurrent guesses cannot exceed the lockout, oversized usernames not tracked, the web cookie renews, current-password guessing throttled, framework errors are Vietnamese JSON, amounts past the limit refused |
+| desktop (`client.rs`, `reminder.rs`) | 10 | URL normalisation, proxy path allow-list, `client.json` round trip; `should_remind` truth table, `parse_hhmm`, read-time reminder defaults |
 
-CI runs all three — see [ci-pipeline](ci-pipeline.md).
+**Frontend — `pnpm test`: 25, all passing.** `quick-entry.test.js` 12,
+`format.test.js` 4 (`dayLabel`), `http.test.js` 6 (`apiPath`, `errorFromResponse`
+incl. Cloudflare 530 and HTML bodies, `NETWORK_ERROR`), `downloads.test.js` 3
+(platform labels, `fileSize`, platform-first order).
 
 ## The conventions
 
-1. **Tests target the plain functions, never the `#[tauri::command]` wrappers.** A
-   command needs `tauri::State` or an `AppHandle`; a plain function takes a
-   `&Connection` or plain values. That split is why every query in `db.rs` takes
-   `&Connection` — see [db-module-api](../interface/db-module-api.md).
-2. **The Rust fixture is `mem()`:** `Connection::open_in_memory()` +
-   `init_schema`. No temp files, no migration step — every test starts from the
-   same eight seeded categories.
-3. **Where the wording matters, assertions match the Vietnamese text** with
-   `err.contains("…")` — the delete guard (`"Không thể xóa"`) and the duplicate name
-   on insert and on rename (`"đã tồn tại"`). That couples those tests to
-   user-facing wording on purpose: a broken error path shows up as a failing test,
-   not as a raw database string reaching the user. Input-validation cases only
-   assert `is_err()`. See [vietnamese-error-strings](vietnamese-error-strings.md).
-4. **Frontend tests are plain `.js` importing the `.ts` module** (`./quick-entry.ts`,
-   extension included), relying on Node's type stripping (default from Node 22.18).
-   `tsc` never sees them (`allowJs` off) and Vite never bundles them (nothing
-   imports them). The module under test must stay type-strippable and import-free:
-   no enums, namespaces or parameter properties, no bundler-only imports.
-5. **The node glob is quoted** in the `test` script — `node --test src/lib/` fails
-   with `MODULE_NOT_FOUND`; the quoted glob lets Node expand it.
-
-`should_remind` and the `quick-entry.ts` helpers are pure precisely so they can be
-tested without a clock, a database, a DOM or a running app. Keep new logic on that
-side of the line.
+1. **Test the plain functions, not the wrappers.** Store functions take
+   `&Connection` + user id; reminder decisions take values. Tauri commands and the
+   tick need an `AppHandle` and are not unit-tested.
+2. **Store fixture:** `store::tests::mem()` = `open_in_memory()` + `init_schema`,
+   with `user(conn, name)` and `category_id(conn, user, name)` helpers; the legacy
+   tests write a real v0.1.0 file (`legacy_fixture`, temp dir, unique name).
+3. **HTTP tests run the real router in-process**: build `AppState` over an
+   in-memory DB with `PasswordHashing::fast_for_tests()` (same scheme, tiny cost),
+   call `expense_server::app(state)` with `tower::ServiceExt::oneshot`, read bodies
+   with `http-body-util`. No socket, no running server.
+4. **`dist/` must exist** before `cargo test --workspace` (`tests/web.rs` reads the
+   embedded `index.html`; its failure message says to run `pnpm build`). CI, the
+   release workflow and `build-release.py` build the frontend first.
+5. **Where wording matters, assert the Vietnamese text** with `contains` — the
+   delete guard ("Không thể xóa"), duplicates ("đã tồn tại"), not-found ("Không tìm
+   thấy"), the `import-db` hint. Those phrases also drive HTTP statuses
+   (`ApiError::from_store`), so a reword can fail tests twice.
+6. **Frontend tests are plain `.js` importing the `.ts` module** through Node's type
+   stripping (Node ≥ 22.18). The modules under test (`quick-entry.ts`, `format.ts`,
+   `http.ts`, `downloads.ts`) must stay import-free and type-strippable; `tsc` never
+   sees the tests (`allowJs` off). The `test` script's glob is quoted.
 
 ## Gaps
 
-🔴 **`src/lib/format.ts` is untested.** Its compact-money formatter carries a
-confirmed defect at ≥10M (see [date-and-money-formats](../data/date-and-money-formats.md));
-it and the local-date helpers are pure and can be tested the same way as
-`quick-entry.ts`. No React component is tested.
-
-🔴 **Nothing automated tests the IPC wiring.** Command names and argument keys in
-`src/lib/api.ts` are hand-written strings; a typo fails only at runtime. On
-2026-11-24 the whole bridge was exercised once by hand over CDP against a
-`tauri dev` run (every `api.ts` function, plus the keyboard flow and the global
-shortcut) — that is evidence for that commit, not a regression test.
+- 🔴 `compactVnd` (≥ 10M defect) still has no test — see
+  [date-and-money-formats](../data/date-and-money-formats.md).
+- 🔴 No React component tests; no end-to-end run of the web app or the desktop
+  app against a server in CI.
+- 🔴 The desktop network path (`Client::call`, `server_login`, 401 handling,
+  `auth-required`) and the reminder tick have no automated test.
+- 🟡 Route strings in `src/lib/api.ts` are hand-written; a typo fails only at
+  runtime (the server answers JSON 404 *"Không có API này."*).
 
 ## See also
 
 - [ci-pipeline](ci-pipeline.md)
 - [vietnamese-error-strings](vietnamese-error-strings.md)
+- [core-store-api](../interface/core-store-api.md)
 
 ### [rule] App Icon Regeneration  🟡 [inferred - verify]
-*`rule/app-icon-regeneration.md` - How to change the app icon, which generated files to keep, and how to confirm the exe picked it up. - status: active - source: app-icon.svg, src-tauri/tauri.conf.json, src-tauri/icons/icon.ico, src-tauri/src/reminder.rs:182-184 - keywords: app-icon.svg, pnpm tauri icon, src-tauri/icons, icon.ico, default_window_icon, tray icon, cargo clean*
+*`rule/app-icon-regeneration.md` - How to change the app icon, which generated files to keep, and how to confirm the exe picked it up. - status: active - source: app-icon.svg, src-tauri/tauri.conf.json, src-tauri/icons/icon.ico, src-tauri/src/reminder.rs:192-194 - keywords: app-icon.svg, pnpm tauri icon, src-tauri/icons, icon.ico, default_window_icon, tray icon, cargo clean*
 
 # App Icon Regeneration
 
@@ -2589,102 +3509,82 @@ so the mark did not change across the round trip.
 - [tray-and-window-lifecycle](../behavior/tray-and-window-lifecycle.md)
 
 ### [rule] Release Process  [confirmed]
-*`rule/release-process.md` - Where the version lives, how to cut a release, and what the tag push triggers. - status: active - source: src-tauri/Cargo.toml, src-tauri/tauri.conf.json, docs/scripts/bump-version.py:23-143, docs/scripts/release-notes.py, .github/workflows/release.yml, CHANGELOG.md - keywords: bump-version.py, release-notes.py, release.yml, CHANGELOG.md, Cargo.toml, Cargo.lock, git tag, gh release create, pnpm tauri build, --allow-same*
+*`rule/release-process.md` - Where the version lives, how to cut a release, and what the tag push builds and publishes for the three products. - status: active - source: Cargo.toml, src-tauri/Cargo.toml, crates/expense-core/Cargo.toml, crates/expense-server/Cargo.toml, src-tauri/tauri.conf.json, docs/scripts/bump-version.py, docs/scripts/release-notes.py, .github/workflows/release.yml, CHANGELOG.md - keywords: bump-version.py, release-notes.py, release.yml, CHANGELOG.md, workspace.package, Cargo.lock, MEMBERS, git tag, gh release create, pnpm tauri build, expense-server archive, --allow-same, v0.2.0*
 
 # Release Process
 
-> `src-tauri/Cargo.toml` owns the version; everything else either derives it or is checked against it. Pushing a tag `v*` is the only thing that publishes.
+> `[workspace.package] version` in the root `Cargo.toml` owns the version of all three products; pushing a tag `v*` is the only thing that publishes, and it builds the Windows app, the Linux app and the Linux and Windows server archives in one run.
 
 ## The single source of truth
 
 | Place | Holds the version? |
 |---|---|
-| `src-tauri/Cargo.toml` `[package]` | **yes — the only one** |
-| `src-tauri/Cargo.lock` | a copy of the package's own version; the bump script patches it in place |
-| `tauri.conf.json` | **no key at all** — Tauri falls back to the Cargo package version |
-| `package.json` | **no key** — the npm package is private |
+| root `Cargo.toml` `[workspace.package]` | **yes — the only one** (0.2.0) |
+| member manifests (`src-tauri`, `expense-core`, `expense-server`) | `version.workspace = true` |
+| root `Cargo.lock` | each member's own copy; the bump script patches them |
+| `tauri.conf.json`, `package.json` | no key (Tauri falls back to the Cargo version; npm package is private) |
 | README badge, `CHANGELOG.md` | display only, written by the bump script |
-| the git tag | checked against `Cargo.toml` by the release workflow, never a source |
+| the git tag | checked against `Cargo.toml` by the workflow, never a source |
 
-Tauri uses that one value for the installer filename
-(`Quản lý chi tiêu_<version>_x64-setup.exe`) and the exe version resource.
+The server reports it at `GET /api/health` and in its start line
+(`CARGO_PKG_VERSION`); Tauri uses it for installer names and the exe resource.
 
 ## Cutting a release
 
 ```bash
-python docs/scripts/bump-version.py 0.2.0     # add --allow-same to release the current version
-git commit -am "chore(release): v0.2.0"
-git tag v0.2.0 && git push origin v0.2.0
+python docs/scripts/bump-version.py 0.3.0     # --allow-same to release the current version
+git commit -am "chore(release): v0.3.0"
+git tag v0.3.0 && git push origin v0.3.0
 ```
 
-`bump-version.py` rewrites the version line inside `[package]` of `Cargo.toml`
-**with a regex scoped to that section** (a dependency's `version = …` must not
-match), patches the `quan-ly-chi-tieu` entry in `Cargo.lock` in place (no cargo
-call, so it works offline; if the entry is not found it prints a warning instead of
-failing), rewrites the README badge, and turns `## [Unreleased]` into
-`## [X.Y.Z] - <today>` with a fresh empty `Unreleased` above it. A dry run on a
-scratch copy (2026-11-24) updated all four files.
+`bump-version.py` finds the `[workspace.package]` table by its **header line** (a
+comment merely naming it cannot match), rewrites the first `version = "…"` inside
+it, patches the `[[package]]` entries of `quan-ly-chi-tieu`, `expense-core` and
+`expense-server` in `Cargo.lock` in place (no cargo call, works offline; warns if
+none is found), rewrites the README badge, and turns `## [Unreleased]` into
+`## [X.Y.Z] - <today>` under a fresh `Unreleased`. It never commits or tags.
 
-It refuses in two places, and they behave differently:
+It refuses before writing on a non-semver argument, a lower version, or the same
+version without `--allow-same`. 🟢 It refuses a duplicate or missing changelog
+section only at the last step, after `Cargo.toml`, `Cargo.lock` and the badge were
+already rewritten — check `git diff` after such a refusal.
 
-- **Before writing anything:** a non-semver argument, a version lower than the
-  current one, or the current version itself without `--allow-same`.
-- **Halfway through:** the writes run in the order `Cargo.toml` → `Cargo.lock` →
-  README badge → `CHANGELOG.md`, and the changelog step is where it refuses a
-  version that already has a `## [X.Y.Z]` section, or a changelog with no
-  `## [Unreleased]` heading. By then the first three files have **already been
-  rewritten**. After such a refusal, check `git diff` and revert them (or fix the
-  changelog and re-run with `--allow-same`).
+## What the tag triggers (`.github/workflows/release.yml`)
 
-It deliberately does **not** commit and does **not** tag: an edited file can be
-reviewed with `git diff`, a pushed tag cannot be taken back.
+| Job | Runner | Does |
+|---|---|---|
+| `verify` | ubuntu-22.04 | tag minus `v` must equal the `[workspace.package]` version (sed); `release-notes.py <v>` extracts the changelog section (fails when missing/empty) as an artifact |
+| `desktop-windows` | windows-latest | `pnpm build`, `pnpm test`, `cargo test --workspace`, `pnpm tauri build` → `target/release/bundle/nsis/*-setup.exe` |
+| `desktop-linux` | ubuntu-22.04 | WebKitGTK & co. via apt, same tests, `pnpm tauri build` → `.deb` + `.AppImage` |
+| `server` (matrix linux-x86_64, windows-x86_64) | needs both desktop jobs | `pnpm build` (embedded), `cargo build --release -p expense-server`, download both installer artifacts into `downloads/`, add `deploy/*` and `README-server.md`, archive `.tar.gz` (Linux, `chmod +x`) or `.zip` |
+| `publish` | ubuntu-22.04 | download everything; `gh release create <tag>` with every `.exe`, `.deb`, `.AppImage` and server archive (NUL-separated list, since the Windows name has spaces) and the extracted notes |
 
-## What the tag triggers
+`permissions: contents: write`. `gh` ships on the runner; no third-party release
+action. The frontend is built before `cargo test` in every job because the server
+tests serve the embedded web app.
 
-`.github/workflows/release.yml`, on `windows-latest`, `permissions: contents: write`:
-
-1. **Guard** — the tag with `v` stripped must equal the `[package]` version read
-   from `src-tauri/Cargo.toml` (by `sed`), otherwise the job fails before anything
-   is built.
-2. pnpm 10 + node 22 (`cache: pnpm`), the stable Rust toolchain, `rust-cache` on
-   `src-tauri`.
-3. `pnpm install --frozen-lockfile`, then `pnpm test` and `cargo test` — nothing
-   ships untested.
-4. `pnpm tauri build` → the NSIS setup under
-   `src-tauri/target/release/bundle/nsis/`. This is also the step that checks the
-   Tauri npm/crate minors agree — see [dependency-pinning](dependency-pinning.md).
-5. `release-notes.py <version>` extracts that version's changelog section, failing
-   if the section is missing or empty.
-6. `gh release create` publishes the release with the setup attached and those
-   notes. `gh` ships on the runner, so no third-party action is involved.
-
-`ci.yml` is scoped to `branches: ["**"]`, so a tag push does not also run the check
-workflow.
-
-History: this is the workflow that published `v0.1.0` (2026-08-15). During the
-Electron period it was replaced, and the Electron version never produced a release
-(its one run failed at the publish step); it was restored from `eee2131` on
-2026-11-24 with `pnpm test` added. It has not run since the restore.
+🔴 **Not yet run.** The 0.2.0 workflow has never executed: it needs the `v0.2.0` tag
+(the version and the `## [0.2.0] - 2026-11-24` changelog section are already in place,
+`c3a2f14`). The Linux bundles have only been built by CI on the branch.
 
 ## What is still missing
 
-⚠️ The installer is **unsigned**. Windows SmartScreen warns on first run. There is
-no signing configuration in `tauri.conf.json`.
+⚠️ No code signing: the Windows installer is unsigned (SmartScreen warns) and the
+Linux packages unsigned. No checksums are published.
 
 ## Changelog
 
-`CHANGELOG.md` follows Keep a Changelog. Write entries under `## [Unreleased]` as
-work lands; the bump script is what closes that section. An empty or missing
-section for the version being released fails the release, by design.
+`CHANGELOG.md` follows Keep a Changelog; write under `## [Unreleased]` as work
+lands. An empty or missing section for the released version fails `verify`.
 
 ## See also
 
 - [ci-pipeline](ci-pipeline.md)
+- [server-deployment](../architecture/server-deployment.md)
 - [dev-and-release-commands](dev-and-release-commands.md)
-- [git-commit-policy](git-commit-policy.md)
 
 ### [rule] Platform Round Trip - Tauri, Electron, Tauri  🟡 [inferred - verify]
-*`rule/platform-conversion.md` - Why the app went Tauri to Electron and back, what the Electron period added that was carried back, and what it taught. - status: active - source: conversation, src-tauri/src/lib.rs, src-tauri/src/db.rs:128-146, src-tauri/src/db.rs:336-348, src-tauri/src/reminder.rs:198-206, src/lib/api.ts, src/lib/quick-entry.ts, CHANGELOG.md - keywords: Tauri, Electron, conversion, round trip, build/tauri-platform, window.close, installer size, node:sqlite, eee2131, 3eebf9e*
+*`rule/platform-conversion.md` - Why the app went Tauri to Electron and back, what the Electron period added that was carried back, and what it taught. - status: active - source: conversation, src-tauri/src/lib.rs, crates/expense-core/src/model.rs, crates/expense-core/src/store.rs, src-tauri/src/reminder.rs:208-216, src/lib/api.ts, src/lib/quick-entry.ts, CHANGELOG.md - keywords: Tauri, Electron, conversion, round trip, build/tauri-platform, window.close, installer size, node:sqlite, eee2131, 3eebf9e*
 
 # Platform Round Trip — Tauri, Electron, Tauri
 
@@ -2724,7 +3624,7 @@ the Electron build used.
 
 | Improvement | Tauri form | Where |
 |---|---|---|
-| Impossible dates (`2026-02-31`) refused | `chrono::NaiveDate::from_ymd_opt` in `valid_date` + test | [date-and-money-formats](../data/date-and-money-formats.md) |
+| Impossible dates (`2026-02-31`) refused | `chrono::NaiveDate::from_ymd_opt` in `valid_date` + test (now `expense-core` `model.rs`) | [date-and-money-formats](../data/date-and-money-formats.md) |
 | Duplicate category by SQLite extended code, not message text | `SqliteFailure` with `extended_code == SQLITE_CONSTRAINT_UNIQUE` + test | [expense-and-category-rules](../behavior/expense-and-category-rules.md) |
 | Fast keyboard entry (k/tr, Alt+digit, remembered category, saved line) | frontend unchanged | [expense-entry-form](../behavior/expense-entry-form.md) |
 | Esc hides the window | `hide_window` command | [ipc-contract](../interface/ipc-contract.md) |
@@ -2751,7 +3651,17 @@ there is no `base: "./"` / `file://` trap.
 - **The startup error dialog came back separately.** Electron showed a dialog when
   the database could not be opened; the restored Tauri `run()` panicked instead,
   invisibly in a windowless release build. Found during the move and fixed in
-  `da9c484` with a `MessageBoxW` (see [app-startup](../behavior/app-startup.md)).
+  `da9c484` with a `MessageBoxW`. That `fatal()` path (and `windows-sys`) was
+  removed again in 0.2.0, when the desktop app stopped owning a database (see
+  [app-startup](../behavior/app-startup.md)).
+
+## After the round trip — 0.2.0
+
+The Tauri app then became a client of a new server (`crates/expense-server`, same
+repo, one Cargo workspace) and gained a Linux build; the validation rules carried
+back from Electron (`valid_date` via chrono, duplicates by extended code 2067) now
+live in `crates/expense-core`. See
+[tech-stack-and-layout](../architecture/tech-stack-and-layout.md).
 
 ## Not done
 
@@ -2818,7 +3728,7 @@ deliberately updates that rule's doc in the same commit:
 - [frontend-app-shell](../behavior/frontend-app-shell.md)
 
 ### [rule] Tauri Dependency Pinning  [confirmed]
-*`rule/dependency-pinning.md` - Why the Tauri npm packages and the global-shortcut crate are held to specific minors, and how to upgrade them safely. - status: active - source: package.json, src-tauri/Cargo.toml, src-tauri/Cargo.lock - keywords: version mismatch, @tauri-apps/api, @tauri-apps/cli, @tauri-apps/plugin-opener, tauri-plugin-global-shortcut, tauri 2.11, Cargo.lock, tauri build*
+*`rule/dependency-pinning.md` - Why the Tauri npm packages and the global-shortcut crate are held to specific minors, and how to upgrade them safely. - status: active - source: package.json, src-tauri/Cargo.toml, Cargo.lock - keywords: version mismatch, @tauri-apps/api, @tauri-apps/cli, @tauri-apps/plugin-opener, tauri-plugin-global-shortcut, tauri 2.11, Cargo.lock, tauri build*
 
 # Tauri Dependency Pinning
 
@@ -2864,8 +3774,89 @@ Move both sides together, in one change:
 When adding any new Tauri plugin, check `Cargo.lock` afterwards: if the `tauri`
 entry moved, pin the plugin to an older minor or do a full upgrade as above.
 
+Since 0.2.0 the lock file is the workspace's root `Cargo.lock` (moved from
+`src-tauri/`), shared with the server and core crates: a server dependency change
+can also re-resolve crates Tauri uses, so the same check applies to edits in
+`crates/*/Cargo.toml`. On Linux, the CI `linux` job's `tauri build` runs the same
+npm/crate check on every push. `@tauri-apps/plugin-opener` is still pinned although
+the frontend no longer imports it (see
+[packaging-and-install](../architecture/packaging-and-install.md)).
+
 ## See also
 
 - [release-process](release-process.md)
 - [dev-and-release-commands](dev-and-release-commands.md)
+- [tech-stack-and-layout](../architecture/tech-stack-and-layout.md)
+
+### [rule] shadcn/ui Kit  [confirmed]
+*`rule/ui-kit.md` - Where the shared UI components live, what they are built on, and how to add or change one without breaking the app's tokens. - status: active - source: src/components/ui/button.tsx, src/components/ui/input.tsx, src/components/ui/label.tsx, src/components/ui/card.tsx, src/components/ui/switch.tsx, src/components/ui/tabs.tsx, src/components/ui/kbd.tsx, src/components/ui/alert.tsx, src/components/ui/badge.tsx, src/lib/utils.ts, components.json, tsconfig.json, vite.config.ts, package.json - keywords: shadcn/ui, components/ui, cn, tailwind-merge, clsx, class-variance-authority, cva, radix-ui, lucide-react, components.json, @/ alias, Button, Input, Label, Card, Switch, Tabs, segmented control, Kbd, Alert, Badge, data-slot*
+
+# shadcn/ui Kit
+
+> Screens are composed from one kit in `src/components/ui/`: shadcn/ui components (Radix primitives + cva variants), rewritten onto the app's own tokens and Apple-style motion. A screen reaches for the kit before writing a styled element by hand.
+
+Added on 2026-11-24 at the owner's request ("gom lại thành kit"), together with the
+apple-design restyle.
+
+## What is in it
+
+| Component | Built on | App-specific shape |
+|---|---|---|
+| `Button` | `Slot` (asChild) + cva | variants `default` (primary fill), `secondary` (`--fill`), `ghost`, `destructive` (red text, red tint on hover); sizes `default` `xs` `sm` `lg` `icon` `icon-sm`. Uses the `press` utility; `type` defaults to `"button"` so a kit button never submits a form by accident |
+| `Input` | `<input>` | filled `--surface-2` field, no outline of its own (the global focus ring marks it) |
+| `Label` | Radix Label | the field-label style: `text-xs` muted medium |
+| `Card` (+ `Header` `Title` `Description` `Action` `Content` `Footer`) | `<div>` | grouped panel: `rounded-2xl`, `shadow-card`, no border, 16px padding, 12px gap (not shadcn's 24px) |
+| `Switch` | Radix Switch | iOS proportions, white thumb in both schemes, spring travel |
+| `Tabs` / `TabsList` / `TabsTrigger` / `TabsContent` | Radix Tabs | an Apple **segmented control**: `TabsList` takes `segment` (active index) and `segments` (count) and paints one raised thumb as a `::before` that slides `translate-x: index × 100%` on the spring; triggers are equal width |
+| `Kbd` / `KbdGroup` | `<kbd>` | keycap with a hairline and 1px lip on `--surface` (keeps the muted label ≥ 4.5:1) |
+| `Alert` (+ `Title` `Description`) | cva | variants `destructive` (`role="alert"`) and `success` (`role="status"`); text stays `ink`, the icon and a 10% tint carry the meaning |
+| `Badge` | cva | variants `neutral`, `up` (red, spending rose), `down` (green, fell); 8% tint keeps coloured text ≥ 4.5:1 |
+
+Icons come from `lucide-react`. `cn()` in `src/lib/utils.ts` is
+`twMerge(clsx(...))`, so a `className` passed to a kit component overrides its
+defaults (`text-ink-muted` beats the variant's `text-danger`, and so on).
+
+## Rules
+
+1. **The kit speaks the app's tokens, never shadcn's.** shadcn's generated code
+   uses `bg-background`, `text-muted-foreground`, `bg-accent`, `ring-ring`… none of
+   which exist here, and shadcn's `accent` (a grey hover) collides with this app's
+   `accent` (the green "spending fell"). Every component is rewritten onto
+   `surface` / `fill` / `ink` / `primary` / `danger` (see
+   [theme-tokens](theme-tokens.md)). Do not add shadcn's CSS variables or its
+   `.dark` class variant to `index.css`.
+2. **Keep shadcn's structure:** function components, `data-slot` attributes,
+   `cva` variants, `React.ComponentProps<…>` props, `asChild` where shadcn has it.
+   That keeps a future `shadcn add` diff readable.
+3. **Focus is global.** Kit components draw no `focus-visible:ring-*` of their own;
+   the unlayered `:focus-visible` outline in `index.css` is the one ring.
+4. **Motion goes through the tokens:** `press` for presses, `ease-spring` +
+   `duration-440` for travel, so `prefers-reduced-motion` reaches the kit too.
+5. **Not everything becomes a kit component.** The category chips in
+   `ExpenseForm` stay a hand-rolled `role="radiogroup"`: Radix RadioGroup swallows
+   Enter, and Enter-to-save from the group is part of the
+   [fast-entry-goal](fast-entry-goal.md) path. The chips still use the kit's
+   `press` utility and tokens. The native date/time overlays also stay custom (see
+   [ui-conventions](ui-conventions.md)).
+
+## Adding a component
+
+`components.json` is configured (style `new-york`, Tailwind v4, `cssVariables`,
+aliases `@/components`, `@/components/ui`, `@/lib/utils`, icon library lucide).
+The `@/` alias is mirrored in `tsconfig.json` `paths` and in `vite.config.ts`
+(`{ find: /^@\//, replacement: "/src/" }`, root-relative so the config needs no
+Node import).
+
+`pnpm dlx shadcn@<version> add <name>` then **review the generated file before
+using it**. On 2026-11-24, shadcn 4.23.0 wrote `import { cn } from "cn"` instead of
+`@/lib/utils`, added an unrelated npm package `cn` to `package.json`, and left
+`class-variance-authority` and `lucide-react` out of the dependencies. All three
+were fixed by hand. The CLI did not touch `src/index.css` for the components added
+(none ship CSS variables). After adding, rewrite the classes onto the tokens (rule 1).
+
+## See also
+
+- [theme-tokens](theme-tokens.md)
+- [ui-conventions](ui-conventions.md)
+- [ui-design-skills](ui-design-skills.md)
 - [tech-stack-and-layout](../architecture/tech-stack-and-layout.md)

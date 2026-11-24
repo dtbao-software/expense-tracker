@@ -1,39 +1,81 @@
 import { useCallback, useEffect, useState } from "react";
-import * as api from "./lib/api";
-import type { Category, MonthData } from "./lib/api";
-import { addMonths, todayKey } from "./lib/format";
-import Calendar from "./components/Calendar";
-import DayDetail from "./components/DayDetail";
-import ExpenseForm from "./components/ExpenseForm";
-import Footer from "./components/Footer";
-import MonthSummary from "./components/MonthSummary";
-import Settings from "./components/Settings";
+import { ChevronLeft, ChevronRight, CircleAlert } from "lucide-react";
+import * as api from "@/lib/api";
+import type { Category, MonthData, User } from "@/lib/api";
+import { addMonths, monthLabel, todayKey } from "@/lib/format";
+import Calendar from "@/components/Calendar";
+import DayDetail from "@/components/DayDetail";
+import ExpenseForm from "@/components/ExpenseForm";
+import Login from "@/components/Login";
+import MonthSummary from "@/components/MonthSummary";
+import Settings from "@/components/Settings";
+import { Alert, AlertDescription } from "@/components/ui/alert";
+import { Button } from "@/components/ui/button";
+import { Card } from "@/components/ui/card";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 
 const EMPTY: MonthData = { expenses: [], dayTotals: {}, monthTotal: 0 };
 
 type View = "calendar" | "settings";
+const VIEWS: View[] = ["calendar", "settings"];
 
-function TopBar({ view, onView }: { view: View; onView: (v: View) => void }) {
-  const tab = (id: View) =>
-    `cursor-pointer rounded-lg px-3 py-1.5 text-sm transition-colors duration-200 ${
-      view === id ? "bg-primary-soft font-medium text-primary" : "text-ink-muted hover:text-ink"
-    }`;
+/** How long a just-saved row keeps its entrance class (longer than the animation). */
+const JUST_ADDED_MS = 1600;
+
+/** Month title with the Apple Calendar "‹ Hôm nay ›" cluster beside it. */
+function MonthNav({
+  year,
+  month,
+  onShift,
+  onToday,
+}: {
+  year: number;
+  month: number;
+  onShift: (delta: -1 | 1) => void;
+  onToday: () => void;
+}) {
   return (
-    <div className="flex shrink-0 items-center justify-between">
-      <h1 className="text-sm font-semibold tracking-tight">Quản lý chi tiêu</h1>
-      <nav className="flex gap-1" aria-label="Điều hướng">
-        <button type="button" className={tab("calendar")} onClick={() => onView("calendar")}>
-          Lịch chi tiêu
-        </button>
-        <button type="button" className={tab("settings")} onClick={() => onView("settings")}>
-          Cài đặt
-        </button>
-      </nav>
+    <div className="flex items-center gap-3">
+      <h1 className="min-w-44 font-display text-xl font-semibold">{monthLabel(year, month)}</h1>
+      <div className="flex items-center gap-0.5">
+        <Button variant="ghost" size="icon-sm" onClick={() => onShift(-1)} aria-label="Tháng trước">
+          <ChevronLeft />
+        </Button>
+        <Button variant="secondary" size="sm" onClick={onToday}>
+          Hôm nay
+        </Button>
+        <Button variant="ghost" size="icon-sm" onClick={() => onShift(1)} aria-label="Tháng sau">
+          <ChevronRight />
+        </Button>
+      </div>
     </div>
   );
 }
 
+/**
+ * Both apps sign in to the server first (the desktop app remembers its session
+ * across restarts). A 401 from any call (session expired, password changed
+ * elsewhere) returns to sign-in.
+ */
 export default function App() {
+  const [user, setUser] = useState<User | null | undefined>(undefined);
+
+  useEffect(() => {
+    api
+      .currentUser()
+      .then(setUser)
+      .catch(() => setUser(null));
+    return api.onAuthRequired(() => setUser(null));
+  }, []);
+
+  // Checking the session: render nothing rather than flash the login form.
+  if (user === undefined) return null;
+  if (user === null) return <Login onLoggedIn={setUser} />;
+  // Keyed by account, so a different user never sees the previous one's state.
+  return <Shell key={user.id} user={user} onLoggedOut={() => setUser(null)} />;
+}
+
+function Shell({ user, onLoggedOut }: { user: User; onLoggedOut: () => void }) {
   const now = new Date();
   const [year, setYear] = useState(now.getFullYear());
   const [month, setMonth] = useState(now.getMonth() + 1);
@@ -44,6 +86,9 @@ export default function App() {
   const [focusTick, setFocusTick] = useState(0);
   const [error, setError] = useState("");
   const [view, setView] = useState<View>("calendar");
+  /** Which way the calendar last moved, so the new month slides in from that side. */
+  const [direction, setDirection] = useState<-1 | 0 | 1>(0);
+  const [justAddedId, setJustAddedId] = useState<number | null>(null);
 
   const reloadCategories = useCallback(async () => {
     setCategories(await api.listCategories());
@@ -72,12 +117,34 @@ export default function App() {
     api.listCategories().then(setCategories).catch((e) => setError(api.errorText(e)));
   }, []);
 
+  // The same account is edited from other places (web, phone, another PC); coming
+  // back to this window or tab picks up what changed there.
+  useEffect(() => {
+    const refresh = () => {
+      if (document.visibilityState !== "visible") return;
+      void reload();
+      api.listCategories().then(setCategories).catch(() => {});
+    };
+    window.addEventListener("focus", refresh);
+    document.addEventListener("visibilitychange", refresh);
+    return () => {
+      window.removeEventListener("focus", refresh);
+      document.removeEventListener("visibilitychange", refresh);
+    };
+  }, [reload]);
+
+  /** Entering a view starts the calendar still: only a month change slides it. */
+  function showView(next: View) {
+    setView(next);
+    setDirection(0);
+  }
+
   // The reminder asks for the input form two ways: a message for a window that is
   // already up, and a latched flag for a cold autostart where the listener would
   // otherwise have attached too late.
   useEffect(() => {
     const openInput = () => {
-      setView("calendar");
+      showView("calendar");
       setSelected(todayKey());
       setFocusTick((t) => t + 1);
     };
@@ -89,7 +156,7 @@ export default function App() {
     const onKey = (e: KeyboardEvent) => {
       if (e.ctrlKey && e.key.toLowerCase() === "n") {
         e.preventDefault();
-        setView("calendar");
+        showView("calendar");
         setFocusTick((t) => t + 1);
       }
     };
@@ -97,16 +164,28 @@ export default function App() {
     return () => window.removeEventListener("keydown", onKey);
   }, []);
 
-  function shiftMonth(delta: number) {
+  useEffect(() => {
+    if (justAddedId === null) return;
+    const timer = window.setTimeout(() => setJustAddedId(null), JUST_ADDED_MS);
+    return () => window.clearTimeout(timer);
+  }, [justAddedId]);
+
+  /** Moves the calendar to another month; the slide follows the direction of travel. */
+  function goToMonth(y: number, m: number) {
+    if (y === year && m === month) return;
+    setDirection(y * 12 + m > year * 12 + month ? 1 : -1);
+    setYear(y);
+    setMonth(m);
+  }
+
+  function shiftMonth(delta: -1 | 1) {
     const next = addMonths(year, month, delta);
-    setYear(next.year);
-    setMonth(next.month);
+    goToMonth(next.year, next.month);
   }
 
   function goToday() {
     const today = new Date();
-    setYear(today.getFullYear());
-    setMonth(today.getMonth() + 1);
+    goToMonth(today.getFullYear(), today.getMonth() + 1);
     setSelected(todayKey());
   }
 
@@ -114,10 +193,7 @@ export default function App() {
   function selectDay(key: string) {
     setSelected(key);
     const [y, m] = key.split("-").map(Number);
-    if (y !== year || m !== month) {
-      setYear(y);
-      setMonth(m);
-    }
+    goToMonth(y, m);
   }
 
   async function saveExpense(args: {
@@ -126,8 +202,9 @@ export default function App() {
     spentOn: string;
     note: string;
   }) {
-    await api.addExpense(args);
+    const id = await api.addExpense(args);
     await reload();
+    setJustAddedId(id);
   }
 
   async function removeExpense(id: number) {
@@ -143,59 +220,84 @@ export default function App() {
   const daysWithSpending = Object.keys(data.dayTotals).length;
 
   return (
-    <div className="flex h-full flex-col gap-4 p-5">
-      <TopBar view={view} onView={setView} />
+    <Tabs
+      value={view}
+      onValueChange={(v) => showView(v as View)}
+      className="gap-4 p-4 min-[900px]:h-full min-[900px]:p-5"
+    >
+      {/* One header row: where you are on the left, where you can go on the right.
+          The app name already sits in the window's title bar. */}
+      <header className="flex min-h-9 shrink-0 flex-wrap items-center justify-between gap-x-4 gap-y-2">
+        {view === "calendar" ? (
+          <MonthNav year={year} month={month} onShift={shiftMonth} onToday={goToday} />
+        ) : (
+          <h1 className="font-display text-xl font-semibold">Cài đặt</h1>
+        )}
+        <TabsList segment={VIEWS.indexOf(view)} segments={VIEWS.length} aria-label="Điều hướng">
+          <TabsTrigger value="calendar">Lịch chi tiêu</TabsTrigger>
+          <TabsTrigger value="settings">Cài đặt</TabsTrigger>
+        </TabsList>
+      </header>
 
       {error && (
-        <p
-          role="alert"
-          className="rounded-xl px-4 py-2.5 text-sm"
-          style={{ background: "color-mix(in srgb, var(--danger) 14%, transparent)", color: "var(--danger)" }}
-        >
-          {error}
-        </p>
+        <Alert variant="destructive" className="shrink-0">
+          <CircleAlert />
+          <AlertDescription>{error}</AlertDescription>
+        </Alert>
       )}
 
-      {view === "settings" ? (
-        <Settings categories={categories} onCategoriesChanged={reloadCategories} />
-      ) : (
-        <>
+      {/* The desktop window cannot get narrower than 960px (tauri.conf.json
+          minWidth), so it always gets two columns; a phone browser gets one, with
+          the entry form first and the page scrolling as a whole. */}
+      <TabsContent
+        value="calendar"
+        tabIndex={-1}
+        className="grid grid-cols-1 gap-4 min-[900px]:min-h-0 min-[900px]:flex-1 min-[900px]:grid-cols-[minmax(0,1fr)_minmax(340px,380px)]"
+      >
+        <Card className="order-2 gap-4 min-[900px]:order-none min-[900px]:min-h-0">
           <MonthSummary
-            year={year}
-            month={month}
             monthTotal={data.monthTotal}
             previousTotal={previousTotal}
             daysWithSpending={daysWithSpending}
-            onShift={shiftMonth}
-            onToday={goToday}
           />
+          <Calendar
+            year={year}
+            month={month}
+            dayTotals={data.dayTotals}
+            selected={selected}
+            onSelect={selectDay}
+            direction={direction}
+          />
+        </Card>
 
-          <main className="grid min-h-0 flex-1 gap-4 lg:grid-cols-[1fr_360px]">
-            <div className="min-h-0 rounded-2xl border border-line bg-surface p-4">
-              <Calendar
-                year={year}
-                month={month}
-                dayTotals={data.dayTotals}
-                selected={selected}
-                onSelect={selectDay}
-              />
-            </div>
+        {/* The day list keeps at least 11rem; on a short window (minHeight 640) the
+            whole column scrolls instead of crushing the list to nothing. The
+            negative margin + padding pair keeps the cards' shadows unclipped. */}
+        <aside className="order-1 grid gap-4 min-[900px]:order-none min-[900px]:-mx-4 min-[900px]:-mt-1 min-[900px]:-mb-4 min-[900px]:min-h-0 min-[900px]:grid-rows-[auto_minmax(11rem,1fr)] min-[900px]:overflow-y-auto min-[900px]:px-4 min-[900px]:pt-1 min-[900px]:pb-4">
+          <ExpenseForm
+            categories={categories}
+            spentOn={selected}
+            onSpentOnChange={selectDay}
+            onSubmit={saveExpense}
+            focusTick={focusTick}
+          />
+          <DayDetail
+            dateKey={selected}
+            expenses={dayExpenses}
+            onDelete={removeExpense}
+            justAddedId={justAddedId}
+          />
+        </aside>
+      </TabsContent>
 
-            <aside className="grid min-h-0 grid-rows-[auto_minmax(0,1fr)] gap-4">
-              <ExpenseForm
-                categories={categories}
-                spentOn={selected}
-                onSpentOnChange={selectDay}
-                onSubmit={saveExpense}
-                focusTick={focusTick}
-              />
-              <DayDetail dateKey={selected} expenses={dayExpenses} onDelete={removeExpense} />
-            </aside>
-          </main>
-        </>
-      )}
-
-      <Footer />
-    </div>
+      <TabsContent value="settings" tabIndex={-1} className="flex flex-col min-[900px]:min-h-0 min-[900px]:flex-1">
+        <Settings
+          categories={categories}
+          onCategoriesChanged={reloadCategories}
+          user={user}
+          onLoggedOut={onLoggedOut}
+        />
+      </TabsContent>
+    </Tabs>
   );
 }

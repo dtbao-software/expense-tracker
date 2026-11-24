@@ -1,62 +1,31 @@
-import { useEffect, useState } from "react";
-import * as api from "../lib/api";
-import type { Category } from "../lib/api";
-import { categoryHue } from "../lib/format";
-import { openPicker, openPickerOnKey } from "../lib/picker";
+import { useEffect, useRef, useState } from "react";
+import { CircleAlert, CircleCheck, Clock } from "lucide-react";
+import * as api from "@/lib/api";
+import type { Category, User } from "@/lib/api";
+import { categoryHue } from "@/lib/format";
+import { openPicker, openPickerOnKey } from "@/lib/picker";
+import { Alert, AlertDescription } from "@/components/ui/alert";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { AccountSection, UsersSection } from "./Account";
+import Downloads from "./Downloads";
+import Footer from "./Footer";
+import { Section, SwitchRow } from "./Section";
 
-function ClockIcon() {
-  return (
-    <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden className="shrink-0 text-ink-muted">
-      <circle cx="12" cy="12" r="9" />
-      <path d="M12 7v5l3 2" />
-    </svg>
-  );
-}
+/** "Windows" on Windows; the desktop app also ships for Linux. */
+const SYSTEM_NAME = /Windows/i.test(navigator.userAgent) ? "Windows" : "máy tính";
 
 type Props = {
   categories: Category[];
   /** Ask the app shell to reload categories after a change. */
   onCategoriesChanged: () => Promise<void>;
+  /** The signed-in account. */
+  user: User;
+  onLoggedOut: () => void;
 };
 
-function Switch({
-  checked,
-  onChange,
-  label,
-}: {
-  checked: boolean;
-  onChange: (v: boolean) => void;
-  label: string;
-}) {
-  return (
-    <button
-      type="button"
-      role="switch"
-      aria-checked={checked}
-      aria-label={label}
-      onClick={() => onChange(!checked)}
-      className="relative h-6 w-11 shrink-0 cursor-pointer rounded-full transition-colors duration-200"
-      style={{ background: checked ? "var(--primary)" : "var(--surface-2)", border: "1px solid var(--border)" }}
-    >
-      <span
-        className="absolute top-0.5 h-4.5 w-4.5 rounded-full bg-white transition-all duration-200"
-        style={{ left: checked ? "1.5rem" : "0.15rem" }}
-      />
-    </button>
-  );
-}
-
-function Card({ title, hint, children }: { title: string; hint?: string; children: React.ReactNode }) {
-  return (
-    <section className="rounded-2xl border border-line bg-surface p-4">
-      <h3 className="text-sm font-semibold">{title}</h3>
-      {hint && <p className="mt-1 text-xs text-ink-muted">{hint}</p>}
-      <div className="mt-3">{children}</div>
-    </section>
-  );
-}
-
-export default function Settings({ categories, onCategoriesChanged }: Props) {
+export default function Settings({ categories, onCategoriesChanged, user, onLoggedOut }: Props) {
   const [newName, setNewName] = useState("");
   const [newIcon, setNewIcon] = useState("");
   const [editing, setEditing] = useState<number | null>(null);
@@ -65,9 +34,17 @@ export default function Settings({ categories, onCategoriesChanged }: Props) {
   const [reminderTime, setReminderTime] = useState("20:00");
   const [reminderOn, setReminderOn] = useState(true);
   const [autostart, setAutostart] = useState(false);
-  const [dataPath, setDataPath] = useState("");
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
+  const bannerRef = useRef<HTMLDivElement>(null);
+
+  // The banner sits above the cards; an action near the bottom of a long column
+  // (creating an account) would otherwise report into a spot scrolled out of view.
+  useEffect(() => {
+    if (!error && !notice) return;
+    const still = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    bannerRef.current?.scrollIntoView({ block: "nearest", behavior: still ? "auto" : "smooth" });
+  }, [error, notice]);
 
   useEffect(() => {
     api
@@ -77,8 +54,9 @@ export default function Settings({ categories, onCategoriesChanged }: Props) {
         setReminderOn(s.reminder_enabled !== "0");
       })
       .catch((e) => setError(api.errorText(e)));
+    // Tray and autostart exist only in the desktop app.
+    if (!api.inDesktopApp) return;
     api.isAutostart().then(setAutostart).catch((e) => setError(api.errorText(e)));
-    api.dataFilePath().then(setDataPath).catch((e) => setError(api.errorText(e)));
   }, []);
 
   function report(e: unknown) {
@@ -95,8 +73,9 @@ export default function Settings({ categories, onCategoriesChanged }: Props) {
     setReminderTime(value);
     try {
       await api.setSetting("reminder_time", value);
-      // Let the new time fire today even if the old one already did.
-      await api.setSetting("reminder_last_fired", "");
+      // Let the new time fire today even if the old one already did. The marker is
+      // this machine's, kept by the desktop app beside its server connection.
+      await api.resetReminderToday();
       announce(`Đã đặt giờ nhắc lúc ${value}.`);
     } catch (e) {
       report(e);
@@ -117,7 +96,7 @@ export default function Settings({ categories, onCategoriesChanged }: Props) {
     try {
       await api.setAutostart(on);
       setAutostart(await api.isAutostart());
-      announce(on ? "Ứng dụng sẽ khởi động cùng Windows." : "Đã tắt khởi động cùng Windows.");
+      announce(on ? `Ứng dụng sẽ khởi động cùng ${SYSTEM_NAME}.` : `Đã tắt khởi động cùng ${SYSTEM_NAME}.`);
     } catch (e) {
       report(e);
     }
@@ -162,92 +141,77 @@ export default function Settings({ categories, onCategoriesChanged }: Props) {
   }
 
   return (
-    <div className="min-h-0 flex-1 overflow-y-auto pr-1">
+    <div className="scroll-fade min-h-0 flex-1 overflow-y-auto pr-1">
       {/* Above the cards, not below: at the bottom of a scrolling panel the
           message was clipped by the window edge exactly when it mattered. */}
       {(error || notice) && (
-        <p
-          role="status"
-          className="mb-4 rounded-xl px-4 py-2.5 text-sm"
-          style={
-            error
-              ? { background: "color-mix(in srgb, var(--danger) 14%, transparent)", color: "var(--danger)" }
-              : { background: "color-mix(in srgb, var(--accent) 14%, transparent)", color: "var(--accent)" }
-          }
-        >
-          {error || notice}
-        </p>
+        <div ref={bannerRef} className="scroll-mt-2">
+          <Alert variant={error ? "destructive" : "success"} className="mb-4">
+            {error ? <CircleAlert /> : <CircleCheck />}
+            <AlertDescription>{error || notice}</AlertDescription>
+          </Alert>
+        </div>
       )}
 
-      <div className="grid gap-4 lg:grid-cols-[1fr_360px]">
-        <Card
+      {/* Two columns from 900px (the desktop window is never narrower); a phone
+          browser gets one column. */}
+      <div className="grid grid-cols-1 items-start gap-4 min-[900px]:grid-cols-[minmax(0,1fr)_minmax(320px,380px)]">
+        <Section
           title="Loại chi tiêu"
           hint="Tự thêm, đổi tên hoặc xóa loại. Không xóa được loại đang có khoản chi."
         >
-          <ul className="space-y-1.5">
+          <ul className="-mx-2">
             {categories.map((c) => (
               <li
                 key={c.id}
-                className="flex items-center gap-2.5 rounded-xl border border-line px-2.5 py-2"
+                className="group flex items-center gap-2.5 rounded-xl px-2 py-1.5 transition-colors duration-200 hover:bg-fill"
               >
                 {editing === c.id ? (
                   <>
-                    <input
+                    <Input
                       value={editIcon}
                       onChange={(e) => setEditIcon(e.target.value)}
                       maxLength={4}
                       aria-label="Biểu tượng"
-                      className="w-12 rounded-lg border border-line bg-surface-2 px-2 py-1.5 text-center text-sm outline-none focus:border-primary"
+                      className="h-8 w-12 px-2 text-center"
                     />
-                    <input
+                    <Input
                       value={editName}
                       onChange={(e) => setEditName(e.target.value)}
                       aria-label="Tên loại chi tiêu"
-                      className="min-w-0 flex-1 rounded-lg border border-line bg-surface-2 px-2.5 py-1.5 text-sm outline-none focus:border-primary"
+                      className="h-8 flex-1"
                     />
-                    <button
-                      type="button"
-                      onClick={() => saveEdit(c.id)}
-                      className="cursor-pointer rounded-lg bg-primary px-2.5 py-1.5 text-xs font-medium text-on-primary"
-                    >
+                    <Button size="xs" onClick={() => saveEdit(c.id)}>
                       Lưu
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setEditing(null)}
-                      className="cursor-pointer rounded-lg border border-line px-2.5 py-1.5 text-xs"
-                    >
+                    </Button>
+                    <Button variant="secondary" size="xs" onClick={() => setEditing(null)}>
                       Hủy
-                    </button>
+                    </Button>
                   </>
                 ) : (
                   <>
                     <span
                       aria-hidden
-                      className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-sm"
-                      style={{ background: `hsl(${categoryHue(c.id)} 65% 42% / 0.18)` }}
+                      className="flex size-8 shrink-0 items-center justify-center rounded-lg text-sm"
+                      style={{ background: `hsl(${categoryHue(c.id)} 65% 42% / 0.16)` }}
                     >
                       {c.icon}
                     </span>
                     <span className="min-w-0 flex-1 truncate text-sm font-medium">{c.name}</span>
-                    <button
-                      type="button"
+                    <Button
+                      variant="secondary"
+                      size="xs"
                       onClick={() => {
                         setEditing(c.id);
                         setEditName(c.name);
                         setEditIcon(c.icon);
                       }}
-                      className="cursor-pointer rounded-lg border border-line px-2.5 py-1.5 text-xs transition-colors duration-200 hover:border-primary"
                     >
                       Sửa
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => removeCategory(c.id)}
-                      className="cursor-pointer rounded-lg border border-line px-2.5 py-1.5 text-xs transition-colors duration-200 hover:border-[var(--danger)] hover:text-[var(--danger)]"
-                    >
+                    </Button>
+                    <Button variant="destructive" size="xs" onClick={() => removeCategory(c.id)}>
                       Xóa
-                    </button>
+                    </Button>
                   </>
                 )}
               </li>
@@ -255,84 +219,81 @@ export default function Settings({ categories, onCategoriesChanged }: Props) {
           </ul>
 
           <form onSubmit={addCategory} className="mt-3 flex gap-2">
-            <input
+            <Input
               value={newIcon}
               onChange={(e) => setNewIcon(e.target.value)}
               maxLength={4}
               placeholder="☕"
               aria-label="Biểu tượng loại mới"
-              className="w-12 rounded-lg border border-line bg-surface-2 px-2 py-2 text-center text-sm outline-none focus:border-primary"
+              className="w-12 px-2 text-center"
             />
-            <input
+            <Input
               value={newName}
               onChange={(e) => setNewName(e.target.value)}
               placeholder="Tên loại chi tiêu mới"
               aria-label="Tên loại mới"
-              className="min-w-0 flex-1 rounded-lg border border-line bg-surface-2 px-3 py-2 text-sm outline-none focus:border-primary"
+              className="flex-1"
             />
-            <button
-              type="submit"
-              className="cursor-pointer rounded-lg bg-primary px-4 py-2 text-sm font-medium text-on-primary transition-opacity duration-200 hover:opacity-90"
-            >
-              Thêm
-            </button>
+            <Button type="submit">Thêm</Button>
           </form>
-        </Card>
+        </Section>
 
         <div className="space-y-4">
-          <Card title="Nhắc nhở" hint="Tới giờ mà hôm đó chưa nhập khoản nào, ứng dụng sẽ nhắc và mở màn hình nhập.">
-            <div className="flex items-center justify-between gap-3">
-              <span className="text-sm">Bật nhắc nhở</span>
-              <Switch checked={reminderOn} onChange={toggleReminder} label="Bật nhắc nhở" />
-            </div>
-            <label htmlFor="reminder-time" className="mt-3 block text-xs font-medium text-ink-muted">
-              Giờ nhắc
-            </label>
-            {/* Same reason as the date field: a native time input renders in the
-                webview locale and would show 8:00 PM instead of 20:00. Chromium
-                only opens a time picker from its clock icon, which is invisible
-                here, so the click has to call showPicker() itself. */}
-            <div className="relative mt-1 rounded-xl border border-line bg-surface-2 transition-colors duration-200 focus-within:border-primary">
-              <span aria-hidden className="flex items-center justify-between gap-2 px-3 py-2 text-sm">
-                <span className="money">{reminderTime}</span>
-                <ClockIcon />
-              </span>
-              <input
-                id="reminder-time"
-                type="time"
-                value={reminderTime}
-                aria-label="Giờ nhắc"
-                onChange={(e) => e.target.value && saveTime(e.target.value)}
-                onClick={openPicker}
-                onKeyDown={openPickerOnKey}
-                className="absolute inset-0 h-full w-full cursor-pointer opacity-0"
-              />
-            </div>
-            <p className="mt-1.5 text-xs text-ink-muted">
-              Bấm vào ô để chọn giờ, hoặc gõ trực tiếp theo dạng 24 giờ.
-            </p>
-          </Card>
+          <AccountSection user={user} onLoggedOut={onLoggedOut} announce={announce} report={report} />
+          {user.isAdmin && <UsersSection self={user} announce={announce} report={report} />}
+          {!api.inDesktopApp && (
+            <Section title="Tải ứng dụng" hint="Bản cho máy tính: nhập nhanh bằng Ctrl+Alt+N và nhắc khi chưa ghi khoản nào.">
+              <Downloads />
+            </Section>
+          )}
+          {api.inDesktopApp && (
+            <>
+              <Section title="Nhắc nhở" hint="Tới giờ mà hôm đó chưa nhập khoản nào, ứng dụng sẽ nhắc và mở màn hình nhập.">
+                <SwitchRow id="reminder-on" label="Bật nhắc nhở" checked={reminderOn} onChange={toggleReminder} />
+                <Label htmlFor="reminder-time" className="mt-4 block">
+                  Giờ nhắc
+                </Label>
+                {/* Same reason as the date field: a native time input renders in the
+                    webview locale and would show 8:00 PM instead of 20:00. Chromium
+                    only opens a time picker from its clock icon, which is invisible
+                    here, so the click has to call showPicker() itself. The ring sits
+                    on the wrapper because the input itself is invisible. */}
+                <div className="relative mt-1.5 h-9 rounded-xl bg-surface-2 transition-colors duration-200 focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-primary hover:bg-fill-strong">
+                  <span aria-hidden className="flex h-full items-center justify-between gap-2 px-3 text-sm">
+                    <span className="money">{reminderTime}</span>
+                    <Clock className="size-4 shrink-0 text-ink-muted" />
+                  </span>
+                  <input
+                    id="reminder-time"
+                    type="time"
+                    value={reminderTime}
+                    aria-label="Giờ nhắc"
+                    onChange={(e) => e.target.value && saveTime(e.target.value)}
+                    onClick={openPicker}
+                    onKeyDown={openPickerOnKey}
+                    className="absolute inset-0 h-full w-full cursor-pointer opacity-0"
+                  />
+                </div>
+                <p className="mt-1.5 text-xs text-ink-muted">
+                  Bấm vào ô để chọn giờ, hoặc gõ trực tiếp theo dạng 24 giờ.
+                </p>
+              </Section>
 
-          <Card title="Khởi động" hint="Ứng dụng chạy ẩn trong khay hệ thống để giữ nhắc nhở hoạt động.">
-            <div className="flex items-center justify-between gap-3">
-              <span className="text-sm">Khởi động cùng Windows</span>
-              <Switch checked={autostart} onChange={toggleAutostart} label="Khởi động cùng Windows" />
-            </div>
-          </Card>
+              <Section title="Khởi động" hint="Ứng dụng chạy ẩn trong khay hệ thống để giữ nhắc nhở hoạt động.">
+                <SwitchRow
+                  id="autostart"
+                  label={`Khởi động cùng ${SYSTEM_NAME}`}
+                  checked={autostart}
+                  onChange={toggleAutostart}
+                />
+              </Section>
 
-          <Card title="Dữ liệu" hint="Tệp dữ liệu nằm trong thư mục cài đặt ứng dụng; sao lưu bằng cách copy tệp này.">
-            <p className="break-all rounded-lg bg-surface-2 px-3 py-2 text-xs">{dataPath || "…"}</p>
-            <button
-              type="button"
-              onClick={() => api.revealDataFile().catch(report)}
-              disabled={!dataPath}
-              className="mt-2 w-full cursor-pointer rounded-lg border border-line py-2 text-sm transition-colors duration-200 hover:border-primary disabled:opacity-50"
-            >
-              Mở thư mục chứa dữ liệu
-            </button>
-          </Card>
+            </>
+          )}
         </div>
       </div>
+
+      <Footer />
     </div>
   );
 }

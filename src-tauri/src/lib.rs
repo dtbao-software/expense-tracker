@@ -1,9 +1,7 @@
-mod db;
+mod client;
 mod reminder;
 
-use db::Db;
 use reminder::{FireLock, PendingInput, AUTOSTART_FLAG};
-use std::sync::Mutex;
 
 /// System-wide: brings the entry form up from any app, even with the window hidden.
 #[cfg(desktop)]
@@ -32,45 +30,12 @@ fn register_quick_entry(app: &tauri::AppHandle) {
     }
 }
 
-/// Opens the database and seeds the reminder defaults - nothing works without them.
-fn open_database() -> Result<rusqlite::Connection, String> {
-    let path = db::db_path()?;
-    let conn = db::open(&path)?;
-    reminder::ensure_defaults(&conn)?;
-    Ok(conn)
-}
-
-/// Startup cannot continue. A release build has no console, and there is no window
-/// yet, so a message box is the only place the user will ever read why - e.g. the
-/// app was installed into a folder it cannot write, such as C:\Program Files.
-fn fatal(message: &str) -> ! {
-    eprintln!("{message}");
-    #[cfg(windows)]
-    {
-        use windows_sys::Win32::UI::WindowsAndMessaging::{MessageBoxW, MB_ICONERROR, MB_OK};
-        let wide = |s: &str| {
-            s.encode_utf16()
-                .chain(std::iter::once(0))
-                .collect::<Vec<u16>>()
-        };
-        let (text, title) = (wide(message), wide("Quản lý chi tiêu"));
-        // SAFETY: both buffers are NUL-terminated UTF-16 and outlive the call; a null
-        // owner window is allowed.
-        unsafe {
-            MessageBoxW(
-                std::ptr::null_mut(),
-                text.as_ptr(),
-                title.as_ptr(),
-                MB_OK | MB_ICONERROR,
-            );
-        }
-    }
-    std::process::exit(1);
-}
-
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    let conn = open_database().unwrap_or_else(|e| fatal(&e));
+    let context = tauri::generate_context!();
+    // Managed before the builder runs: the main window is created (and its page can
+    // call commands) before the setup hook, so the connection must already exist.
+    let client = client::Client::load(client::config_path(&context.config().identifier));
 
     // A login launch carries --autostart and stays in the tray; only the reminder or
     // the user may pull the window up.
@@ -81,7 +46,7 @@ pub fn run() {
     #[cfg(desktop)]
     {
         // Clicking the shortcut while the app sits in the tray must raise that
-        // instance, not start a second one holding the same database file.
+        // instance, not start a second one writing the same client.json.
         builder = builder.plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
             reminder::show_window(app);
         }));
@@ -94,7 +59,7 @@ pub fn run() {
             tauri_plugin_autostart::MacosLauncher::LaunchAgent,
             Some(vec![AUTOSTART_FLAG]),
         ))
-        .manage(Db(Mutex::new(conn)))
+        .manage(client)
         .manage(PendingInput::default())
         .manage(FireLock::default())
         .setup(move |app| {
@@ -116,21 +81,16 @@ pub fn run() {
             }
         })
         .invoke_handler(tauri::generate_handler![
-            db::list_month,
-            db::add_expense,
-            db::delete_expense,
-            db::list_categories,
-            db::add_category,
-            db::update_category,
-            db::delete_category,
-            db::get_settings,
-            db::set_setting,
-            db::data_file_path,
+            client::api_request,
+            client::server_login,
+            client::server_logout,
+            client::connection_info,
+            client::reset_reminder_today,
             reminder::take_pending_input,
             reminder::hide_window,
             reminder::is_autostart,
             reminder::set_autostart,
         ])
-        .run(tauri::generate_context!())
+        .run(context)
         .expect("error while running tauri application");
 }

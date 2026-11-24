@@ -2,42 +2,49 @@
 title: Reminder Scheduler
 category: behavior
 order: 2
-purpose: The polling thread that decides whether to nag the user, and the two locks that keep it from double-firing.
+purpose: The desktop polling thread that asks the server whether anything was logged today and decides whether to nag the user, at most once per day per machine.
 status: active
 updated: 2026-11-24
-source: src-tauri/src/reminder.rs:18-133, src-tauri/src/reminder.rs:228-286, src/components/Settings.tsx:94-104
+source: src-tauri/src/reminder.rs:1-143, src-tauri/src/reminder.rs:238-311, src-tauri/src/client.rs, src/components/Settings.tsx:72-93
 confidence: confirmed
 verified_at: 2026-11-24
-keywords: spawn, tick, should_remind, parse_hhmm, POLL, FireLock, Db mutex, reminder_last_fired, notification, open_input
+keywords: spawn, tick, should_remind, parse_hhmm, reminder_settings, POLL, FireLock, server_error, call_blocking, reminderLastFired, reset_reminder_today, /api/settings, /api/days/{date}/total, notification, open_input
 ---
 
 # Reminder Scheduler
 
-> A detached thread ticks every 30 seconds; it fires at most once per calendar day, only if the day has no expense yet and the configured time has passed.
+> A detached desktop thread ticks every 30 seconds; while signed in it reads the account's reminder settings from the server and, once the time has passed, asks the server for today's total; it fires at most once per calendar day per machine.
+
+The reminder exists only in the desktop app; the web app has none.
 
 ## What it does
 
-`spawn(app)` starts a detached OS thread running forever: call `tick`, print any
-error to stderr (`reminder tick failed: …`), sleep `POLL` (30 s). The first tick
-runs **immediately, with no leading sleep** — deliberate: it is what makes the app
-open the input form right away when you log into Windows after the reminder time
-has already passed.
+`spawn(app)` starts a detached OS thread: `tick`, print a non-empty error to stderr
+(`reminder tick failed: …`), sleep `POLL` (30 s). The first tick runs immediately —
+what makes a login after the reminder time open the form right away.
 
 Each `tick`:
 
-1. Take today's date from `Local::now().naive_local()`, formatted `%Y-%m-%d`.
-2. Lock `FireLock` for the whole read-decide-write section.
-3. In a **nested scope**, lock `Db` and:
-   - read `reminder_enabled`; if it is not exactly `"1"`, return early;
-   - read `reminder_time` (default `"20:00"`) and `reminder_last_fired` (default
-     `""`);
-   - compute `has_entry = day_total(conn, today)? > 0`;
-   - call `should_remind(...)`; if true, write today into `reminder_last_fired`
-     *before* releasing the database lock.
-4. Drop the database guard.
-5. If it decided to fire: show an OS notification (title "Quản lý chi tiêu", body
-   "Hôm nay bạn chưa ghi khoản chi nào. Nhập ngay nhé!") and call
-   `open_input(app)`. The notification result is ignored.
+1. No token in `client.json` → return (signed out is not an error).
+2. Today = `Local::now().naive_local()` formatted `%Y-%m-%d` (the PC's clock).
+3. Lock `FireLock` for the whole read-decide-write section.
+4. `GET /api/settings` via `client::call_blocking`; `reminder_settings(&json)` →
+   `(enabled, time)`: enabled unless `reminder_enabled == "0"`, time default
+   `"20:00"`. See [settings-store](../data/settings-store.md).
+5. `last` = `client.json` `reminderLastFired`.
+6. If disabled, or `should_remind(now, time, false, last)` is already false (time
+   not reached, already fired today, malformed time) → return **without** a second
+   request.
+7. `GET /api/days/{today}/total` → `total`; `fire = should_remind(now, time,
+   total > 0, last)`.
+8. If firing: write `reminderLastFired = today` (through `Client::update`) **before**
+   showing anything; then an OS notification ("Quản lý chi tiêu" / "Hôm nay bạn chưa
+   ghi khoản chi nào. Nhập ngay nhé!", result ignored) and `open_input(app)`.
+
+Errors: `server_error` turns `CallError::Unauthorized` into an empty string (silent;
+`call_blocking` has already emitted `auth-required`) and keeps other messages
+(unreachable server, 5xx) for the stderr line. A failed tick simply retries 30 s
+later.
 
 ## The decision function
 
@@ -46,51 +53,49 @@ should_remind(now: NaiveDateTime, reminder_hhmm: &str,
               has_entry_today: bool, last_fired_date: &str) -> bool
 ```
 
-It is pure, which is why it is the part with real test coverage (six tests).
-
 | Condition | Result |
 |---|---|
-| `reminder_hhmm` fails to parse | `false` — a malformed time never fires |
-| `has_entry_today` | `false` — something was logged, nothing to nag about |
-| `last_fired_date` equals today | `false` — at most once per calendar day |
+| `reminder_hhmm` fails to parse | `false` |
+| `has_entry_today` | `false` |
+| `last_fired_date` equals today | `false` |
 | otherwise | `now.time() >= at` |
 
-`parse_hhmm` trims, splits once on `:`, parses both halves and builds a `NaiveTime`
-with seconds 0; an empty string, a missing colon, an empty half, non-numeric parts,
-or an out-of-range hour/minute (`25:00`, `20:61`) all yield `None`. Single-digit
-parts are accepted (`"7:5"` parses), and surrounding spaces are trimmed. A
-*previous* day's stamp does not block today — only an exact match on today's date
-does.
+`parse_hhmm` trims, splits once on `:`, accepts single digits (`"7:5"`), rejects
+out-of-range values. A previous day's stamp never blocks today.
 
-Once the time has passed, the time condition stays true for the rest of the day;
-`reminder_last_fired` alone stops a second notification.
+## Per machine, per account
 
-## Locking discipline
+- The marker is per machine (`client.json`), not per account: two PCs signed in to
+  the same account each remind once. The importer deliberately does not bring the
+  v0.1.0 marker over.
+- Settings and today's total are per account (server), so an expense logged on the
+  phone or web suppresses the desktop reminder.
+- Signing in as a different account on the same PC keeps the marker: if account A's
+  reminder fired today, account B on that PC is not reminded until tomorrow. 🟡
+  Inferred from the code; not tested.
 
-Two locks, deliberately nested in this order and no other:
+## Locking
 
-- **`FireLock` (a `Mutex<()>`, no data)** is held across the entire decide phase, so
-  two overlapping ticks can never both conclude "fire".
-- **The `Db` mutex** is held only inside the nested block, and is released before
-  any I/O. The source comment states the rule outright: notifications and window
-  calls must not run while the database mutex is held.
+`FireLock` (a `Mutex<()>`) serialises the decide phase so two overlapping ticks
+cannot both fire. There is no database mutex any more; `client.json` updates take
+`Client`'s own config mutex briefly. Notification and window calls run after the
+marker is written.
 
-The commands lock the same `Db` mutex from other threads, which is why the order
-matters. Breaking it is how this app would deadlock.
+## Changing the reminder
 
-## Edge cases
+The Settings screen writes `reminder_time` / `reminder_enabled` to the server, and on
+a time change also calls `reset_reminder_today` so the new time can fire today even
+if the old one already did. See [settings-screen](settings-screen.md).
 
-- **Missing `reminder_last_fired`.** Read as an empty string, which never equals a
-  date, so it reads as "never fired". The Settings screen also writes `""` when the
-  reminder time changes, so the key can exist and be empty without ever having
-  fired — same reading, same effect.
-- **Malformed `reminder_time`.** The reminder silently never fires. Nothing
-  validates on write — see [settings-store](../data/settings-store.md).
-- **Clock across midnight.** The date string is recomputed every tick, so the
-  yesterday-stamp stops matching and the new day is eligible again.
+## Tests
+
+`reminder.rs` (7): the `should_remind` truth table, malformed times, `parse_hhmm`
+bounds, and `a_new_account_reminds_at_eight_and_only_0_turns_it_off`. The tick
+itself (HTTP, notification) is not unit-tested; `build-run-dev.py --remind-now`
+makes it fire by hand.
 
 ## See also
 
 - [renderer-events](../interface/renderer-events.md) — how the fire reaches the UI
-- [settings-store](../data/settings-store.md)
+- [desktop-server-connection](desktop-server-connection.md)
 - [testing-conventions](../rule/testing-conventions.md)

@@ -1,101 +1,107 @@
 ---
-title: SQLite Schema
+title: SQLite Schema (Server, Multi-User)
 category: data
 order: 1
-purpose: Every table, constraint, index and seed row the database is created with.
+purpose: Every table, constraint, index and seed row of the server database, how a v0.1.0 file is recognised, and the schema version.
 status: active
 updated: 2026-11-24
-source: src-tauri/src/db.rs:49-126, src-tauri/src/lib.rs:35-41
+source: crates/expense-core/src/store.rs:15-113, crates/expense-core/src/store.rs:124-149, crates/expense-core/src/model.rs:46-56, crates/expense-core/src/legacy.rs:167-187, crates/expense-server/src/cli.rs:90-99
 confidence: confirmed
 verified_at: 2026-11-24
-keywords: categories, expenses, settings, amount_vnd, spent_on, idx_expenses_spent_on, init_schema, db_path, data.db, rusqlite, SEED_CATEGORIES
+keywords: users, sessions, categories, expenses, settings, user_id, token_hash, expires_at, amount_vnd, spent_on, idx_expenses_user_day, idx_sessions_user, init_schema, SCHEMA_VERSION, user_version, is_legacy, server.db, SEED_CATEGORIES, COLLATE NOCASE, ON DELETE CASCADE
 ---
 
-# SQLite Schema
+# SQLite Schema (Server, Multi-User)
 
-> Three tables — `categories`, `expenses`, `settings` — created idempotently on every open, with no migration system and no schema-version row.
+> Five tables in `server.db` — `users`, `sessions`, and per-user `categories`, `expenses`, `settings` — created idempotently on every open, stamped `PRAGMA user_version = 1`, with WAL journaling.
 
 ## Where the file lives
 
-`db::db_path()` resolves to `<folder containing the running executable>/data.db` —
-a sibling of the `.exe`, **not** an OS app-data directory. The rationale: backing
-up the app means copying its install folder. The cost is that installing into a
-read-only location breaks writes; `db::open` turns that into a Vietnamese message
-naming the folder and suggesting a reinstall elsewhere. `lib.rs` `run()` opens the
-database before the Tauri builder exists and `expect`s on failure, so a database
-that cannot open stops the app at launch.
+`<data dir>/server.db`, the data dir being `--data` or `data/` beside the server
+binary (see [server-deployment](../architecture/server-deployment.md)). The desktop
+app has no database since 0.2.0.
 
-Under `tauri dev` the same rule yields `src-tauri/target/debug/data.db`; see
-[build-and-dev-environment](../architecture/build-and-dev-environment.md).
+`store::open(path)`:
 
-The driver is `rusqlite` 0.40 with the `bundled` feature (SQLite compiled in). The
-file format is plain SQLite and was not changed by the Tauri → Electron → Tauri
-round trip: a `data.db` from any of them opens as-is.
+1. opens (creating) the file; failure → *"Không mở được tệp dữ liệu tại "{path}".
+   Kiểm tra quyền ghi của thư mục. Chi tiết: …"*;
+2. **refuses a v0.1.0 desktop `data.db`** (`is_legacy`) with a message pointing at
+   `import-db` — silently adding the new tables beside the old ownerless ones would
+   strand the old rows;
+3. sets `journal_mode = WAL` (readers proceed during a write);
+4. runs `init_schema`.
+
+`is_legacy(conn)` is true when a `categories` table exists **without** a `user_id`
+column. An empty file or a server file is not legacy.
 
 ## Tables
 
-`PRAGMA foreign_keys = ON` is set in `init_schema`, on every open.
+`init_schema` runs `PRAGMA foreign_keys = ON` then `CREATE … IF NOT EXISTS` for:
 
-**categories**
+**users** — `id` INTEGER PK AUTOINCREMENT; `username` TEXT NOT NULL UNIQUE
+**COLLATE NOCASE** (so `Bao` and `bao` collide); `password_hash` TEXT NOT NULL
+(argon2id PHC string); `is_admin` INTEGER NOT NULL DEFAULT 0; `created_at` TEXT
+DEFAULT `datetime('now','localtime')`.
 
-| Column | Type | Constraints |
-|---|---|---|
-| `id` | INTEGER | PRIMARY KEY AUTOINCREMENT |
-| `name` | TEXT | NOT NULL, UNIQUE |
-| `icon` | TEXT | NOT NULL DEFAULT `''` |
-| `sort_order` | INTEGER | NOT NULL DEFAULT 0 |
+**sessions** — `token_hash` TEXT PK (hex SHA-256 of the bearer secret; the secret
+itself is never stored); `user_id` → `users(id)` ON DELETE CASCADE; `expires_at`
+INTEGER NOT NULL (Unix seconds); `created_at`. Index `idx_sessions_user(user_id)`.
 
-**expenses**
+**categories** — `id` PK AUTOINCREMENT; `user_id` → `users(id)` ON DELETE CASCADE;
+`name` TEXT NOT NULL; `icon` TEXT NOT NULL DEFAULT `''`; `sort_order` INTEGER NOT
+NULL DEFAULT 0; **UNIQUE (`user_id`, `name`)** — the same name is fine across users.
 
-| Column | Type | Constraints |
-|---|---|---|
-| `id` | INTEGER | PRIMARY KEY AUTOINCREMENT |
-| `amount_vnd` | INTEGER | NOT NULL, CHECK(`amount_vnd` > 0) |
-| `category_id` | INTEGER | NOT NULL, REFERENCES `categories(id)` — no ON DELETE clause, i.e. NO ACTION |
-| `spent_on` | TEXT | NOT NULL, `YYYY-MM-DD` |
-| `note` | TEXT | NOT NULL DEFAULT `''` |
-| `created_at` | TEXT | NOT NULL DEFAULT `datetime('now','localtime')` |
+**expenses** — `id` PK AUTOINCREMENT; `user_id` → `users(id)` ON DELETE CASCADE;
+`amount_vnd` INTEGER NOT NULL CHECK (> 0); `category_id` → `categories(id)` (no ON
+DELETE → NO ACTION); `spent_on` TEXT NOT NULL (`YYYY-MM-DD`); `note` TEXT NOT NULL
+DEFAULT `''`; `created_at`. Index `idx_expenses_user_day(user_id, spent_on)` —
+every read filters by owner and date.
 
-Index `idx_expenses_spent_on` on `expenses(spent_on)` — every read path filters or
-groups by date.
+**settings** — `user_id` → `users(id)` ON DELETE CASCADE; `key` TEXT; `value` TEXT
+NOT NULL; PRIMARY KEY (`user_id`, `key`). Keys in use: [settings-store](settings-store.md).
 
-**settings**
-
-| Column | Type | Constraints |
-|---|---|---|
-| `key` | TEXT | PRIMARY KEY |
-| `value` | TEXT | NOT NULL |
-
-A free-form key/value store; the keys actually in use are listed in
-[settings-store](settings-store.md).
+Then `PRAGMA user_version = SCHEMA_VERSION` (1). A v0.1.0 file has 0.
 
 ## What the schema does and does not enforce
 
-- Deleting a category that still has expenses would be refused by the foreign key
-  (enforced, NO ACTION) — but only with a raw driver error. `remove_category`
-  counts the expenses first and refuses with a Vietnamese message carrying the
-  count, so the FK never fires in practice. See
+- **Ownership is enforced in queries, not by the schema.** Nothing stops an
+  `expenses` row from pointing at another user's category at the SQL level;
+  `insert_expense` checks `category_belongs(user_id, category_id)` first. Every
+  read and write carries `WHERE … user_id = ?`. See
+  [core-store-api](../interface/core-store-api.md).
+- Deleting a user would cascade to sessions, categories, expenses and settings;
+  🟡 no code path deletes a user today.
+- Deleting a category still referenced by expenses is refused by the FK (NO ACTION)
+  but `remove_category` counts first and answers with a Vietnamese sentence. See
   [expense-and-category-rules](../behavior/expense-and-category-rules.md).
-- `spent_on` is plain TEXT; the `YYYY-MM-DD` shape and a real calendar day are
-  enforced only on insert, in Rust. See [date-and-money-formats](date-and-money-formats.md).
+- `spent_on` shape and calendar validity are checked in Rust on insert only. See
+  [date-and-money-formats](date-and-money-formats.md).
 
 ## Seed data
 
-On a fresh database (checked with `COUNT(*)` on `categories`, so it is idempotent
-across repeated `init_schema` calls) the eight `SEED_CATEGORIES` are inserted, each
-with an emoji icon and `sort_order` equal to its index:
-
+Per **account**, not per database: `create_user` inserts the user and the eight
+`SEED_CATEGORIES` (`model.rs`) in one transaction, `sort_order` = index:
 Ăn uống 🍜 · Đi lại 🛵 · Nhà ở 🏠 · Hóa đơn 🧾 · Sức khỏe 💊 · Mua sắm 🛍️ ·
-Giải trí 🎬 · Khác 📦
+Giải trí 🎬 · Khác 📦. No settings are seeded; the reminder defaults are applied when
+reading (see [settings-store](settings-store.md)).
 
 ## Migrations
 
-🔴 **gap** — there is none. `init_schema` is `CREATE TABLE IF NOT EXISTS` plus the
-seed check, run on every `open()`. There is no `schema_version` table and no
-upgrade path, so adding a column to an existing user's database is currently
-unsolved. A rebuild that plans to evolve the schema must add this.
+🟡 `user_version` is written (1) but nothing reads it to decide an upgrade yet;
+`init_schema` is still `CREATE TABLE IF NOT EXISTS` only. The first schema change
+must add the version check and the upgrade step. The v0.1.0 → 0.2.0 move is not a
+migration of the file in place: it is a one-time import into an account.
+
+## History — the v0.1.0 desktop schema
+
+Until 0.2.0 the desktop app kept `data.db` next to its `.exe` with three ownerless
+tables: `categories` (`name` UNIQUE), `expenses` (index `idx_expenses_spent_on`)
+and a global `settings(key PK, value)`; seeded once per database. The exact DDL is
+preserved as `V010_SCHEMA` in `legacy.rs` tests. Reading such a file is now only
+the importer's job — [legacy-import](../behavior/legacy-import.md).
 
 ## See also
 
-- [domain-types](domain-types.md) — the shapes these rows become
-- [db-module-api](../interface/db-module-api.md)
+- [domain-types](domain-types.md)
+- [core-store-api](../interface/core-store-api.md)
+- [auth-and-sessions](../behavior/auth-and-sessions.md)

@@ -2,76 +2,75 @@
 title: Settings Screen
 category: behavior
 order: 8
-purpose: The single admin surface — categories, reminder, autostart, and the data folder.
+purpose: The Settings view - categories, account, users, downloads, reminder and autostart - and which sections appear on the web versus the desktop.
 status: active
 updated: 2026-11-24
-source: src/components/Settings.tsx, src-tauri/src/reminder.rs:208-226, src/lib/api.ts:59-62
+source: src/components/Settings.tsx, src/components/Account.tsx, src/components/Downloads.tsx, src/components/Section.tsx, src/components/Footer.tsx, src-tauri/src/reminder.rs:218-237, src-tauri/src/client.rs, src/lib/api.ts:176-190
 confidence: inferred
 verified_at: 2026-11-24
-keywords: Settings, Switch, revealDataFile, reminder_time, reminder_enabled, isAutostart, dataFilePath
+keywords: Settings, Section, SwitchRow, AccountSection, UsersSection, Downloads, reminder_time, reminder_enabled, resetReminderToday, isAutostart, setAutostart, SYSTEM_NAME, inDesktopApp, announce, report
 ---
 
 # Settings Screen
 
-> Four unrelated concerns on one screen; the only one with non-obvious logic is autostart, which re-reads the OS after every write.
+> Categories on the left; on the right the account, then users (admins), then either the installers (web) or the reminder and autostart (desktop). The v0.1.0 "Dữ liệu" (data file) section is gone with the local database.
+
+## Sections and where they appear
+
+| Section | Web | Desktop | Doc |
+|---|---|---|---|
+| Loại chi tiêu (categories) | yes | yes | below |
+| Tài khoản (account, sign-out, password) | yes | yes, plus the connected server URL | [sign-in-and-accounts-ui](sign-in-and-accounts-ui.md) |
+| Người dùng (admins only) | yes | yes | same |
+| Tải ứng dụng (installers) | yes | no | same |
+| Nhắc nhở (reminder) | no | yes | below |
+| Khởi động (autostart) | no | yes | below |
+
+Tray, autostart and the reminder exist only in the desktop app, so the web hides
+those sections (`api.inDesktopApp`) and does not call `isAutostart`.
 
 ## Categories
 
-Add (name required, icon optional and capped at `maxLength=4` for an emoji), inline
-edit of name + icon, and delete. A hint states that a category with existing
-expenses cannot be deleted; that guard is enforced in `src-tauri/src/db.rs`, and the
-failure arrives as a Vietnamese message through `api.errorText`. See
-[expense-and-category-rules](expense-and-category-rules.md).
+Add (name required — a blank name is refused in the component — icon optional,
+`maxLength=4`), inline edit of name + icon, delete. The hint says a category with
+expenses cannot be deleted; the server enforces it and its sentence arrives through
+`api.errorText`. Changes call `onCategoriesChanged` so the shell reloads the list.
+See [expense-and-category-rules](expense-and-category-rules.md).
 
-## Reminder
+## Reminder (desktop)
 
-A `Switch` for "Bật nhắc nhở" and a time field using the native picker overlay.
-Both persist through the generic `setSetting` call with the literal keys
-`reminder_enabled` and `reminder_time`.
+On mount `getSettings()` fills the switch (on unless `reminder_enabled === "0"`) and
+the time (default `20:00`). The switch writes `reminder_enabled` `"1"`/`"0"`; the
+time field (native picker overlay, 24-hour display) writes `reminder_time` and then
+calls `resetReminderToday()` — the per-machine "already fired today" marker in
+`client.json` is cleared so the new time can still fire today. Both are account
+settings on the server, so they follow the account to other PCs. See
+[settings-store](../data/settings-store.md).
 
-When the time changes, the screen also clears `reminder_last_fired` — otherwise a
-stamp already written today would suppress the newly chosen time until tomorrow.
-See [settings-store](../data/settings-store.md).
+## Autostart (desktop)
 
-## Autostart
+The "Khởi động cùng {SYSTEM_NAME}" switch (`Windows` when the user agent says so,
+otherwise "máy tính" — the app also ships for Linux) calls `setAutostart`, then
+re-reads `isAutostart` and shows that. The success notice is chosen from the
+*requested* value, so after a write the OS ignored the switch can show off while the
+notice says on — trust the switch. In a `tauri dev` run it registers the dev exe.
 
-The "Khởi động cùng Windows" `Switch` calls `setAutostart`, then **re-reads**
-`isAutostart` and renders that result rather than the optimistic local value.
-🟡 *Inferred:* this is defensive — showing the toggle as on when the OS disagrees
-would be worse than showing it off. Under Tauri `set_autostart` does report the
-plugin's error as a Vietnamese string (*"Không đổi được cài đặt khởi động cùng
-Windows: …"*), which the screen shows; the re-read additionally catches a write
-that "succeeded" without taking effect.
+## Banner, layout
 
-The success notice does **not** follow the re-read: it is chosen from the value the
-user *requested*, so after a write the OS ignored, the switch can show off while
-the notice still says *"Ứng dụng sẽ khởi động cùng Windows."* Trust the switch,
-not the notice.
-
-🟡 *Inferred (plugin behaviour, not in the code):* in a `tauri dev` run this
-registers `src-tauri/target/debug/quan-ly-chi-tieu.exe`, not the installed app.
-Harmless in dev, but the toggle's state there says nothing about a real install.
-
-## Data location
-
-Shows the path from `dataFilePath` and a button calling `revealDataFile()` to open
-the containing folder. That call takes no argument: `api.ts` asks Rust for the
-path (`data_file_path`) and hands it to the opener plugin's `revealItemInDir`, so
-the screen cannot point Explorer anywhere else. Verified working on 2026-11-24. See
-[ipc-contract](../interface/ipc-contract.md).
-
-## Layout note
-
-The notice/error banner renders **above** the cards on purpose: at the bottom of the
-scrolling panel it was being clipped by the window edge.
+`announce` / `report` feed one banner (kit `Alert`, success or destructive) rendered
+**above** the cards; it scrolls itself into view (smoothly unless reduced motion),
+because an action near the bottom of the right column (creating an account) would
+otherwise report out of sight. Sections are `Section` cards. From 900 px two
+columns, `minmax(0,1fr) | minmax(320px,380px)`; below that (a phone browser) one
+column. The copyright `Footer` sits at the bottom.
 
 ## Theme
 
-There is no theme control here or anywhere else. The two `Switch` instances are
-reminder and autostart only; light/dark follows `prefers-color-scheme` with no
-manual override — see [theme-tokens](../rule/theme-tokens.md).
+No theme control; light/dark follows `prefers-color-scheme` — see
+[theme-tokens](../rule/theme-tokens.md).
 
 ## See also
 
-- [ipc-contract](../interface/ipc-contract.md)
+- [sign-in-and-accounts-ui](sign-in-and-accounts-ui.md)
 - [frontend-app-shell](frontend-app-shell.md)
+- [ipc-contract](../interface/ipc-contract.md)

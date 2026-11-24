@@ -1,115 +1,104 @@
 ---
-title: IPC Contract
+title: Frontend Data Boundary and Tauri Commands
 category: interface
 order: 1
-purpose: Every command the webview may invoke, with arguments, return type and error strings, and the api.ts function that wraps it.
+purpose: How src/lib/api.ts reaches the server on web and desktop, and every Tauri command the desktop webview may invoke, with arguments, returns and errors.
 status: active
 updated: 2026-11-24
-source: src-tauri/src/lib.rs:118-133, src-tauri/src/db.rs:387-479, src-tauri/src/reminder.rs:189-226, src/lib/api.ts:30-90
+source: src/lib/api.ts, src/lib/http.ts, src-tauri/src/lib.rs:83-93, src-tauri/src/client.rs, src-tauri/src/reminder.rs:199-237
 confidence: confirmed
 verified_at: 2026-11-24
-keywords: invoke, generate_handler, list_month, add_expense, delete_expense, list_categories, add_category, update_category, delete_category, get_settings, set_setting, data_file_path, take_pending_input, hide_window, is_autostart, set_autostart, revealItemInDir, revealDataFile, onOpenInput, errorText
+keywords: api.ts, request, http, invoke, inDesktopApp, isTauri, apiPath, errorFromResponse, NETWORK_ERROR, onAuthRequired, generate_handler, api_request, server_login, server_logout, connection_info, reset_reminder_today, take_pending_input, hide_window, is_autostart, set_autostart, onOpenInput, errorText, currentUser
 ---
 
-# IPC Contract
+# Frontend Data Boundary and Tauri Commands
 
-> Fourteen `#[tauri::command]`s registered in one `generate_handler!` call, every fallible one returning `Result<_, String>` where the error is a finished Vietnamese sentence; `src/lib/api.ts` is their only caller.
+> `src/lib/api.ts` is the only module that talks to the outside: one table of REST calls, sent with `fetch` in a browser and through the Rust command `api_request` in the desktop app; the desktop registers nine `#[tauri::command]`s in total, down from fourteen in v0.1.0.
 
-Registration order in `lib.rs`: the ten `db::` commands, then the four
-`reminder::` ones (`take_pending_input`, `hide_window`, `is_autostart`,
-`set_autostart`). Plus one Rust → webview event, `open-input`, covered in
-[renderer-events](renderer-events.md). No capability entry is needed for the app's
-own commands — see [packaging-and-install](../architecture/packaging-and-install.md).
+## Transport selection
 
-## Expenses
+`inDesktopApp = isTauri()` is evaluated once. `request(method, path, body)`:
 
-| Command | `api.ts` | Arguments | Returns |
-|---|---|---|---|
-| `list_month` | `listMonth` | `year: i32, month: u32` | `MonthData` |
-| `add_expense` | `addExpense` | `amount: i64, category_id: i64, spent_on: String, note: Option<String>` | `i64` — the new row id |
-| `delete_expense` | `deleteExpense` | `id: i64` | `()` |
+- **desktop** → `invoke("api_request", { method, path, body: body ?? null })`; Rust
+  adds the bearer token and returns parsed JSON or rejects with a Vietnamese string
+  (see [desktop-server-connection](../behavior/desktop-server-connection.md));
+- **browser** → `http()`: same-origin `fetch` with `credentials: "same-origin"` (the
+  `HttpOnly` cookie rides along), JSON body with `content-type: application/json`.
+  A network failure rejects with `NETWORK_ERROR` (*"Không kết nối được máy chủ.
+  Kiểm tra mạng rồi thử lại."*); a non-2xx with `errorFromResponse(status, text)`;
+  a 401 also notifies every `onAuthRequired` listener (unless the call asked to stay
+  quiet — login and logout do). Empty 2xx body → `undefined`.
 
-Errors: `list_month` rejects a month outside 1..=12 with
-*"Tháng \"{month}\" không hợp lệ."* `add_expense` rejects a non-positive amount
-(*"Số tiền phải lớn hơn 0."*), a malformed or non-existent date (*"Ngày \"{date}\"
-không hợp lệ (định dạng YYYY-MM-DD)."*) and an unknown category (*"Loại chi tiêu
-không tồn tại."*); a missing `note` becomes `""` in the wrapper and is trimmed in
-`insert_expense`. `delete_expense` reports *"Không tìm thấy khoản chi cần xóa."*
-when no row was affected.
+Paths come from `apiPath(...segments)` = `/api/` + URL-encoded segments joined with
+`/` (`src/lib/http.ts`). `errorFromResponse`: the server's `{ error }` string if
+present; else 401 → *"Phiên đăng nhập đã hết hạn. Hãy đăng nhập lại."*, 502/503/504/
+530 → *"Không kết nối được máy chủ. Máy chủ có thể đang tắt."*, otherwise *"Máy chủ
+trả về lỗi {status}."* — an HTML proxy page never reaches the screen. Both helpers
+are pure and tested in `src/lib/http.test.js`.
 
-## Categories
+## The calls (`api.ts` → route)
 
-| Command | `api.ts` | Arguments | Returns |
-|---|---|---|---|
-| `list_categories` | `listCategories` | — | `Vec<Category>`, ordered by `sort_order, id` |
-| `add_category` | `addCategory` | `name: String, icon: Option<String>` | `i64` |
-| `update_category` | `updateCategory` | `id: i64, name: String, icon: Option<String>` | `()` |
-| `delete_category` | `deleteCategory` | `id: i64` | `()` |
+| Function | Route |
+|---|---|
+| `listMonth(year, month)` | `GET /api/months/{year}/{month}` |
+| `addExpense({ amount, categoryId, spentOn, note? })` → id | `POST /api/expenses` |
+| `deleteExpense(id)` | `DELETE /api/expenses/{id}` |
+| `listCategories()` / `addCategory(name, icon?)` → id / `updateCategory(id, name, icon?)` / `deleteCategory(id)` | `/api/categories[/{id}]` |
+| `getSettings()` / `setSetting(key, value)` | `GET /api/settings`, `PUT /api/settings/{key}` |
+| `login(username, password, serverUrl?)` | desktop `server_login`; web `POST /api/auth/login` (quiet 401) |
+| `logout()` | desktop `server_logout`; web `POST /api/auth/logout` |
+| `currentUser()` → `User \| null` | desktop `connection_info().user`; web `GET /api/auth/me` (401 → `null`) |
+| `changePassword(current, next)` | `POST /api/auth/password` |
+| `listUsers()` / `createUser(username, password, isAdmin)` / `resetUserPassword(id, password)` | `/api/admin/users…` |
+| `listDownloads()` | `GET /api/downloads` — always `fetch` (web only) |
+| `downloadUrl(name)` | `/downloads/<encoded>` string for a link |
 
-`add_category` trims the name, rejects an empty one (*"Tên loại chi tiêu không được
-để trống."*) and a duplicate (*"Loại chi tiêu \"{name}\" đã tồn tại."* — observed
-through the real bridge on 2026-11-24, arriving as a plain string with no `Error:`
-prefix), and assigns `sort_order = max + 1`. `update_category` applies the same
-validation and reports *"Không tìm thấy loại chi tiêu cần sửa."* for an unknown id.
-`delete_category` refuses while expenses still reference the category
-(*"Không thể xóa: còn {n} khoản chi thuộc loại này…"*) and reports *"Không tìm thấy
-loại chi tiêu cần xóa."* for an unknown id. See
-[expense-and-category-rules](../behavior/expense-and-category-rules.md).
+Contracts of the routes: [rest-api](rest-api.md). Function names of the v0.1.0
+data calls were kept, so components did not change for the move.
 
-## Settings and paths
+## Tauri commands (desktop)
 
-| Command | `api.ts` | Arguments | Returns |
-|---|---|---|---|
-| `get_settings` | `getSettings` | — | `BTreeMap<String, String>` → `Record<string, string>` |
-| `set_setting` | `setSetting` | `key: String, value: String` | `()` — upsert |
-| `data_file_path` | `dataFilePath` | — | `String` — the resolved `data.db` path |
+Registered in `lib.rs` `generate_handler!`, all reached only through `api.ts`:
 
-`set_setting` is the **only** settings writer; there is no reminder-specific
-setter, so the frontend must know the literal key strings. See
-[settings-store](../data/settings-store.md). `data_file_path` is the one command
-that takes no `Db` state.
+| Command | `api.ts` | Arguments → returns |
+|---|---|---|
+| `api_request` | `request` (desktop) | `method, path, body: Option<Value>` → `Value`; path allow-list, 401 → `auth-required` |
+| `server_login` | `login` | `serverUrl, username, password` → `User` |
+| `server_logout` | `logout` | → `()` |
+| `connection_info` | `connection`, `currentUser` | → `{ serverUrl, user \| null }` |
+| `reset_reminder_today` | `resetReminderToday` | → `()`; clears `reminderLastFired` |
+| `take_pending_input` | `takePendingInput` | → `bool` (one-shot swap) |
+| `hide_window` | `hideWindow` | → `()`; *"Không ẩn được cửa sổ: …"* |
+| `is_autostart` | `isAutostart` | → `bool`; *"Không đọc được trạng thái khởi động cùng hệ thống: …"* |
+| `set_autostart` | `setAutostart` | `enabled` → `()`; *"Không đổi được cài đặt khởi động cùng hệ thống: …"* |
 
-`revealDataFile` is **not** a command: `api.ts` resolves the path with
-`dataFilePath()` and hands it to the opener plugin's `revealItemInDir`, which
-Explorer opens on the file. That is the one plugin call the webview makes, hence
-the `opener:default` capability.
+In a browser, `takePendingInput` resolves `false`, `hideWindow` is a no-op and
+`onOpenInput` subscribes to nothing; `connection`, `resetReminderToday`,
+`isAutostart`, `setAutostart` are only called behind `inDesktopApp` checks.
 
-## Window, reminder and autostart
+Events (Rust → webview): `open-input` and `auth-required` — see
+[renderer-events](renderer-events.md).
 
-| Command | `api.ts` | Arguments | Returns |
-|---|---|---|---|
-| `take_pending_input` | `takePendingInput` | — | `bool` |
-| `hide_window` | `hideWindow` | — | `()`; error *"Không ẩn được cửa sổ: …"* |
-| `is_autostart` | `isAutostart` | — | `bool` |
-| `set_autostart` | `setAutostart` | `enabled: bool` | `()` |
+## Errors across the boundary
 
-`take_pending_input` atomically swaps a flag to `false` and returns its previous
-value — a one-shot "was an input request pending" read. See
-[renderer-events](renderer-events.md). `hide_window` hides the `main` window, the
-same effect as its X button; the entry form calls it on Esc over an empty form (the
-frontend never closes the window itself — see
-[tray-and-window-lifecycle](../behavior/tray-and-window-lifecycle.md)). Verified on
-2026-11-24: the window disappears while the page stays loaded. `is_autostart` /
-`set_autostart` wrap the autostart plugin's `autolaunch()` handle and map its errors
-to Vietnamese strings.
+Tauri rejects `invoke` with the command's `Err(String)` itself; `fetch` failures are
+turned into strings by `http()`. So every rejection is a plain Vietnamese string and
+`errorText(e)` returns it unchanged (an `Error`'s `message`, or a generic fallback,
+for anything else). See [vietnamese-error-strings](../rule/vietnamese-error-strings.md).
 
-Every `db::` command takes the shared connection through `with_conn!`, whose only
-own error is *"Cơ sở dữ liệu đang bị khóa."* (a poisoned mutex).
+Tauri maps camelCase JS argument keys (`serverUrl`) to snake_case Rust parameters;
+command names and keys are hand-written strings, so a typo fails only at runtime.
 
-## Argument naming and errors across the boundary
+## History
 
-Tauri maps camelCase JS argument keys onto snake_case Rust parameters, so
-`api.ts` passes `categoryId` and `spentOn` for `category_id` and `spent_on`. Getting
-this wrong fails at runtime with a missing-argument error, not at compile time —
-the command names and keys in `api.ts` are hand-written strings.
-
-A rejected command rejects the `invoke` promise with the Rust `String` itself.
-`errorText` returns a string error unchanged (and an `Error`'s message, or a
-generic Vietnamese fallback, for anything else), so components display the sentence
-as written. See [vietnamese-error-strings](../rule/vietnamese-error-strings.md).
+v0.1.0 had fourteen commands: ten data commands over the local SQLite
+(`list_month`, `add_expense`, … `data_file_path`) plus the four window/autostart
+ones. The data commands became REST routes; `data_file_path` and the
+`revealDataFile` opener call were removed with local data. See
+[db-module-api](db-module-api.md).
 
 ## See also
 
-- [db-module-api](db-module-api.md) — what sits behind the `db::` wrappers
-- [renderer-events](renderer-events.md)
+- [rest-api](rest-api.md)
+- [desktop-server-connection](../behavior/desktop-server-connection.md)
 - [domain-types](../data/domain-types.md)

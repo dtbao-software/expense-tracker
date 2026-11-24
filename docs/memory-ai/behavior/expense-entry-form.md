@@ -5,10 +5,10 @@ order: 7
 purpose: How an expense is entered and validated in the UI, and how the selected day is listed.
 status: active
 updated: 2026-11-24
-source: src/components/ExpenseForm.tsx, src/components/DayDetail.tsx, src/lib/quick-entry.ts, src/lib/format.ts, src/lib/api.ts:86-90, src-tauri/src/reminder.rs:198-206
+source: src/components/ExpenseForm.tsx, src/components/DayDetail.tsx, src/App.tsx, src/lib/quick-entry.ts, src/lib/format.ts, src/lib/api.ts:185-186, src/lib/api.ts:205-210, src-tauri/src/reminder.rs:208-216, src/index.css
 confidence: confirmed
 verified_at: 2026-11-24
-keywords: ExpenseForm, DayDetail, QUICK_AMOUNTS, groupDigits, scaleAmount, MAX_AMOUNT, defaultCategoryId, categoryAtShortcut, LAST_CATEGORY_KEY, last_category_id, SAVED_MS, hideWindow, requestSubmit, aria-keyshortcuts, focusTick, radiogroup, onDelete
+keywords: ExpenseForm, DayDetail, dayLabel, amountSize, justAddedId, enter-row, scroll-fade, QUICK_AMOUNTS, groupDigits, scaleAmount, MAX_AMOUNT, defaultCategoryId, categoryAtShortcut, LAST_CATEGORY_KEY, last_category_id, SAVED_MS, hideWindow, requestSubmit, aria-keyshortcuts, focusTick, radiogroup, onDelete
 ---
 
 # Expense Entry Form and Day Detail
@@ -25,15 +25,22 @@ ExpenseForm({ categories: Category[], spentOn: string,
               focusTick: number })
 ```
 
-Renders, top to bottom: a label row "Số tiền" with a muted hint (`k` nghìn · `tr`
-triệu); the amount input with a ₫ suffix; quick-add chips; a label row "Loại chi
-tiêu" with the hint `Alt` + số; a `radiogroup` of category chips, where only the
-**selected** chip is filled with its `categoryHue` colour (the others are outlined);
-a date field using the native picker overlay; an optional note (`maxLength=120`);
-inline error text; a submit button whose label toggles "Lưu khoản chi" /
-"Đang lưu…" from local `saving` state; and a fixed-height line under it that shows
-either the shortcut hint or the "saved" status. The layout serves
-[fast-entry-goal](../rule/fast-entry-goal.md): the keyboard path is amount → Enter.
+A kit `Card` holding a `<form aria-label="Thêm khoản chi">` (no visible heading:
+the amount field leads the card). Top to bottom: a label row "Số tiền" with the
+hint `k` nghìn · `tr` triệu in kit `Kbd` keycaps; the amount field as the hero (a
+64px filled field, right-aligned like a calculator display, `font-display` 32px
+semibold, stepping down to `text-2xl` past 11 characters and `text-xl` past 15 via
+`amountSize`, with a ₫ suffix); quick-add pills (`Button` secondary `xs`); a label
+row "Loại chi tiêu" with the hint `Alt` + số; a `radiogroup` of pill chips, where
+the **selected** chip is filled with `--primary` and the others sit on `--fill`
+(see [ui-conventions](../rule/ui-conventions.md) for why not `categoryHue`); a date
+field using the native picker overlay, labelled with `dayLabel` ("Hôm nay",
+"Hôm qua", else `dd/mm/yyyy`); an optional note (kit `Input`, `maxLength=120`); an
+inline error (kit `Alert`); the submit `Button` (`lg`, full width) whose label
+toggles "Lưu khoản chi" / "Đang lưu…" from local `saving` state; and a
+fixed-height line under it that shows either the shortcut hint or the "saved"
+status. The layout serves [fast-entry-goal](../rule/fast-entry-goal.md): the
+keyboard path is amount → Enter.
 
 **Focus.** An effect keyed on `spentOn` focuses the amount input (with
 `preventScroll`). It runs on mount, so the caret is in the amount field as soon as
@@ -84,7 +91,8 @@ the calendar view:
   exactly like its X button. `hideWindow` invokes the `hide_window` command — see
   [tray-and-window-lifecycle](tray-and-window-lifecycle.md). The frontend never
   closes the window itself (a lesson from the Electron period, recorded in
-  [platform-conversion](../rule/platform-conversion.md)).
+  [platform-conversion](../rule/platform-conversion.md)). In a browser tab there is
+  no tray: `hideWindow` resolves without doing anything, so Esc stops at clearing.
 
 **Default category.** On mount the form reads `api.getSettings()` once and takes
 `last_category_id` (`LAST_CATEGORY_KEY`) as the remembered category when it parses
@@ -105,8 +113,8 @@ remembered-category read is still pending. The server re-validates the same thin
 
 **On success** the amount and note are cleared (category and date stay), the amount
 field is refocused, and the "saved" line reads *"Đã lưu 50.000 ₫ · 🍜 Ăn uống"*
-(amount via `formatVnd`, the category's icon and name, plus `· dd/mm/yyyy` when the
-day is not today). The form then writes the category id to `last_category_id` with
+(amount via `formatVnd`, the category's icon and name, plus `· Hôm qua` or
+`· dd/mm/yyyy` from `dayLabel` when the day is not today). The form then writes the category id to `last_category_id` with
 `api.setSetting`; a failure there is swallowed on purpose — remembering the
 category is a convenience and must not turn a successful save into an error.
 
@@ -116,25 +124,36 @@ already a plain string, so `errorText` passes it through; the earlier `String(er
 path (which showed an `Error: ` prefix under Electron) is gone.
 
 **The saved line.** It shares one fixed-height (20px) slot under the submit button
-with the shortcut hint (`Enter` lưu · `Esc` đóng · `Ctrl+Alt+N` mở từ mọi nơi). The
-two paragraphs are stacked and cross-fade by opacity, so the button never moves.
+with the shortcut hint — desktop: `Enter` lưu · `Esc` đóng · `Ctrl+Alt+N` mở từ mọi
+nơi; web: `Enter` lưu · `Esc` xóa (no global shortcut, no window to hide). The
+two paragraphs are stacked, so the button never moves: the hint lifts 8px out as
+the confirmation rises 8px in, and back when it clears (opacity + translate on the
+spring, 440ms).
 The status paragraph has `role="status"` and is always in the DOM; the hint is
 `aria-hidden` while the status shows. The text uses the `ink` colour for contrast;
 only the check icon uses `accent`. A timer clears the line after 3 s (`SAVED_MS`).
-Motion is opacity only, and the global reduced-motion rule in `src/index.css`
-shortens it.
+Under reduced motion the global rule in `src/index.css` drops the translate and
+keeps the cross-fade.
 
 ## DayDetail
 
 ```
-DayDetail({ dateKey: string, expenses: Expense[], onDelete: (id: number) => void })
+DayDetail({ dateKey: string, expenses: Expense[], onDelete: (id: number) => void,
+            justAddedId: number | null })
 ```
 
-Header shows `longDate(dateKey)` and the day's total. With no rows it shows
-"Ngày này chưa có khoản chi nào."; otherwise a scrollable list where each row is a
-category-hued icon chip, the category name, the note (rendered only when non-empty),
-the formatted amount, and a trash button revealed on hover/focus that calls
-`onDelete(e.id)`.
+A kit `Card`; the header shows `longDate(dateKey)` and the day's total. With no
+rows it shows "Ngày này chưa có khoản chi nào."; otherwise a scrollable list (no
+row borders; a row highlights on hover) where each row is a category-hued icon
+tile, the category name, the note (rendered only when non-empty), the formatted
+amount, and a `destructive` icon `Button` revealed on hover/focus that calls
+`onDelete(e.id)` straight away, with no confirmation.
+
+The row whose id equals `justAddedId` carries `.enter-row`: it drops in 6px from
+above (towards the form it came from) and flashes `--primary-soft` once. Observed
+running on 2026-11-24 (`getAnimations()` → `enter-row`, `flash-row`). The list has
+`.scroll-fade`, so its top or bottom edge fades only when more rows are hidden
+there.
 
 It computes its own `total` by reducing the `expenses` array it was handed — it does
 **not** reuse `dayTotals` or `monthTotal`. `App.tsx` passes a filtered array, so the

@@ -4,9 +4,13 @@
 //! 30 s scheduler loop keeps running. When the reminder time passes and nothing has
 //! been logged today, it raises a notification, shows the window and asks the UI to
 //! open the input form.
+//!
+//! The account's data and its reminder settings live on the server; the "already
+//! fired today" marker lives in this machine's client.json, so each PC reminds once.
 
-use crate::db::{self, Db};
+use crate::client::{self, CallError, Client};
 use chrono::{Local, NaiveDateTime, NaiveTime};
+use serde_json::Value;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
 use std::time::Duration;
@@ -17,7 +21,6 @@ use tauri_plugin_notification::NotificationExt;
 
 pub const KEY_TIME: &str = "reminder_time";
 pub const KEY_ENABLED: &str = "reminder_enabled";
-pub const KEY_LAST_FIRED: &str = "reminder_last_fired";
 
 const DEFAULT_TIME: &str = "20:00";
 /// How often the loop re-checks. A minute-granular reminder only needs 30 s.
@@ -38,15 +41,13 @@ pub struct PendingInput(pub AtomicBool);
 #[derive(Default)]
 pub struct FireLock(pub Mutex<()>);
 
-/// First run has no settings rows yet; give the reminder sane defaults.
-pub fn ensure_defaults(conn: &rusqlite::Connection) -> Result<(), String> {
-    if db::setting(conn, KEY_TIME)?.is_none() {
-        db::put_setting(conn, KEY_TIME, DEFAULT_TIME)?;
-    }
-    if db::setting(conn, KEY_ENABLED)?.is_none() {
-        db::put_setting(conn, KEY_ENABLED, "1")?;
-    }
-    Ok(())
+/// The account's reminder settings as the server returns them. A new account has
+/// none: the reminder is on at 20:00, the same defaults v0.1.0 seeded.
+pub fn reminder_settings(settings: &Value) -> (bool, String) {
+    let get = |key: &str| settings.get(key).and_then(Value::as_str);
+    let enabled = get(KEY_ENABLED) != Some("0");
+    let at = get(KEY_TIME).unwrap_or(DEFAULT_TIME).to_string();
+    (enabled, at)
 }
 
 fn parse_hhmm(s: &str) -> Option<NaiveTime> {
@@ -80,15 +81,28 @@ pub fn should_remind(
 /// "the app started and the reminder time already went by".
 pub fn spawn(app: AppHandle) {
     std::thread::spawn(move || loop {
-        if let Err(e) = tick(&app) {
-            eprintln!("reminder tick failed: {e}");
+        match tick(&app) {
+            // An empty message is "signed out", which is not a failure.
+            Err(e) if !e.is_empty() => eprintln!("reminder tick failed: {e}"),
+            _ => {}
         }
         std::thread::sleep(POLL);
     });
 }
 
+fn server_error(e: CallError) -> String {
+    match e {
+        // Signed out: nothing to remind about until someone signs in again.
+        CallError::Unauthorized(_) => String::new(),
+        CallError::Other(m) => m,
+    }
+}
+
 fn tick(app: &AppHandle) -> Result<(), String> {
-    let db = app.state::<Db>();
+    let client = app.state::<Client>();
+    if client.config().token.is_none() {
+        return Ok(());
+    }
     let now = Local::now().naive_local();
     let today = now.date().format("%Y-%m-%d").to_string();
 
@@ -99,26 +113,22 @@ fn tick(app: &AppHandle) -> Result<(), String> {
         .lock()
         .map_err(|_| "khóa nhắc nhở bị hỏng".to_string())?;
 
-    // Scope the connection guard: notifications and window calls must not run while
-    // the database mutex is held.
-    let fire = {
-        let guard =
-            db.0.lock()
-                .map_err(|_| "cơ sở dữ liệu đang bị khóa".to_string())?;
-        let conn = &*guard;
-        if db::setting(conn, KEY_ENABLED)?.as_deref() != Some("1") {
-            return Ok(());
-        }
-        let at = db::setting(conn, KEY_TIME)?.unwrap_or_else(|| DEFAULT_TIME.to_string());
-        let last = db::setting(conn, KEY_LAST_FIRED)?.unwrap_or_default();
-        let has_entry = db::day_total(conn, &today)? > 0;
-
-        let fire = should_remind(now, &at, has_entry, &last);
-        if fire {
-            db::put_setting(conn, KEY_LAST_FIRED, &today)?;
-        }
-        fire
-    };
+    let settings = client::call_blocking(app, "GET", "/api/settings").map_err(server_error)?;
+    let (enabled, at) = reminder_settings(&settings);
+    let last = client.config().reminder_last_fired;
+    // Ask the server for today's total only once the reminder could fire at all.
+    if !enabled || !should_remind(now, &at, false, &last) {
+        return Ok(());
+    }
+    let total = client::call_blocking(app, "GET", &format!("/api/days/{today}/total"))
+        .map_err(server_error)?
+        .get("total")
+        .and_then(Value::as_i64)
+        .unwrap_or(0);
+    let fire = should_remind(now, &at, total > 0, &last);
+    if fire {
+        client.update(|c| c.reminder_last_fired = today.clone())?;
+    }
 
     if fire {
         let _ = app
@@ -210,7 +220,7 @@ pub fn is_autostart(app: AppHandle) -> Result<bool, String> {
     use tauri_plugin_autostart::ManagerExt;
     app.autolaunch()
         .is_enabled()
-        .map_err(|e| format!("Không đọc được trạng thái khởi động cùng Windows: {e}"))
+        .map_err(|e| format!("Không đọc được trạng thái khởi động cùng hệ thống: {e}"))
 }
 
 #[tauri::command]
@@ -222,7 +232,7 @@ pub fn set_autostart(app: AppHandle, enabled: bool) -> Result<(), String> {
     } else {
         manager.disable()
     };
-    result.map_err(|e| format!("Không đổi được cài đặt khởi động cùng Windows: {e}"))
+    result.map_err(|e| format!("Không đổi được cài đặt khởi động cùng hệ thống: {e}"))
 }
 
 #[cfg(test)]
@@ -282,5 +292,20 @@ mod tests {
         assert_eq!(parse_hhmm("00:00"), NaiveTime::from_hms_opt(0, 0, 0));
         assert_eq!(parse_hhmm("23:59"), NaiveTime::from_hms_opt(23, 59, 0));
         assert_eq!(parse_hhmm(" 07:05 "), NaiveTime::from_hms_opt(7, 5, 0));
+    }
+
+    #[test]
+    fn a_new_account_reminds_at_eight_and_only_0_turns_it_off() {
+        assert_eq!(
+            reminder_settings(&serde_json::json!({})),
+            (true, "20:00".to_string())
+        );
+        assert_eq!(
+            reminder_settings(
+                &serde_json::json!({ "reminder_enabled": "1", "reminder_time": "21:15" })
+            ),
+            (true, "21:15".to_string())
+        );
+        assert!(!reminder_settings(&serde_json::json!({ "reminder_enabled": "0" })).0);
     }
 }

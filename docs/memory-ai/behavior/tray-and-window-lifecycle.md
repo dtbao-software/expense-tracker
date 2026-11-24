@@ -5,7 +5,7 @@ order: 3
 purpose: How the app lives in the tray, what X and Esc really do, who can raise the window, and the system-wide Ctrl+Alt+N.
 status: active
 updated: 2026-11-24
-source: src-tauri/src/reminder.rs:135-187, src-tauri/src/reminder.rs:198-206, src-tauri/src/lib.rs:8-33, src-tauri/src/lib.rs:47-54, src-tauri/src/lib.rs:110-117, src/components/ExpenseForm.tsx
+source: src-tauri/src/reminder.rs:145-197, src-tauri/src/reminder.rs:208-216, src-tauri/src/lib.rs:6-31, src-tauri/src/lib.rs:46-53, src-tauri/src/lib.rs:75-82, src/components/ExpenseForm.tsx
 confidence: confirmed
 verified_at: 2026-11-24
 keywords: build_tray, show_window, hide_window, CloseRequested, prevent_close, main-tray, show_menu_on_left_click, default_window_icon, global shortcut, ctrl+alt+n, register_quick_entry, app.exit

@@ -31,7 +31,7 @@
     "publisher": "dtbao",
     "copyright": "Copyright @ 2025 dtbao. All rights reserved.",
     "shortDescription": "Quản lý chi tiêu cá nhân",
-    "longDescription": "Ứng dụng quản lý chi tiêu cá nhân: lịch tháng hiện số tiền từng ngày, nhắc nhở khi chưa nhập, dữ liệu lưu ngay trong thư mục cài đặt.",
+    "longDescription": "Ứng dụng quản lý chi tiêu cá nhân: lịch tháng hiện số tiền từng ngày, nhắc nhở khi chưa nhập, dữ liệu lưu trên máy chủ của bạn và dùng chung với bản web.",
     "icon": [
       "icons/32x32.png",
       "icons/128x128.png",

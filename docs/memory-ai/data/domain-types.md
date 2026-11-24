@@ -2,23 +2,30 @@
 title: Domain Types on the Wire
 category: data
 order: 2
-purpose: The three payload shapes crossing the IPC boundary, and where camelCase comes from.
+purpose: The JSON payload shapes the REST API exchanges (Category, Expense, MonthData, User, DownloadEntry), and where camelCase comes from.
 status: active
 updated: 2026-11-24
-source: src-tauri/src/db.rs:19-47, src-tauri/src/db.rs:200-243, src/lib/api.ts:5-27, src/App.tsx:12
+source: crates/expense-core/src/model.rs, crates/expense-core/src/store.rs, crates/expense-server/src/downloads.rs:19-23, src-tauri/src/client.rs, src/lib/api.ts:5-35, src/App.tsx:17
 confidence: confirmed
 verified_at: 2026-11-24
-keywords: Category, Expense, MonthData, sortOrder, categoryId, spentOn, dayTotals, monthTotal, camelCase, serde rename_all, BTreeMap
+keywords: User, isAdmin, DownloadEntry, Category, Expense, MonthData, sortOrder, categoryId, spentOn, dayTotals, monthTotal, camelCase, serde rename_all, BTreeMap
 ---
 
 # Domain Types on the Wire
 
-> Three Rust structs serialised by serde with `rename_all = "camelCase"`, mirrored by hand as TypeScript types in `src/lib/api.ts`.
+> Rust structs in `expense-core` `model.rs` serialised by serde with `rename_all = "camelCase"` (the same shapes the v0.1.0 Tauri commands returned), carried as REST JSON, and mirrored by hand as TypeScript types in `src/lib/api.ts`.
 
 ## The shapes
 
-All three derive `Serialize` with `#[serde(rename_all = "camelCase")]`, so a
-`snake_case` Rust field arrives in JS as `camelCase`.
+All derive `Serialize` + `Deserialize` with `#[serde(rename_all = "camelCase")]`,
+so a `snake_case` Rust field arrives in JS as `camelCase` (tested by
+`json_uses_the_frontend_field_names`).
+
+**User** — `id`, `username`, `isAdmin` (`is_admin`). The API never returns the
+password hash (the store keeps it in a separate `UserRecord`). The desktop
+`client.rs` declares its own identical `User` for `client.json`.
+
+**DownloadEntry** (`downloads.rs`, server only) — `{ name, size }`, size in bytes.
 
 **Category**
 
@@ -53,7 +60,7 @@ a category up while rendering a list.
 | `day_totals` | `dayTotals` | `BTreeMap<String, i64>` → `Record<"YYYY-MM-DD", number>` |
 | `month_total` | `monthTotal` | i64 → number |
 
-`dayTotals` and `monthTotal` are accumulated in `month_data` in the same pass that
+`dayTotals` and `monthTotal` are accumulated in the store's `month_data` in the same pass that
 builds `expenses` (rows ordered `spent_on DESC, id DESC`), so the calendar renders
 per-day totals without re-summing. The `BTreeMap` serialises with keys sorted;
 nothing in the UI depends on that order — consumers do a key lookup, count
@@ -61,15 +68,16 @@ nothing in the UI depends on that order — consumers do a key lookup, count
 colour scale).
 
 Amounts are `i64` in Rust and become JS numbers; values beyond 2^53 would lose
-precision in the webview, far beyond any real expense (the entry form caps a
-scaled amount at 999 999 999 999).
+precision in JS, far beyond any real expense: one expense is capped at
+999 999 999 999 (`MAX_AMOUNT`, enforced by the form and the server).
 
 ## Frontend mirror
 
-`src/lib/api.ts` declares the same three as TypeScript types. They are written by
-hand — nothing generates them from the Rust structs — so **a renamed Rust field is
-a silent break** until something reads `undefined`. Same for command names and
-argument keys; see [ipc-contract](../interface/ipc-contract.md).
+`src/lib/api.ts` declares `Category`, `Expense`, `MonthData`, `User` and
+`DownloadEntry` as TypeScript types. They are written by hand — nothing generates
+them from the Rust structs — so **a renamed Rust field is a silent break** until
+something reads `undefined`. Same for route paths and body keys; see
+[rest-api](../interface/rest-api.md).
 
 `App.tsx` keeps an `EMPTY: MonthData` sentinel (`{expenses: [], dayTotals: {},
 monthTotal: 0}`) to render before the first fetch resolves.
@@ -77,5 +85,5 @@ monthTotal: 0}`) to render before the first fetch resolves.
 ## See also
 
 - [sqlite-schema](sqlite-schema.md) — the rows behind these shapes
-- [ipc-contract](../interface/ipc-contract.md) — which command returns which
+- [rest-api](../interface/rest-api.md) — which route returns which
 - [date-and-money-formats](date-and-money-formats.md)

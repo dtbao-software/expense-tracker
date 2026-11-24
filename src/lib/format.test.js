@@ -1,0 +1,23 @@
+// Runs on plain Node (`pnpm test`), like quick-entry.test.js: Node 22.18+ strips the
+// types from the imported .ts module.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { dayLabel } from "./format.ts";
+
+test("the selected day reads as today", () => {
+  assert.equal(dayLabel("2026-11-24", "2026-11-24"), "Hôm nay");
+});
+
+test("the day before reads as yesterday", () => {
+  assert.equal(dayLabel("2026-11-23", "2026-11-24"), "Hôm qua");
+});
+
+test("yesterday crosses month and year boundaries", () => {
+  assert.equal(dayLabel("2026-02-28", "2026-03-01"), "Hôm qua");
+  assert.equal(dayLabel("2025-12-31", "2026-01-01"), "Hôm qua");
+});
+
+test("any other day is written out as dd/mm/yyyy", () => {
+  assert.equal(dayLabel("2026-11-22", "2026-11-24"), "22/11/2026");
+  assert.equal(dayLabel("2026-11-25", "2026-11-24"), "25/11/2026");
+});

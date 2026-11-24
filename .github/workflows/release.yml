@@ -1,6 +1,12 @@
 name: Release
 
 # Pushing a version tag is what ships. Nothing else publishes anything.
+#
+# One tag, three products, one version ([workspace.package] in Cargo.toml):
+#   - the Windows desktop app   (NSIS setup.exe)
+#   - the Linux desktop app     (.deb and .AppImage)
+#   - the server, for Linux and for Windows, each archive carrying every installer
+#     above in downloads/, so a fresh server offers the apps from its first start.
 on:
   push:
     tags:
@@ -10,64 +16,192 @@ permissions:
   contents: write
 
 jobs:
-  release:
-    runs-on: windows-latest
-
+  verify:
+    runs-on: ubuntu-22.04
+    outputs:
+      version: ${{ steps.version.outputs.version }}
     steps:
       - uses: actions/checkout@v4
 
       # The whole point of a single source of truth: a tag that disagrees with
       # Cargo.toml fails here, before anything is built or published.
       - name: Verify the tag matches Cargo.toml
+        id: version
         shell: bash
         run: |
           tag="${GITHUB_REF_NAME#v}"
-          cargo_version=$(sed -n '/^\[package\]/,/^\[/s/^version *= *"\(.*\)"/\1/p' src-tauri/Cargo.toml | head -1)
+          cargo_version=$(sed -n '/^\[workspace\.package\]/,/^\[/s/^version *= *"\(.*\)"/\1/p' Cargo.toml | head -1)
           echo "tag=$tag  Cargo.toml=$cargo_version"
           if [ "$tag" != "$cargo_version" ]; then
-            echo "::error::tag v$tag does not match the version in src-tauri/Cargo.toml ($cargo_version)"
+            echo "::error::tag v$tag does not match [workspace.package] version in Cargo.toml ($cargo_version)"
             exit 1
           fi
+          echo "version=$tag" >> "$GITHUB_OUTPUT"
 
+      # Fail before building anything if the release notes are missing.
+      - name: Extract this version's changelog section
+        run: python docs/scripts/release-notes.py "${GITHUB_REF_NAME#v}" > release-notes.md
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-notes
+          path: release-notes.md
+
+  desktop-windows:
+    needs: verify
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4
         with:
           version: 10
-
       - uses: actions/setup-node@v4
         with:
           node-version: 22
           cache: pnpm
-
       - uses: dtolnay/rust-toolchain@stable
-
       - uses: Swatinem/rust-cache@v2
-        with:
-          workspaces: src-tauri
-
       - run: pnpm install --frozen-lockfile
 
-      # Never ship something the tests have not seen.
-      - name: Frontend unit tests
-        run: pnpm test
-
-      - name: Test
-        run: cargo test
-        working-directory: src-tauri
+      # Never ship something the tests have not seen. The frontend is built first:
+      # the server tests serve the embedded web app.
+      - run: pnpm build
+      - run: pnpm test
+      - run: cargo test --workspace
 
       - name: Build the installer
         run: pnpm tauri build
 
-      - name: Extract this version's changelog section
+      - uses: actions/upload-artifact@v4
+        with:
+          name: desktop-windows
+          path: target/release/bundle/nsis/*-setup.exe
+          if-no-files-found: error
+
+  desktop-linux:
+    needs: verify
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: System packages
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev \
+            librsvg2-dev libxdo-dev libssl-dev patchelf libfuse2
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm build
+      - run: pnpm test
+      - run: cargo test --workspace
+
+      # tauri.linux.conf.json selects deb + AppImage.
+      - name: Build the bundles
+        run: pnpm tauri build
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: desktop-linux
+          path: |
+            target/release/bundle/deb/*.deb
+            target/release/bundle/appimage/*.AppImage
+          if-no-files-found: error
+
+  server:
+    needs: [verify, desktop-windows, desktop-linux]
+    strategy:
+      matrix:
+        include:
+          - os: ubuntu-22.04
+            platform: linux-x86_64
+            exe: expense-server
+          - os: windows-latest
+            platform: windows-x86_64
+            exe: expense-server.exe
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - run: pnpm install --frozen-lockfile
+
+      # The web app is embedded into the server binary at compile time.
+      - run: pnpm build
+      - name: Build the server
+        run: cargo build --release -p expense-server
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: desktop-windows
+          path: installers
+      - uses: actions/download-artifact@v4
+        with:
+          name: desktop-linux
+          path: installers
+
+      - name: Assemble the package
         shell: bash
-        run: python docs/scripts/release-notes.py "${GITHUB_REF_NAME#v}" > release-notes.md
+        run: |
+          name="expense-server-${{ needs.verify.outputs.version }}-${{ matrix.platform }}"
+          mkdir -p "$name/downloads" "$name/deploy"
+          cp "target/release/${{ matrix.exe }}" "$name/"
+          find installers -type f \( -name '*.exe' -o -name '*.deb' -o -name '*.AppImage' \) -exec cp {} "$name/downloads/" \;
+          cp deploy/* "$name/deploy/"
+          cp docs/deploy/server.md "$name/README-server.md"
+          ls -la "$name" "$name/downloads"
+          echo "PACKAGE=$name" >> "$GITHUB_ENV"
+
+      - name: Archive (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          chmod +x "$PACKAGE/expense-server"
+          tar -czf "$PACKAGE.tar.gz" "$PACKAGE"
+
+      - name: Archive (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: Compress-Archive -Path "$env:PACKAGE" -DestinationPath "$env:PACKAGE.zip"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: server-${{ matrix.platform }}
+          path: |
+            expense-server-*.tar.gz
+            expense-server-*.zip
+          if-no-files-found: error
+
+  publish:
+    needs: [verify, desktop-windows, desktop-linux, server]
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist-release
 
       - name: Publish the release
-        shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
+        # The Windows installer's name has spaces ("Quản lý chi tiêu_..."), so the
+        # list is NUL-separated into an array, never word-split.
         run: |
-          setup=$(ls src-tauri/target/release/bundle/nsis/*-setup.exe | head -1)
-          echo "publishing $setup"
-          gh release create "$GITHUB_REF_NAME" "$setup" \
+          mapfile -d '' files < <(find dist-release -type f \( -name '*.exe' -o -name '*.deb' \
+            -o -name '*.AppImage' -o -name 'expense-server-*.tar.gz' -o -name 'expense-server-*.zip' \) -print0)
+          printf 'publishing: %s\n' "${files[@]}"
+          gh release create "$GITHUB_REF_NAME" "${files[@]}" \
             --title "$GITHUB_REF_NAME" \
-            --notes-file release-notes.md
+            --notes-file dist-release/release-notes/release-notes.md

@@ -1,6 +1,6 @@
-import { invoke } from "@tauri-apps/api/core";
+import { invoke, isTauri } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
-import { revealItemInDir } from "@tauri-apps/plugin-opener";
+import { NETWORK_ERROR, apiPath, errorFromResponse } from "./http";
 
 export type Category = {
   id: number;
@@ -26,46 +26,164 @@ export type MonthData = {
   monthTotal: number;
 };
 
-// Every call below is a `#[tauri::command]` in src-tauri/src (db.rs, reminder.rs).
-// Tauri maps the camelCase argument keys onto the Rust snake_case parameters.
+export type User = {
+  id: number;
+  username: string;
+  isAdmin: boolean;
+};
+
+export type DownloadEntry = { name: string; size: number };
+
+/**
+ * True inside the Tauri desktop app, false in a browser. Both talk to the same
+ * server; desktop-only features (tray, autostart, the global shortcut, the
+ * reminder) key off this.
+ */
+export const inDesktopApp = isTauri();
+
+type Method = "GET" | "POST" | "PUT" | "DELETE";
+
+// --- transport ----------------------------------------------------------------
+
+const authListeners = new Set<() => void>();
+
+/** Called whenever the server says the session is gone (401). */
+export function onAuthRequired(handler: () => void): () => void {
+  authListeners.add(handler);
+  // The desktop app's Rust side reports a lost session (also from the reminder)
+  // with an event rather than through a call this page made.
+  const stop = inDesktopApp ? listen("auth-required", () => handler()) : null;
+  return () => {
+    authListeners.delete(handler);
+    void stop?.then((unlisten) => unlisten());
+  };
+}
+
+/**
+ * Browser: `fetch` on the same origin; the session rides in the HttpOnly cookie the
+ * server set at login, so page script never sees the token.
+ */
+async function http<T>(method: Method, path: string, body?: unknown, quietUnauthorized = false): Promise<T> {
+  let res: Response;
+  try {
+    res = await fetch(path, {
+      method,
+      credentials: "same-origin",
+      headers: body === undefined ? undefined : { "content-type": "application/json" },
+      body: body === undefined ? undefined : JSON.stringify(body),
+    });
+  } catch {
+    throw NETWORK_ERROR;
+  }
+  const text = await res.text();
+  if (!res.ok) {
+    if (res.status === 401 && !quietUnauthorized) authListeners.forEach((listener) => listener());
+    throw errorFromResponse(res.status, text);
+  }
+  return (text ? JSON.parse(text) : undefined) as T;
+}
+
+/**
+ * One call to the server's REST API. Desktop: the Rust side forwards it with the
+ * stored bearer token (src-tauri/src/client.rs). Browser: `fetch`. Either way it
+ * rejects with a plain Vietnamese string.
+ */
+function request<T>(method: Method, path: string, body?: unknown): Promise<T> {
+  return inDesktopApp
+    ? invoke<T>("api_request", { method, path, body: body ?? null })
+    : http<T>(method, path, body);
+}
+
+// --- data ---------------------------------------------------------------------
 
 export const listMonth = (year: number, month: number) =>
-  invoke<MonthData>("list_month", { year, month });
+  request<MonthData>("GET", apiPath("months", year, month));
 
-export const addExpense = (args: {
+export const addExpense = async (args: {
   amount: number;
   categoryId: number;
   spentOn: string;
   note?: string;
-}) => invoke<number>("add_expense", args);
+}) => (await request<{ id: number }>("POST", apiPath("expenses"), args)).id;
 
-export const deleteExpense = (id: number) => invoke<void>("delete_expense", { id });
+export const deleteExpense = (id: number) => request<void>("DELETE", apiPath("expenses", id));
 
-export const listCategories = () => invoke<Category[]>("list_categories");
+export const listCategories = () => request<Category[]>("GET", apiPath("categories"));
 
-export const addCategory = (name: string, icon?: string) =>
-  invoke<number>("add_category", { name, icon });
+export const addCategory = async (name: string, icon?: string) =>
+  (await request<{ id: number }>("POST", apiPath("categories"), { name, icon })).id;
 
 export const updateCategory = (id: number, name: string, icon?: string) =>
-  invoke<void>("update_category", { id, name, icon });
+  request<void>("PUT", apiPath("categories", id), { name, icon });
 
-export const deleteCategory = (id: number) => invoke<void>("delete_category", { id });
+export const deleteCategory = (id: number) => request<void>("DELETE", apiPath("categories", id));
 
-export const getSettings = () => invoke<Record<string, string>>("get_settings");
+export const getSettings = () => request<Record<string, string>>("GET", apiPath("settings"));
 
 export const setSetting = (key: string, value: string) =>
-  invoke<void>("set_setting", { key, value });
+  request<void>("PUT", apiPath("settings", key), { value });
 
-export const dataFilePath = () => invoke<string>("data_file_path");
+// --- accounts -------------------------------------------------------------------
 
-/** Open Explorer on the data file. */
-export const revealDataFile = async () => revealItemInDir(await dataFilePath());
+/** Where the desktop app connects; empty until the first sign-in. */
+export type Connection = { serverUrl: string; user: User | null };
+
+/**
+ * Sign in. The desktop app also names the server (and remembers it); the web app
+ * is already on it.
+ */
+export const login = async (username: string, password: string, serverUrl?: string) =>
+  inDesktopApp
+    ? invoke<User>("server_login", { serverUrl: serverUrl ?? "", username, password })
+    : (await http<{ user: User }>("POST", apiPath("auth", "login"), { username, password }, true)).user;
+
+export const logout = () =>
+  inDesktopApp ? invoke<void>("server_logout") : http<void>("POST", apiPath("auth", "logout"), undefined, true);
+
+/** The desktop app's stored server and session. */
+export const connection = () => invoke<Connection>("connection_info");
+
+/** The signed-in user, or null when there is no live session. */
+export async function currentUser(): Promise<User | null> {
+  if (inDesktopApp) return (await connection()).user;
+  let res: Response;
+  try {
+    res = await fetch(apiPath("auth", "me"), { credentials: "same-origin" });
+  } catch {
+    throw NETWORK_ERROR;
+  }
+  if (res.status === 401) return null;
+  const text = await res.text();
+  if (!res.ok) throw errorFromResponse(res.status, text);
+  return JSON.parse(text) as User;
+}
+
+export const changePassword = (current: string, next: string) =>
+  request<void>("POST", apiPath("auth", "password"), { current, new: next });
+
+export const listUsers = () => request<User[]>("GET", apiPath("admin", "users"));
+
+export const createUser = async (username: string, password: string, isAdmin: boolean) =>
+  (await request<{ id: number }>("POST", apiPath("admin", "users"), { username, password, isAdmin })).id;
+
+export const resetUserPassword = (id: number, password: string) =>
+  request<void>("POST", apiPath("admin", "users", id, "password"), { password });
+
+export const listDownloads = () => http<DownloadEntry[]>("GET", apiPath("downloads"));
+
+export const downloadUrl = (name: string) => `/downloads/${encodeURIComponent(name)}`;
+
+// --- desktop only ----------------------------------------------------------------
+
+/** Let a new reminder time fire today even if the old one already did. */
+export const resetReminderToday = () => invoke<void>("reset_reminder_today");
 
 /** True once, right after the reminder asked for the input form. */
-export const takePendingInput = () => invoke<boolean>("take_pending_input");
+export const takePendingInput = () =>
+  inDesktopApp ? invoke<boolean>("take_pending_input") : Promise.resolve(false);
 
-/** Put the window away to the tray, the same as its X button. */
-export const hideWindow = () => invoke<void>("hide_window");
+/** Put the window away to the tray, the same as its X button. No-op in a browser. */
+export const hideWindow = () => (inDesktopApp ? invoke<void>("hide_window") : Promise.resolve());
 
 export const isAutostart = () => invoke<boolean>("is_autostart");
 
@@ -73,16 +191,18 @@ export const setAutostart = (enabled: boolean) => invoke<void>("set_autostart", 
 
 /**
  * The reminder, the tray and the global shortcut ask for the input form with an
- * `open-input` event. Returns the unsubscribe function, so a React effect can clean up.
+ * `open-input` event. Returns the unsubscribe function, so a React effect can clean
+ * up. A browser has none of those, so there it subscribes to nothing.
  */
 export function onOpenInput(handler: () => void): () => void {
+  if (!inDesktopApp) return () => {};
   const stop = listen("open-input", () => handler());
   return () => {
     void stop.then((unlisten) => unlisten());
   };
 }
 
-/** Rust commands reject with a plain Vietnamese string; anything else is a bug. */
+/** Commands and API calls reject with a plain Vietnamese string; anything else is a bug. */
 export function errorText(e: unknown): string {
   if (typeof e === "string") return e;
   if (e instanceof Error) return e.message;

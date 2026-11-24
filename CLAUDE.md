@@ -1,7 +1,9 @@
 # Quản lý chi tiêu
 
-Windows desktop expense tracker: Tauri v2 (Rust) + React 19 + TypeScript + Vite +
-Tailwind CSS v4, with SQLite (`rusqlite`) stored next to the executable. Rust is at
+Expense tracker in three parts: a Rust server (`crates/expense-server`, axum +
+SQLite via `rusqlite`, multi-user) that also serves the web app, and a Tauri v2
+desktop app for Windows and Linux (`src-tauri`) that signs in to it. One React 19 +
+TypeScript + Vite + Tailwind CSS v4 frontend (`src/`) serves both. Rust is at
 `~/.cargo/bin` on this machine (not on PATH by default).
 
 ## Product Goal

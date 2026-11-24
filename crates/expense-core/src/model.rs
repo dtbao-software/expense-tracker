@@ -1,0 +1,158 @@
+//! Types exchanged as JSON (camelCase, matching `src/lib/api.ts`) and the input
+//! rules shared by every part of the product.
+
+use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct Category {
+    pub id: i64,
+    pub name: String,
+    pub icon: String,
+    pub sort_order: i64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct Expense {
+    pub id: i64,
+    pub amount: i64,
+    pub category_id: i64,
+    pub category_name: String,
+    pub category_icon: String,
+    pub spent_on: String,
+    pub note: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct MonthData {
+    pub expenses: Vec<Expense>,
+    /// `"YYYY-MM-DD"` -> total spent that day, so the calendar can render directly.
+    pub day_totals: BTreeMap<String, i64>,
+    pub month_total: i64,
+}
+
+/// An account as the API shows it; never carries the password hash.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct User {
+    pub id: i64,
+    pub username: String,
+    pub is_admin: bool,
+}
+
+/// Default categories, seeded once for every new account.
+pub const SEED_CATEGORIES: [(&str, &str); 8] = [
+    ("Ăn uống", "🍜"),
+    ("Đi lại", "🛵"),
+    ("Nhà ở", "🏠"),
+    ("Hóa đơn", "🧾"),
+    ("Sức khỏe", "💊"),
+    ("Mua sắm", "🛍️"),
+    ("Giải trí", "🎬"),
+    ("Khác", "📦"),
+];
+
+/// `YYYY-MM-DD` naming a real calendar day; anything else has no business arriving.
+pub fn valid_date(s: &str) -> bool {
+    let b = s.as_bytes();
+    if b.len() != 10 || b[4] != b'-' || b[7] != b'-' {
+        return false;
+    }
+    if !b
+        .iter()
+        .enumerate()
+        .all(|(i, c)| i == 4 || i == 7 || c.is_ascii_digit())
+    {
+        return false;
+    }
+    // 2026-02-31 and 2026-04-31 have the right shape but no date.
+    let year: i32 = s[0..4].parse().unwrap_or(0);
+    let month: u32 = s[5..7].parse().unwrap_or(0);
+    let day: u32 = s[8..10].parse().unwrap_or(0);
+    chrono::NaiveDate::from_ymd_opt(year, month, day).is_some()
+}
+
+/// Largest amount of one expense, in VND: the entry form's own limit
+/// (`MAX_AMOUNT` in src/lib/quick-entry.ts). It also keeps every sum far from
+/// overflowing an i64.
+pub const MAX_AMOUNT: i64 = 999_999_999_999;
+
+/// Longest username accepted, in characters.
+pub const USERNAME_MAX: usize = 64;
+
+/// Trims and checks a username: 1..=64 characters, no whitespace or control
+/// characters (it is typed on a login form and shown in lists).
+pub fn normalize_username(raw: &str) -> Result<String, String> {
+    let name = raw.trim();
+    if name.is_empty() {
+        return Err("Tên tài khoản không được để trống.".to_string());
+    }
+    if name.chars().count() > USERNAME_MAX {
+        return Err(format!("Tên tài khoản dài tối đa {USERNAME_MAX} ký tự."));
+    }
+    if name.chars().any(|c| c.is_whitespace() || c.is_control()) {
+        return Err("Tên tài khoản không được chứa khoảng trắng.".to_string());
+    }
+    Ok(name.to_string())
+}
+
+/// Shortest password accepted, in characters.
+pub const PASSWORD_MIN: usize = 8;
+
+pub fn check_password_strength(password: &str) -> Result<(), String> {
+    if password.chars().count() < PASSWORD_MIN {
+        return Err(format!("Mật khẩu cần ít nhất {PASSWORD_MIN} ký tự."));
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn dates_must_exist() {
+        for bad in [
+            "2026-02-29",
+            "2026-02-31",
+            "2026-04-31",
+            "2026-00-10",
+            "2026-01-00",
+            "14/08/2026",
+            "2026-13-01",
+        ] {
+            assert!(!valid_date(bad), "{bad} should be rejected");
+        }
+        assert!(valid_date("2028-02-29"));
+        assert!(valid_date("2026-12-31"));
+    }
+
+    #[test]
+    fn usernames_are_trimmed_and_bounded() {
+        assert_eq!(normalize_username("  bao ").unwrap(), "bao");
+        assert!(normalize_username("   ").is_err());
+        assert!(normalize_username("a b").is_err());
+        assert!(normalize_username(&"x".repeat(USERNAME_MAX + 1)).is_err());
+        assert!(normalize_username(&"x".repeat(USERNAME_MAX)).is_ok());
+    }
+
+    #[test]
+    fn json_uses_the_frontend_field_names() {
+        let e = Expense {
+            id: 1,
+            amount: 50_000,
+            category_id: 2,
+            category_name: "Ăn uống".into(),
+            category_icon: "🍜".into(),
+            spent_on: "2026-08-14".into(),
+            note: String::new(),
+        };
+        let json = serde_json::to_string(&e).unwrap();
+        for key in ["categoryId", "categoryName", "categoryIcon", "spentOn"] {
+            assert!(json.contains(key), "missing {key} in {json}");
+        }
+    }
+}

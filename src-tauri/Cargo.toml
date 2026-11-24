@@ -1,9 +1,9 @@
 [package]
 name = "quan-ly-chi-tieu"
-version = "0.1.0"
+version.workspace = true
 description = "Quản lý chi tiêu - personal expense tracker"
-authors = ["dtbao"]
-edition = "2021"
+authors.workspace = true
+edition.workspace = true
 
 # See more keys and their definitions at https://doc.rust-lang.org/cargo/reference/manifest.html
 
@@ -22,13 +22,13 @@ tauri = { version = "2", features = ["tray-icon"] }
 tauri-plugin-opener = "2"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
-rusqlite = { version = "0.40.2", features = ["bundled"] }
+# The server holds the data; the app reaches it over HTTPS. rustls, not the OS TLS
+# stack, so the Linux build needs no OpenSSL.
+reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
+# Resolves the app config folder (where client.json lives) the way Tauri does.
+dirs = "6"
 chrono = { version = "0.4.45", default-features = false, features = ["clock"] }
 tauri-plugin-notification = "2.3.3"
 tauri-plugin-single-instance = "2.4.3"
 tauri-plugin-autostart = "2.5.1"
 tauri-plugin-global-shortcut = "~2.3.1"
-
-# The startup error dialog (lib.rs `fatal`): MessageBoxW, already in the tree via tauri.
-[target.'cfg(windows)'.dependencies]
-windows-sys = { version = "0.59", features = ["Win32_UI_WindowsAndMessaging"] }
