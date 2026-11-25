@@ -116,3 +116,22 @@ test("suggestions keep the server's order and stop at the limit", () => {
 test("no history means no suggestions", () => {
   assert.deepEqual(usableSuggestions([], cats), []);
 });
+
+test("the missing-amount error lasts only while the amount is still missing", async () => {
+  const { AMOUNT_MISSING, formError } = await import("./quick-entry.ts");
+  assert.equal(formError({ amountTried: true, amount: 0, other: "" }), AMOUNT_MISSING);
+  // A chip, a suggestion or typing fixes the amount: the error goes with it.
+  assert.equal(formError({ amountTried: true, amount: 20_000, other: "" }), "");
+  // Before the first save attempt an empty amount is not an error.
+  assert.equal(formError({ amountTried: false, amount: 0, other: "" }), "");
+  // Any other error (from the server) stays until the next action clears it.
+  assert.equal(formError({ amountTried: false, amount: 20_000, other: "Mất kết nối." }), "Mất kết nối.");
+  assert.equal(formError({ amountTried: true, amount: 0, other: "Mất kết nối." }), AMOUNT_MISSING);
+});
+
+test("a category saved without an icon gets the default one", async () => {
+  const { DEFAULT_CATEGORY_ICON, categoryIcon } = await import("./quick-entry.ts");
+  assert.equal(categoryIcon(""), DEFAULT_CATEGORY_ICON);
+  assert.equal(categoryIcon("   "), DEFAULT_CATEGORY_ICON);
+  assert.equal(categoryIcon(" ☕ "), "☕");
+});

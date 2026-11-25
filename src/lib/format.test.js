@@ -36,3 +36,13 @@ test("a log row names who acted, and whose data when it was someone else's", () 
     "CLI (máy chủ) → boss",
   );
 });
+
+test("arrow keys in the date picker move by days across month and year ends", async () => {
+  const { shiftDay } = await import("./format.ts");
+  assert.equal(shiftDay("2026-11-25", 1), "2026-11-26");
+  assert.equal(shiftDay("2026-11-25", -7), "2026-11-18");
+  assert.equal(shiftDay("2026-11-30", 1), "2026-12-01");
+  assert.equal(shiftDay("2026-12-31", 1), "2027-01-01");
+  assert.equal(shiftDay("2026-03-01", -1), "2026-02-28");
+  assert.equal(shiftDay("2028-03-01", -1), "2028-02-29");
+});

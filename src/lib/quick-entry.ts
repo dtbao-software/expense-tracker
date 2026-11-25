@@ -78,3 +78,25 @@ export function categoryAtShortcut(categories: WithId[], key: string): number | 
   if (!/^[1-9]$/.test(key)) return null;
   return categories[Number(key) - 1]?.id ?? null;
 }
+
+/** Shown after a save attempt with no amount. */
+export const AMOUNT_MISSING = "Nhập số tiền lớn hơn 0.";
+
+/**
+ * The error line of the entry form. The missing-amount error is derived, not
+ * stored: it shows only while the amount is still missing, so a chip, a
+ * suggestion or a keystroke that fixes the amount takes it away at once. Any other
+ * error (one the server sent back) is `other`.
+ */
+export function formError(state: { amountTried: boolean; amount: number; other: string }): string {
+  if (state.amountTried && state.amount <= 0) return AMOUNT_MISSING;
+  return state.other;
+}
+
+/** The icon a category gets when none was typed. */
+export const DEFAULT_CATEGORY_ICON = "📌";
+
+/** What was typed in a category's icon field, or the default when it is blank. */
+export function categoryIcon(raw: string): string {
+  return raw.trim() || DEFAULT_CATEGORY_ICON;
+}

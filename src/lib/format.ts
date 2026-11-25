@@ -71,6 +71,12 @@ export function addMonths(year: number, month: number, delta: number) {
   return { year: d.getFullYear(), month: d.getMonth() + 1 };
 }
 
+/** The day `days` after `key` (negative: before), across month and year ends. */
+export function shiftDay(key: string, days: number): string {
+  const [y, m, d] = key.split("-").map(Number);
+  return dateKey(new Date(y, m - 1, d + days));
+}
+
 /** `"2026-08-14"` -> `"Thứ Năm, 14/08/2026"` */
 export function longDate(key: string): string {
   const [y, m, d] = key.split("-").map(Number);
