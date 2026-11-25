@@ -15,7 +15,12 @@ const buttonVariants = cva(
   {
     variants: {
       variant: {
-        default: "bg-primary font-semibold text-on-primary hover:bg-primary/90",
+        // Disabled for a missing input, a filled button turns grey like the other
+        // variants: a faded blue still read as pressable. Disabled because it is
+        // busy (aria-busy, e.g. "Đang lưu…"), it keeps its colour, so saving does
+        // not flash grey on every Enter.
+        default:
+          "bg-primary font-semibold text-on-primary hover:bg-primary/90 [&:disabled:not([aria-busy=true])]:bg-fill [&:disabled:not([aria-busy=true])]:text-ink",
         secondary: "bg-fill text-ink hover:bg-fill-strong",
         ghost: "text-ink hover:bg-fill",
         destructive: "text-danger hover:bg-danger/10",
