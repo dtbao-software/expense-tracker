@@ -3,11 +3,20 @@ name: CI
 # Every branch, so a check runs before anything reaches a pull request.
 # Tags are excluded: a version tag is the release workflow's job, and it runs the
 # same gates itself.
+#
+# developing, main and a manual run (Actions → CI → Run workflow) also hand out
+# what they built: the Windows installer and one expense-server binary per OS.
 on:
   push:
     branches:
       - "**"
   pull_request:
+  workflow_dispatch:
+
+env:
+  # 'true' where the build artifacts are worth the runner time; other branches
+  # only check.
+  PACKAGE: ${{ github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/developing' || github.ref == 'refs/heads/main' }}
 
 # A new push to the same ref makes the in-flight run pointless.
 concurrency:
@@ -60,6 +69,30 @@ jobs:
 
       - name: Test
         run: cargo test --workspace
+
+      - name: Build the Windows installer
+        if: env.PACKAGE == 'true'
+        run: pnpm tauri build
+
+      - uses: actions/upload-artifact@v4
+        if: env.PACKAGE == 'true'
+        with:
+          name: windows-installer
+          path: target/release/bundle/nsis/*-setup.exe
+          if-no-files-found: error
+
+      # One self-contained binary: the web app is embedded at compile time (pnpm
+      # build above). Start it with `expense-server serve`.
+      - name: Build the server
+        if: env.PACKAGE == 'true'
+        run: cargo build --release -p expense-server
+
+      - uses: actions/upload-artifact@v4
+        if: env.PACKAGE == 'true'
+        with:
+          name: server-windows-x86_64
+          path: target/release/expense-server.exe
+          if-no-files-found: error
 
   # Linux: the same gates, plus the .deb / .AppImage bundles. Unlike Windows, no
   # development machine builds Linux locally, so CI is the only place the Linux
@@ -122,6 +155,19 @@ jobs:
             target/release/bundle/appimage/*.AppImage
           if-no-files-found: error
 
-# Deliberately not in the Windows job: `tauri build` / NSIS bundling. It costs
-# minutes of Windows runner time on every push and docs/scripts/build-release.py
-# already produces the installer on demand.
+      - name: Build the server
+        if: env.PACKAGE == 'true'
+        run: cargo build --release -p expense-server
+
+      # Artifacts are zipped without file modes: `chmod +x expense-server` after
+      # unpacking.
+      - uses: actions/upload-artifact@v4
+        if: env.PACKAGE == 'true'
+        with:
+          name: server-linux-x86_64
+          path: target/release/expense-server
+          if-no-files-found: error
+
+# The Windows installer is built only where PACKAGE is true: NSIS bundling costs
+# minutes of Windows runner time, and docs/scripts/build-release.py produces it
+# locally on demand. A version tag goes through release.yml instead.

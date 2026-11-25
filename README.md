@@ -171,7 +171,10 @@ Pushing the tag is what ships. The release workflow:
 
 Every push to any branch also runs the check workflow on Windows and on Linux:
 TypeScript build, `pnpm test`, `cargo fmt --check`, Clippy with warnings denied,
-`cargo test`, and on Linux the `.deb`/`.AppImage` bundles.
+`cargo test`, and on Linux the `.deb`/`.AppImage` bundles. On `developing`, `main`
+and a manual run (*Actions → CI → Run workflow*) it also uploads the Windows
+installer and one `expense-server` binary per OS as run artifacts (the Linux binary
+needs `chmod +x` after unzipping).
 
 ## Documentation
 

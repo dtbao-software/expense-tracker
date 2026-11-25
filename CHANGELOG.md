@@ -49,6 +49,11 @@ here.
   it refuses a loopback `--bind`, since nothing on the LAN could connect. See
   *docs/deploy/server.md*, section 4b. The desktop app takes `chitieu.local:8787`
   typed without a scheme as `http://`, like `localhost` and IP addresses.
+- **CI builds you can download.** A push to `developing` or `main`, or a manual run
+  of the CI workflow, also uploads the Windows installer (`windows-installer`) and
+  one `expense-server` binary per OS (`server-windows-x86_64`,
+  `server-linux-x86_64`), next to the Linux bundles every push already had. Other
+  branches only run the checks.
 
 ### Changed
 
