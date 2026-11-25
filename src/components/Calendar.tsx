@@ -31,7 +31,10 @@ export default function Calendar({ year, month, dayTotals, selected, onSelect, d
     <div className="flex min-h-0 flex-1 flex-col">
       <div className="mb-1 grid grid-cols-7 gap-1.5">
         {WEEKDAYS.map((w) => (
-          <div key={w} className="pb-1 text-center text-xs font-medium text-ink-muted">
+          // Centred over the day number (24px, at the cell's top left after its 6px
+          // padding) rather than over the cell, so a wide window cannot leave a date
+          // looking as if it belongs to the column beside it.
+          <div key={w} className="ml-1.5 flex w-6 justify-center pb-1 text-xs font-medium whitespace-nowrap text-ink-muted">
             {w}
           </div>
         ))}
