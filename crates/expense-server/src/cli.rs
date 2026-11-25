@@ -47,6 +47,10 @@ pub enum Command {
         /// cookie đăng nhập được đánh dấu Secure.
         #[arg(long, value_name = "URL")]
         public_url: Option<String>,
+        /// Tên trong mạng LAN, ví dụ chitieu: máy khác mở http://chitieu.local:8787
+        /// thay vì gõ địa chỉ IP (mDNS). Cần --bind 0.0.0.0:8787.
+        #[arg(long, value_name = "TÊN")]
+        lan_name: Option<String>,
     },
     /// Tạo tài khoản. Mật khẩu được hỏi khi chạy (không ghi trên dòng lệnh).
     CreateUser {
@@ -129,7 +133,8 @@ pub async fn run(cli: Cli) -> Result<(), String> {
             data,
             downloads,
             public_url,
-        } => serve(bind, &data, downloads, public_url).await,
+            lan_name,
+        } => serve(bind, &data, downloads, public_url, lan_name).await,
         Command::CreateUser {
             username,
             admin,
@@ -183,7 +188,17 @@ async fn serve(
     data: &DataArg,
     downloads: Option<PathBuf>,
     public_url: Option<String>,
+    lan_name: Option<String>,
 ) -> Result<(), String> {
+    // Checked before anything is opened, so a wrong flag fails fast.
+    let lan_label = match lan_name.as_deref() {
+        Some(name) => {
+            let label = crate::lan::lan_hostname(name)?;
+            crate::lan::check_bind(bind)?;
+            Some(label)
+        }
+        None => None,
+    };
     let conn = open_store(data)?;
     if store::count_users(&conn)? == 0 {
         println!(
@@ -233,11 +248,25 @@ async fn serve(
     if let Some(url) = &public_url {
         println!("Địa chỉ công khai: {url}");
     }
-    axum::serve(listener, crate::app(state))
+    // Announced only once the port is really open; kept alive until shutdown.
+    let mdns = match &lan_label {
+        Some(label) => {
+            let daemon = crate::lan::advertise(label, bind)?;
+            println!("Trong mạng LAN: http://{label}.local:{}", bind.port());
+            Some(daemon)
+        }
+        None => None,
+    };
+    let served = axum::serve(listener, crate::app(state))
         .with_graceful_shutdown(async {
             let _ = tokio::signal::ctrl_c().await;
             println!("Đang dừng máy chủ...");
         })
         .await
-        .map_err(|e| format!("Máy chủ dừng vì lỗi: {e}"))
+        .map_err(|e| format!("Máy chủ dừng vì lỗi: {e}"));
+    if let Some(daemon) = mdns {
+        // Sends the goodbye packets so other machines forget the name at once.
+        let _ = daemon.shutdown();
+    }
+    served
 }

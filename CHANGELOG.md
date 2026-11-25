@@ -43,6 +43,11 @@ here.
   Hoàn tác" in its place for 8 seconds, as for an expense, so the next row's *Xóa*
   no longer slides under the pointer. A restored category comes back at the end of
   the list (its `Alt` + số shortcut changes accordingly).
+- **A `.local` name on the home network.** `expense-server serve --bind 0.0.0.0:8787
+  --lan-name chitieu` answers mDNS for `chitieu.local`, so other machines on the LAN
+  open `http://chitieu.local:8787` instead of typing an IP address. Off by default;
+  it refuses a loopback `--bind`, since nothing on the LAN could connect. See
+  *docs/deploy/server.md*, section 4b.
 
 ### Fixed
 

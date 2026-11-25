@@ -132,6 +132,33 @@ reaches the sign-in page, so stop it when you are done.
 >
 > The log's `Settings:` line must show no `credentials-file`.
 
+## 4b. On the home network only: a `.local` name instead of an IP
+
+Without a tunnel, machines on the same network can reach the server directly. With
+`--lan-name` the server answers mDNS for `<name>.local`, so people open
+`http://chitieu.local:8787` (browser) or type `chitieu.local:8787` in the desktop
+app instead of an IP address that the router may change.
+
+```bash
+expense-server serve --bind 0.0.0.0:8787 --lan-name chitieu
+# … đang chạy tại http://0.0.0.0:8787
+# Trong mạng LAN: http://chitieu.local:8787
+```
+
+- `--lan-name` needs a LAN-reachable `--bind` (`0.0.0.0:8787`, or one address such
+  as `192.168.1.5:8787`); with the default `127.0.0.1` it refuses to start. The name
+  is 1-63 of `a-z`, `0-9` and `-`; a trailing `.local` is accepted.
+- Allow **TCP 8787** and **UDP 5353** (mDNS) through the firewall. Windows asks the
+  first time; on Linux, `sudo ufw allow 8787/tcp && sudo ufw allow 5353/udp`.
+- Windows 10+, macOS, iOS and Linux with Avahi/`nss-mdns` resolve `.local` names.
+  Many Android browsers do not; they still need the IP address.
+- With `--bind 0.0.0.0` the name is announced on **every** network interface,
+  virtual adapters (VMware, WSL, Docker) included. Bind one address to announce that
+  address only.
+- This is plain HTTP: the sign-in cookie crosses the LAN unencrypted. Fine on a home
+  network you trust; use the tunnel (section 4) for anything else. Both can run at
+  once.
+
 ## 5. Install the desktop app
 
 Open the server's address in a browser and use *Ứng dụng cho máy tính* on the
