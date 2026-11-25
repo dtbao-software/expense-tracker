@@ -12,47 +12,72 @@ Install the server first. Every server archive already carries all the installer
 its `downloads/` folder, so once the server runs, people get the desktop app from
 its sign-in page (*Ứng dụng cho máy tính*) or from *Cài đặt → Tải ứng dụng*.
 
-The server listens on **127.0.0.1:8787** by default and is meant to be published
-through a **Cloudflare Tunnel**, which provides HTTPS and a public hostname without
-opening a port on your router.
+The server listens on **0.0.0.0:8787** by default and answers as
+**`http://chitieu.local`** on the home network (section 4b). To reach it from
+outside, publish it through a **Cloudflare Tunnel**, which provides HTTPS and a
+public hostname without opening a port on your router.
 
 ## 1. Install
 
 ### Linux (systemd)
 
-```bash
-tar -xzf expense-server-0.2.0-linux-x86_64.tar.gz
-sudo mkdir -p /opt/expense-server /var/lib/expense-server
-sudo cp -r expense-server-0.2.0-linux-x86_64/* /opt/expense-server/
-sudo useradd --system --home /var/lib/expense-server --shell /usr/sbin/nologin expense
-sudo chown -R expense:expense /var/lib/expense-server
-```
-
-Edit `--public-url` in `deploy/expense-server.service`, then:
+One command, as root, from the unpacked archive:
 
 ```bash
-sudo cp /opt/expense-server/deploy/expense-server.service /etc/systemd/system/
-sudo systemctl daemon-reload
-sudo systemctl enable --now expense-server
-journalctl -u expense-server -f      # "… đang chạy tại http://127.0.0.1:8787"
+tar -xzf expense-server-<version>-linux-x86_64.tar.gz
+cd expense-server-<version>-linux-x86_64
+sudo ./expense-server install --dry-run    # preview every step, changes nothing
+sudo ./expense-server install
 ```
+
+`install` copies the binary and `downloads/` to `/opt/expense-server`, creates the
+system user `expense` and `/var/lib/expense-server`, writes and starts the
+`expense-server` systemd service (listening on `0.0.0.0:8787`, announcing
+`chitieu.local`), forwards LAN port 80 to 8787 with an nftables table of its own
+(`expense-lan-redirect`; skipped with a warning when something else already serves
+port 80 on the LAN, while a proxy on `127.0.0.1:80` keeps working), opens ufw or
+firewalld when one is active, and asks for the first administrator when there is
+none (`--admin <name> --password-stdin` for scripts). It ends with the address:
+`http://chitieu.local/`.
+
+Run it again with a newer binary to update: it stops the service, replaces the
+binary and keeps the data. `sudo expense-server uninstall` removes the service, the
+redirect and the firewall rules and keeps `/var/lib/expense-server`; add `--purge`
+to delete the data too.
+
+```bash
+systemctl status expense-server
+journalctl -u expense-server -f      # "… đang chạy tại http://0.0.0.0:8787"
+```
+
+By hand instead: unpack into `/opt/expense-server`, create the `expense` system
+user and `/var/lib/expense-server` owned by it, copy `deploy/expense-server.service`
+to `/etc/systemd/system/`, then
+`sudo systemctl daemon-reload && sudo systemctl enable --now expense-server`.
 
 ### Windows
 
-Unzip `expense-server-0.2.0-windows-x86_64.zip`, e.g. to `C:\expense-server`. To try
-it, run from that folder:
+Unzip `expense-server-<version>-windows-x86_64.zip`, open PowerShell **as
+Administrator** in that folder, and run:
 
 ```powershell
-.\expense-server.exe serve
+.\expense-server.exe install --dry-run    # preview every step, changes nothing
+.\expense-server.exe install
 ```
 
-To start it with Windows, register a task that runs at boot (from an elevated
-PowerShell; adjust the paths and the URL):
+`install` copies the binary and `downloads\` to
+`C:\Program Files\Expense Tracker Server`, keeps the data in
+`C:\ProgramData\expense-server`, registers the Scheduled Task *Expense Tracker
+Server* that runs the server as SYSTEM at boot (no time limit, restarted if it
+fails), forwards port 80 to 8787 with `netsh interface portproxy` (skipped with a
+warning when another program uses port 80), adds inbound Windows Firewall rules
+(TCP 80 and 8787, UDP 5353), and asks for the first administrator when there is
+none. Re-run it to update; `.\expense-server.exe uninstall` removes the task, the
+forward and the rules and keeps the data (`--purge` deletes it). Run `uninstall`
+from the unzipped folder rather than the installed one, so it can delete its own
+folder.
 
-```powershell
-schtasks /Create /TN "QuanLyChiTieu Server" /SC ONSTART /RU SYSTEM /RL HIGHEST /TR `
-  '"C:\expense-server\expense-server.exe" serve --data C:\expense-server\data --downloads C:\expense-server\downloads --public-url https://chitieu.example.com'
-```
+To just try it without installing: `.\expense-server.exe serve`.
 
 ## 2. Create the first administrator
 
@@ -132,29 +157,33 @@ reaches the sign-in page, so stop it when you are done.
 >
 > The log's `Settings:` line must show no `credentials-file`.
 
-## 4b. On the home network only: a `.local` name instead of an IP
+## 4b. On the home network: `chitieu.local` instead of an IP
 
-Without a tunnel, machines on the same network can reach the server directly. With
-`--lan-name` the server answers mDNS for `<name>.local`, so people open
+The server listens on every network interface by default (`0.0.0.0:8787`) and
+answers mDNS for **`chitieu.local`**, so machines on the same network open
 `http://chitieu.local:8787` (browser) or type `chitieu.local:8787` in the desktop
-app instead of an IP address that the router may change.
+app instead of an IP address that the router may change. Nothing to turn on:
 
 ```bash
-expense-server serve --bind 0.0.0.0:8787 --lan-name chitieu
+expense-server serve
 # … đang chạy tại http://0.0.0.0:8787
 # Trong mạng LAN: http://chitieu.local:8787
 ```
 
-- `--lan-name` needs a LAN-reachable `--bind` (`0.0.0.0:8787`, or one address such
-  as `192.168.1.5:8787`); with the default `127.0.0.1` it refuses to start. The name
-  is 1-63 of `a-z`, `0-9` and `-`; a trailing `.local` is accepted.
-- Allow **TCP 8787** and **UDP 5353** (mDNS) through the firewall. Windows asks the
-  first time; on Linux, `sudo ufw allow 8787/tcp && sudo ufw allow 5353/udp`.
+- `expense-server install` (section 1) also forwards port **80** to 8787 on the LAN,
+  so `http://chitieu.local/` works without a port number.
+- With `--bind 127.0.0.1:8787` (tunnel only) nothing is announced; the server says
+  so at start. One address such as `--bind 192.168.1.5:8787` announces that address
+  only; `0.0.0.0` announces every interface, virtual adapters (VMware, WSL, Docker)
+  included.
+- If the name cannot be announced (UDP 5353 blocked), the server still runs and
+  prints a warning; the IP address keeps working.
+- Allow **TCP 8787** (and 80 for the redirect) and **UDP 5353** through the
+  firewall; `install` does this for ufw, firewalld and Windows Firewall.
 - Windows 10+, macOS, iOS and Linux with Avahi/`nss-mdns` resolve `.local` names.
   Many Android browsers do not; they still need the IP address.
-- With `--bind 0.0.0.0` the name is announced on **every** network interface,
-  virtual adapters (VMware, WSL, Docker) included. Bind one address to announce that
-  address only.
+- One `chitieu.local` per network: two servers on one LAN would answer for the same
+  name.
 - This is plain HTTP: the sign-in cookie crosses the LAN unencrypted. Fine on a home
   network you trust; use the tunnel (section 4) for anything else. Both can run at
   once.

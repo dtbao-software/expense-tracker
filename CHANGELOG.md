@@ -11,6 +11,35 @@ here.
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-11-25
+
+### Added
+
+- **`expense-server install` on Linux.** `sudo ./expense-server install` sets the
+  server up in one go: binary and installers in `/opt/expense-server`, the
+  `expense` system user, data in `/var/lib/expense-server`, a systemd service that
+  starts with the machine, LAN port 80 forwarded to 8787 so `http://chitieu.local/`
+  works (left alone when another service already serves port 80 on the LAN),
+  ufw/firewalld opened, and the first administrator when there is none.
+  `--dry-run` previews every step. Re-running it updates the binary and keeps the
+  data; `uninstall` removes the setup and keeps the data unless `--purge`.
+- **`expense-server install` on Windows.** From an Administrator PowerShell,
+  `.\expense-server.exe install` copies the server to
+  `C:\Program Files\Expense Tracker Server` (data in `C:\ProgramData\expense-server`),
+  registers a Scheduled Task that runs it as SYSTEM at boot with no time limit,
+  forwards port 80 to 8787 (`netsh interface portproxy`), opens Windows Firewall and
+  creates the first administrator; `--dry-run` and `uninstall [--purge]` work as on
+  Linux.
+
+### Changed
+
+- **`chitieu.local` without a flag.** `expense-server serve` now listens on
+  `0.0.0.0:8787` by default and always answers mDNS for `chitieu.local` when it is
+  reachable from the LAN; `--lan-name` is gone (a unit that still passes it fails
+  to start, naming the flag). A loopback `--bind` turns the name off, which the
+  server says at start; a name that cannot be announced is a warning, not an
+  error. For a tunnel-only server pass `--bind 127.0.0.1:8787`.
+
 ## [0.4.0] - 2026-11-25
 
 ### Changed

@@ -1,6 +1,6 @@
 # Expense Tracker (Quản lý chi tiêu)
 
-![version](https://img.shields.io/badge/version-0.4.0-1e40af)
+![version](https://img.shields.io/badge/version-0.5.0-1e40af)
 ![platform](https://img.shields.io/badge/platform-Windows%20%7C%20Linux%20%7C%20web-0078d4)
 ![built with](https://img.shields.io/badge/built%20with-Tauri%20v2%20%2B%20React%2019-24c8db)
 
@@ -100,7 +100,7 @@ pnpm install                  # frontend dependencies
 pnpm build                    # tsc + vite build; the server embeds dist/, so build it first
 pnpm test                     # src/lib unit tests, plain Node
 cargo test --workspace        # the Rust test suite (core, server, desktop app)
-cargo run -p expense-server -- serve        # the server on http://127.0.0.1:8787
+cargo run -p expense-server -- serve --bind 127.0.0.1:8787   # dev server, loopback only (no chitieu.local)
 pnpm dev                      # the web app on :1430, /api proxied to that server
 pnpm tauri dev                # the desktop app in dev mode
 pnpm tauri build              # desktop release build (NSIS on Windows, deb/AppImage on Linux)
