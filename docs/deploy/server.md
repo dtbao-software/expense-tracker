@@ -12,9 +12,10 @@ Install the server first. Every server archive already carries all the installer
 its `downloads/` folder, so once the server runs, people get the desktop app from
 its sign-in page (*Ứng dụng cho máy tính*) or from *Cài đặt → Tải ứng dụng*.
 
-The server listens on **127.0.0.1:8787** by default and is meant to be published
-through a **Cloudflare Tunnel**, which provides HTTPS and a public hostname without
-opening a port on your router.
+The server listens on **0.0.0.0:8787** by default and answers as
+**`http://chitieu.local`** on the home network (section 4b). To reach it from
+outside, publish it through a **Cloudflare Tunnel**, which provides HTTPS and a
+public hostname without opening a port on your router.
 
 ## 1. Install
 
@@ -132,29 +133,33 @@ reaches the sign-in page, so stop it when you are done.
 >
 > The log's `Settings:` line must show no `credentials-file`.
 
-## 4b. On the home network only: a `.local` name instead of an IP
+## 4b. On the home network: `chitieu.local` instead of an IP
 
-Without a tunnel, machines on the same network can reach the server directly. With
-`--lan-name` the server answers mDNS for `<name>.local`, so people open
+The server listens on every network interface by default (`0.0.0.0:8787`) and
+answers mDNS for **`chitieu.local`**, so machines on the same network open
 `http://chitieu.local:8787` (browser) or type `chitieu.local:8787` in the desktop
-app instead of an IP address that the router may change.
+app instead of an IP address that the router may change. Nothing to turn on:
 
 ```bash
-expense-server serve --bind 0.0.0.0:8787 --lan-name chitieu
+expense-server serve
 # … đang chạy tại http://0.0.0.0:8787
 # Trong mạng LAN: http://chitieu.local:8787
 ```
 
-- `--lan-name` needs a LAN-reachable `--bind` (`0.0.0.0:8787`, or one address such
-  as `192.168.1.5:8787`); with the default `127.0.0.1` it refuses to start. The name
-  is 1-63 of `a-z`, `0-9` and `-`; a trailing `.local` is accepted.
-- Allow **TCP 8787** and **UDP 5353** (mDNS) through the firewall. Windows asks the
-  first time; on Linux, `sudo ufw allow 8787/tcp && sudo ufw allow 5353/udp`.
+- `expense-server install` (section 1) also forwards port **80** to 8787 on the LAN,
+  so `http://chitieu.local/` works without a port number.
+- With `--bind 127.0.0.1:8787` (tunnel only) nothing is announced; the server says
+  so at start. One address such as `--bind 192.168.1.5:8787` announces that address
+  only; `0.0.0.0` announces every interface, virtual adapters (VMware, WSL, Docker)
+  included.
+- If the name cannot be announced (UDP 5353 blocked), the server still runs and
+  prints a warning; the IP address keeps working.
+- Allow **TCP 8787** (and 80 for the redirect) and **UDP 5353** through the
+  firewall; `install` does this for ufw, firewalld and Windows Firewall.
 - Windows 10+, macOS, iOS and Linux with Avahi/`nss-mdns` resolve `.local` names.
   Many Android browsers do not; they still need the IP address.
-- With `--bind 0.0.0.0` the name is announced on **every** network interface,
-  virtual adapters (VMware, WSL, Docker) included. Bind one address to announce that
-  address only.
+- One `chitieu.local` per network: two servers on one LAN would answer for the same
+  name.
 - This is plain HTTP: the sign-in cookie crosses the LAN unencrypted. Fine on a home
   network you trust; use the tunnel (section 4) for anything else. Both can run at
   once.

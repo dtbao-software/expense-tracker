@@ -1,11 +1,12 @@
 # systemd unit for the Expense Tracker server on Linux.
 #
-# Install (see docs/deploy/server.md for the whole procedure):
+# `sudo ./expense-server install` writes this unit (and the rest) itself; this copy
+# is for installing by hand (see docs/deploy/server.md):
 #   sudo cp deploy/expense-server.service /etc/systemd/system/
 #   sudo systemctl daemon-reload && sudo systemctl enable --now expense-server
 #
-# Adjust --public-url to the hostname the Cloudflare Tunnel serves. The server
-# listens on localhost only; cloudflared is what reaches it.
+# It listens on the LAN and answers as chitieu.local. For a tunnel-only server use
+# --bind 127.0.0.1:8787 and add --public-url https://<the tunnel hostname>.
 
 [Unit]
 Description=Expense Tracker server
@@ -18,10 +19,9 @@ User=expense
 Group=expense
 WorkingDirectory=/opt/expense-server
 ExecStart=/opt/expense-server/expense-server serve \
-    --bind 127.0.0.1:8787 \
+    --bind 0.0.0.0:8787 \
     --data /var/lib/expense-server \
-    --downloads /opt/expense-server/downloads \
-    --public-url https://chitieu.example.com
+    --downloads /opt/expense-server/downloads
 Restart=on-failure
 RestartSec=5
 

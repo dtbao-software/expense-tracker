@@ -154,7 +154,10 @@ def start_dev_server() -> subprocess.Popen | None:
         print(f"[ok] dev account: {DEV_USER} / {DEV_PASSWORD}")
 
     server = subprocess.Popen(
-        [str(exe), "serve", "--data", str(DEV_DATA), "--downloads", str(DEV_DOWNLOADS)],
+        # Loopback on purpose: `serve` defaults to the LAN and announces chitieu.local,
+        # which would compete with the real server on the same network.
+        [str(exe), "serve", "--bind", f"{SERVER_ADDR[0]}:{SERVER_ADDR[1]}",
+         "--data", str(DEV_DATA), "--downloads", str(DEV_DOWNLOADS)],
         cwd=ROOT,
     )
     for _ in range(50):

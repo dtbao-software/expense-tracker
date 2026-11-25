@@ -11,6 +11,15 @@ here.
 
 ## [Unreleased]
 
+### Changed
+
+- **`chitieu.local` without a flag.** `expense-server serve` now listens on
+  `0.0.0.0:8787` by default and always answers mDNS for `chitieu.local` when it is
+  reachable from the LAN; `--lan-name` is gone (a unit that still passes it fails
+  to start, naming the flag). A loopback `--bind` turns the name off, which the
+  server says at start; a name that cannot be announced is a warning, not an
+  error. For a tunnel-only server pass `--bind 127.0.0.1:8787`.
+
 ## [0.4.0] - 2026-11-25
 
 ### Changed
