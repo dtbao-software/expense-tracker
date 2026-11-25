@@ -317,7 +317,11 @@ async fn an_expense_is_edited_in_place_and_only_by_its_owner() {
     let r = h
         .send(Method::GET, "/api/months/2026/11", Auth::Bearer(&t), None)
         .await;
-    assert_eq!(r.json["expenses"].as_array().unwrap().len(), 1, "edited, not duplicated");
+    assert_eq!(
+        r.json["expenses"].as_array().unwrap().len(),
+        1,
+        "edited, not duplicated"
+    );
     assert_eq!(r.json["expenses"][0]["id"], id);
     assert_eq!(r.json["expenses"][0]["amount"], 25000);
     assert_eq!(r.json["expenses"][0]["note"], "grab");
