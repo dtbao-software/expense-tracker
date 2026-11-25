@@ -1,9 +1,11 @@
 import { useEffect, useRef, useState } from "react";
-import { CircleAlert, CircleCheck, Clock } from "lucide-react";
+import { CircleAlert, CircleCheck, Clock, X } from "lucide-react";
 import * as api from "@/lib/api";
 import type { Category, User } from "@/lib/api";
 import { categoryHue } from "@/lib/format";
+import { cn } from "@/lib/utils";
 import { openPicker, openPickerOnKey } from "@/lib/picker";
+import { DEFAULT_CATEGORY_ICON, categoryIcon } from "@/lib/quick-entry";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -13,9 +15,19 @@ import { AuditLogSection } from "./AuditLog";
 import Downloads from "./Downloads";
 import Footer from "./Footer";
 import { Section, SwitchRow } from "./Section";
+import UndoLine from "./UndoLine";
 
 /** How long a completion message stays in the banner. */
 const NOTICE_MS = 4000;
+
+/** How long a deleted category can be brought back, as for a deleted expense. */
+const UNDO_MS = 8000;
+
+/** How long a restored row keeps its entrance class (longer than the animation). */
+const RESTORED_MS = 1600;
+
+/** A category deleted a moment ago, while it can still be brought back. */
+type RemovedCategory = { category: Category; index: number; viaKeyboard: boolean };
 
 /** "Windows" on Windows; the desktop app also ships for Linux. */
 const SYSTEM_NAME = /Windows/i.test(navigator.userAgent) ? "Windows" : "máy tính";
@@ -40,7 +52,12 @@ export default function Settings({ categories, onCategoriesChanged, user, onLogg
   const [autostart, setAutostart] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
-  const bannerRef = useRef<HTMLDivElement>(null);
+  const [removed, setRemoved] = useState<RemovedCategory | null>(null);
+  /** The pointer or the focus is on the undo line: its countdown waits. */
+  const [undoHeld, setUndoHeld] = useState(false);
+  const [restoring, setRestoring] = useState(false);
+  /** The category brought back a moment ago; its row (at the end) flashes once. */
+  const [restoredId, setRestoredId] = useState<number | null>(null);
   /** Each row's "Sửa" button, so closing its editor hands the focus back to it. */
   const editButtons = useRef(new Map<number, HTMLButtonElement>());
   /** The row whose editor just closed; its "Sửa" button takes the focus. */
@@ -55,18 +72,26 @@ export default function Settings({ categories, onCategoriesChanged, user, onLogg
   }, [notice]);
 
   useEffect(() => {
+    if (removed === null || undoHeld) return;
+    const timer = window.setTimeout(() => setRemoved(null), UNDO_MS);
+    return () => window.clearTimeout(timer);
+  }, [removed, undoHeld]);
+
+  // A new delete (or none) starts with a fresh, running countdown.
+  useEffect(() => setUndoHeld(false), [removed]);
+
+  useEffect(() => {
+    if (restoredId === null) return;
+    const timer = window.setTimeout(() => setRestoredId(null), RESTORED_MS);
+    return () => window.clearTimeout(timer);
+  }, [restoredId]);
+
+  useEffect(() => {
     if (editing !== null || refocus.current === null) return;
     editButtons.current.get(refocus.current)?.focus();
     refocus.current = null;
   }, [editing]);
 
-  // The banner sits above the cards; an action near the bottom of a long column
-  // (creating an account) would otherwise report into a spot scrolled out of view.
-  useEffect(() => {
-    if (!error && !notice) return;
-    const still = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    bannerRef.current?.scrollIntoView({ block: "nearest", behavior: still ? "auto" : "smooth" });
-  }, [error, notice]);
 
   useEffect(() => {
     api
@@ -139,7 +164,7 @@ export default function Settings({ categories, onCategoriesChanged, user, onLogg
     // "Thêm" is disabled while the name is blank; this only guards a stray Enter.
     if (!newName.trim()) return;
     try {
-      await api.addCategory(newName, newIcon);
+      await api.addCategory(newName, categoryIcon(newIcon));
       setNewName("");
       setNewIcon("");
       await onCategoriesChanged();
@@ -156,7 +181,7 @@ export default function Settings({ categories, onCategoriesChanged, user, onLogg
 
   async function saveEdit(id: number) {
     try {
-      await api.updateCategory(id, editName, editIcon);
+      await api.updateCategory(id, editName, categoryIcon(editIcon));
       closeEdit(id);
       await onCategoriesChanged();
       announce("Đã cập nhật loại chi tiêu.");
@@ -165,25 +190,167 @@ export default function Settings({ categories, onCategoriesChanged, user, onLogg
     }
   }
 
-  async function removeCategory(id: number) {
+  /**
+   * Deletes at once, with no dialog: the row turns into a line that can bring the
+   * category back, the same height, so the next row's "Xóa" never slides under the
+   * pointer. That line names what went, so no banner repeats it.
+   */
+  async function removeCategory(target: RemovedCategory) {
     try {
-      await api.deleteCategory(id);
+      await api.deleteCategory(target.category.id);
+      setRemoved(target);
+      // A stale error would mislead; a notice expires on its own, and dropping it
+      // here would pull the list up under the pointer.
+      setError("");
       await onCategoriesChanged();
-      announce("Đã xóa loại chi tiêu.");
     } catch (e) {
       report(e);
     }
   }
 
+  /**
+   * Only a category with no expenses can be deleted, so adding it again with the
+   * same name and icon loses nothing; it comes back at the end of the list, where
+   * its row flashes. No banner: one would push the whole list down under the
+   * pointer that just pressed "Hoàn tác".
+   */
+  async function undoRemove() {
+    if (removed === null) return;
+    const { name, icon } = removed.category;
+    setRestoring(true);
+    try {
+      const id = await api.addCategory(name, icon);
+      setRemoved(null);
+      await onCategoriesChanged();
+      setRestoredId(id);
+    } catch (e) {
+      report(e);
+    } finally {
+      setRestoring(false);
+    }
+  }
+
+  const rows = categories.map((c, index) => (
+    <li
+      key={c.id}
+      className={cn(
+        "group flex items-center gap-2.5 rounded-xl px-2 py-1.5 transition-colors duration-200 hover:bg-fill",
+        c.id === restoredId && "enter-row",
+      )}
+    >
+      {editing === c.id ? (
+        // A real form: Enter saves, Esc cancels, like any native editor.
+        <form
+          className="flex min-w-0 flex-1 items-center gap-2.5"
+          onSubmit={(e) => {
+            e.preventDefault();
+            void saveEdit(c.id);
+          }}
+          onKeyDown={(e) => {
+            if (e.key !== "Escape") return;
+            e.preventDefault();
+            closeEdit(c.id);
+          }}
+        >
+          <Input
+            value={editIcon}
+            onChange={(e) => setEditIcon(e.target.value)}
+            maxLength={4}
+            aria-label="Biểu tượng"
+            className="h-8 w-12 px-2 text-center"
+          />
+          <Input
+            value={editName}
+            onChange={(e) => setEditName(e.target.value)}
+            aria-label="Tên loại chi tiêu"
+            className="h-8 flex-1"
+            autoFocus
+          />
+          <Button type="submit" size="xs" disabled={!editName.trim()}>
+            Lưu
+          </Button>
+          <Button variant="secondary" size="xs" onClick={() => closeEdit(c.id)}>
+            Hủy
+          </Button>
+        </form>
+      ) : (
+        <>
+          <span
+            aria-hidden
+            className="flex size-8 shrink-0 items-center justify-center rounded-lg text-sm"
+            style={{ background: `hsl(${categoryHue(c.id)} 65% 42% / 0.16)` }}
+          >
+            {c.icon}
+          </span>
+          <span className="min-w-0 flex-1 truncate text-sm font-medium">{c.name}</span>
+          <Button
+            ref={(el) => {
+              if (el) editButtons.current.set(c.id, el);
+              else editButtons.current.delete(c.id);
+            }}
+            variant="secondary"
+            size="xs"
+            onClick={() => {
+              setEditing(c.id);
+              setEditName(c.name);
+              setEditIcon(c.icon);
+            }}
+          >
+            Sửa
+          </Button>
+          <Button
+            variant="destructive"
+            size="xs"
+            // detail 0: activated by Enter or Space rather than a pointer.
+            onClick={(ev) => removeCategory({ category: c, index, viaKeyboard: ev.detail === 0 })}
+            aria-label={`Xóa loại ${c.name}`}
+            title="Xóa loại này (có thể hoàn tác)"
+          >
+            Xóa
+          </Button>
+        </>
+      )}
+    </li>
+  ));
+  if (removed) {
+    const c = removed.category;
+    rows.splice(
+      Math.min(removed.index, rows.length),
+      0,
+      <UndoLine
+        key={`undo-${c.id}`}
+        onUndo={undoRemove}
+        onHold={setUndoHeld}
+        autoFocus={removed.viaKeyboard}
+        restoring={restoring}
+      >
+        Đã xóa loại {c.icon} {c.name}
+      </UndoLine>,
+    );
+  }
+
   return (
     <div className="scroll-fade min-h-0 flex-1 overflow-y-auto pr-1">
-      {/* Above the cards, not below: at the bottom of a scrolling panel the
-          message was clipped by the window edge exactly when it mattered. */}
+      {/* Floats over the page instead of sitting above the cards: in the flow it
+          pushed every card down under the pointer, and at the top of a long column
+          it could be scrolled out of sight. A notice hides itself; an error stays
+          until the next action or the close button. */}
       {(error || notice) && (
-        <div ref={bannerRef} className="scroll-mt-2">
-          <Alert variant={error ? "destructive" : "success"} className="mb-4">
+        <div className="fade-in fixed bottom-4 left-1/2 z-50 w-[min(30rem,calc(100%-2rem))] -translate-x-1/2 rounded-xl bg-surface shadow-raised ring-1 ring-line">
+          <Alert variant={error ? "destructive" : "success"} className="items-center pr-1.5">
             {error ? <CircleAlert /> : <CircleCheck />}
-            <AlertDescription>{error || notice}</AlertDescription>
+            <AlertDescription className="flex-1">{error || notice}</AlertDescription>
+            <Button
+              variant="ghost"
+              size="icon-sm"
+              aria-label="Đóng thông báo"
+              onClick={() => {
+                setError("");
+                setNotice("");
+              }}
+            >
+              <X />
+            </Button>
           </Alert>
         </div>
       )}
@@ -195,88 +362,17 @@ export default function Settings({ categories, onCategoriesChanged, user, onLogg
           title="Loại chi tiêu"
           hint="Tự thêm, đổi tên hoặc xóa loại. Không xóa được loại đang có khoản chi."
         >
-          <ul className="-mx-2">
-            {categories.map((c) => (
-              <li
-                key={c.id}
-                className="group flex items-center gap-2.5 rounded-xl px-2 py-1.5 transition-colors duration-200 hover:bg-fill"
-              >
-                {editing === c.id ? (
-                  // A real form: Enter saves, Esc cancels, like any native editor.
-                  <form
-                    className="flex min-w-0 flex-1 items-center gap-2.5"
-                    onSubmit={(e) => {
-                      e.preventDefault();
-                      void saveEdit(c.id);
-                    }}
-                    onKeyDown={(e) => {
-                      if (e.key !== "Escape") return;
-                      e.preventDefault();
-                      closeEdit(c.id);
-                    }}
-                  >
-                    <Input
-                      value={editIcon}
-                      onChange={(e) => setEditIcon(e.target.value)}
-                      maxLength={4}
-                      aria-label="Biểu tượng"
-                      className="h-8 w-12 px-2 text-center"
-                    />
-                    <Input
-                      value={editName}
-                      onChange={(e) => setEditName(e.target.value)}
-                      aria-label="Tên loại chi tiêu"
-                      className="h-8 flex-1"
-                      autoFocus
-                    />
-                    <Button type="submit" size="xs" disabled={!editName.trim()}>
-                      Lưu
-                    </Button>
-                    <Button variant="secondary" size="xs" onClick={() => closeEdit(c.id)}>
-                      Hủy
-                    </Button>
-                  </form>
-                ) : (
-                  <>
-                    <span
-                      aria-hidden
-                      className="flex size-8 shrink-0 items-center justify-center rounded-lg text-sm"
-                      style={{ background: `hsl(${categoryHue(c.id)} 65% 42% / 0.16)` }}
-                    >
-                      {c.icon}
-                    </span>
-                    <span className="min-w-0 flex-1 truncate text-sm font-medium">{c.name}</span>
-                    <Button
-                      ref={(el) => {
-                        if (el) editButtons.current.set(c.id, el);
-                        else editButtons.current.delete(c.id);
-                      }}
-                      variant="secondary"
-                      size="xs"
-                      onClick={() => {
-                        setEditing(c.id);
-                        setEditName(c.name);
-                        setEditIcon(c.icon);
-                      }}
-                    >
-                      Sửa
-                    </Button>
-                    <Button variant="destructive" size="xs" onClick={() => removeCategory(c.id)}>
-                      Xóa
-                    </Button>
-                  </>
-                )}
-              </li>
-            ))}
-          </ul>
+          <ul className="-mx-2">{rows}</ul>
 
           <form onSubmit={addCategory} className="mt-3 flex gap-2">
             <Input
               value={newIcon}
               onChange={(e) => setNewIcon(e.target.value)}
               maxLength={4}
-              placeholder="☕"
+              placeholder={DEFAULT_CATEGORY_ICON}
               aria-label="Biểu tượng loại mới"
+              aria-describedby="new-icon-hint"
+              title="Biểu tượng: gõ hoặc dán một emoji (Windows: phím Win + .)"
               className="w-12 px-2 text-center"
             />
             <Input
@@ -290,7 +386,12 @@ export default function Settings({ categories, onCategoriesChanged, user, onLogg
               Thêm
             </Button>
           </form>
+          <p id="new-icon-hint" className="mt-1.5 text-xs text-ink-muted">
+            Ô nhỏ bên trái là biểu tượng: gõ hoặc dán một emoji (Windows: phím Win + .). Để trống sẽ
+            dùng {DEFAULT_CATEGORY_ICON}.
+          </p>
         </Section>
+
 
         <div className="space-y-4">
           <AccountSection user={user} onLoggedOut={onLoggedOut} announce={announce} report={report} />
@@ -298,7 +399,7 @@ export default function Settings({ categories, onCategoriesChanged, user, onLogg
           {user.isAdmin && <AuditLogSection report={report} />}
           {!api.inDesktopApp && (
             <Section title="Tải ứng dụng" hint="Bản cho máy tính: nhập nhanh bằng Ctrl+Alt+N và nhắc khi chưa ghi khoản nào.">
-              <Downloads />
+              <Downloads isAdmin={user.isAdmin} />
             </Section>
           )}
           {api.inDesktopApp && (

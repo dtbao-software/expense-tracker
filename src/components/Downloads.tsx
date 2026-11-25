@@ -6,31 +6,47 @@ import { PLATFORM_LABEL, fileSize, platformOf, sortForPlatform } from "@/lib/dow
 import { Button } from "@/components/ui/button";
 
 /**
- * The desktop installers the server offers. The visitor's own platform is listed
- * first; each row is a plain link so the browser handles the download itself.
+ * The installers the server offers, the visitor's own platform first; null while
+ * loading, and never fetched when `enabled` is false.
  */
-export default function Downloads() {
+export function useDownloads(enabled = true) {
   const [files, setFiles] = useState<DownloadEntry[] | null>(null);
   const [error, setError] = useState("");
 
   useEffect(() => {
+    if (!enabled) return;
     api
       .listDownloads()
       .then((list) => setFiles(sortForPlatform(list, navigator.userAgent)))
       .catch((e) => setError(api.errorText(e)));
-  }, []);
+  }, [enabled]);
+
+  return { files, error };
+}
+
+/**
+ * The installers in Settings. With none on the server, only an administrator is
+ * told where they go; anyone else just learns there is nothing to download yet.
+ */
+export default function Downloads({ isAdmin }: { isAdmin: boolean }) {
+  const { files, error } = useDownloads();
 
   if (error) return <p className="text-sm text-danger">{error}</p>;
   if (files === null) return <p className="text-sm text-ink-muted">Đang tải danh sách…</p>;
   if (files.length === 0) {
-    return (
+    return isAdmin ? (
       <p className="text-sm text-ink-muted">
-        Máy chủ chưa có bộ cài nào. Người quản trị đặt bộ cài vào thư mục <code>downloads</code>{" "}
-        cạnh máy chủ.
+        Máy chủ chưa có bộ cài nào. Đặt bộ cài vào thư mục <code>downloads</code> cạnh máy chủ.
       </p>
+    ) : (
+      <p className="text-sm text-ink-muted">Chưa có bản cho máy tính để tải.</p>
     );
   }
+  return <DownloadList files={files} />;
+}
 
+/** Each row is a plain link so the browser handles the download itself. */
+export function DownloadList({ files }: { files: DownloadEntry[] }) {
   return (
     <ul className="-mx-2 space-y-0.5">
       {files.map((f) => (
