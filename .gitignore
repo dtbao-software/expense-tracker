@@ -27,3 +27,6 @@ dist-ssr
 # skill-support-commit local files
 .claude/gitconfig.yml
 .claude/commit-backup.json
+
+# skill-review-ux: UX review reports, captures and evidence copies
+.claude/ux-review/
