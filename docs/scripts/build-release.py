@@ -9,9 +9,13 @@ Run from anywhere; the repository root is derived from this file's location.
     python docs/scripts/build-release.py --open      # reveal the output when done
 
 Outputs:
-  target/release/bundle/nsis/Quản lý chi tiêu_<v>_x64-setup.exe
+  target/release/bundle/nsis/expense-tracker_<v>_x64-setup.exe
   target/release/package/expense-server-<v>-windows-x86_64.zip
       expense-server.exe, downloads/ (the installer above), deploy/, README-server.md
+
+Tauri names the installer after productName ("Expense Tracker_<v>_x64-setup.exe");
+it is renamed without the space, as the release workflow does, so GitHub and URLs
+keep the name intact.
 
 The Linux app and the Linux server are built only by the release workflow on a tag.
 
@@ -32,7 +36,9 @@ ROOT = Path(__file__).resolve().parents[2]
 # The Cargo workspace builds into the root target/, so Tauri bundles land there too.
 NSIS_DIR = ROOT / "target" / "release" / "bundle" / "nsis"
 PACKAGE_DIR = ROOT / "target" / "release" / "package"
-APP_PROCESS = "quan-ly-chi-tieu.exe"
+APP_PROCESS = "expense-tracker.exe"
+PRODUCT_PREFIX = "Expense Tracker_"
+FILE_PREFIX = "expense-tracker_"
 SERVER_PROCESS = "expense-server.exe"
 WORKSPACE_VERSION = re.compile(r'(?ms)^\[workspace\.package\][ \t]*$.*?^version\s*=\s*"([^"]+)"')
 
@@ -136,6 +142,9 @@ def main() -> None:
 
     run("tauri build (NSIS installer)", [pnpm, "tauri", "build"])
 
+    for built in NSIS_DIR.glob(f"{PRODUCT_PREFIX}*-setup.exe"):
+        renamed = built.with_name(FILE_PREFIX + built.name[len(PRODUCT_PREFIX):])
+        built.replace(renamed)
     setups = sorted(NSIS_DIR.glob("*-setup.exe"), key=lambda p: p.stat().st_mtime, reverse=True)
     if not setups:
         fail(f"no *-setup.exe produced in {NSIS_DIR}")

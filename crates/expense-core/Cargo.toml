@@ -3,7 +3,7 @@ name = "expense-core"
 version.workspace = true
 authors.workspace = true
 edition.workspace = true
-description = "Shared data model and multi-user SQLite store for Quản lý chi tiêu"
+description = "Shared data model and multi-user SQLite store for Expense Tracker"
 
 [features]
 # On by default so `cargo test --workspace` exercises the store. The server is its

@@ -74,6 +74,17 @@ jobs:
         if: env.PACKAGE == 'true'
         run: pnpm tauri build
 
+      # Tauri names bundles after productName ("Expense Tracker_<v>_..."); GitHub turns
+      # the space into a dot, so they ship as expense-tracker_<v>_... A missing match
+      # fails the step instead of uploading oddly named files.
+      - name: Name the bundles without spaces
+        if: env.PACKAGE == 'true'
+        shell: bash
+        run: |
+          for f in target/release/bundle/*/Expense\ Tracker_*; do
+            mv -v "$f" "$(dirname "$f")/expense-tracker_${f##*/Expense Tracker_}"
+          done
+
       - uses: actions/upload-artifact@v4
         if: env.PACKAGE == 'true'
         with:
@@ -146,6 +157,16 @@ jobs:
       # tauri.linux.conf.json selects deb + AppImage.
       - name: Build the Linux bundles
         run: pnpm tauri build
+
+      # Tauri names bundles after productName ("Expense Tracker_<v>_..."); GitHub turns
+      # the space into a dot, so they ship as expense-tracker_<v>_... A missing match
+      # fails the step instead of uploading oddly named files.
+      - name: Name the bundles without spaces
+        shell: bash
+        run: |
+          for f in target/release/bundle/*/Expense\ Tracker_*; do
+            mv -v "$f" "$(dirname "$f")/expense-tracker_${f##*/Expense Tracker_}"
+          done
 
       - uses: actions/upload-artifact@v4
         with:

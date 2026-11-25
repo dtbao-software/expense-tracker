@@ -1,4 +1,4 @@
-//! Standalone server of Quản lý chi tiêu.
+//! Standalone server of Expense Tracker.
 //!
 //! Owns the multi-user SQLite store and serves, from one origin:
 //! - `/api/...`: the REST API ([`api`]);

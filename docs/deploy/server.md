@@ -1,11 +1,11 @@
-# Running the Quản lý chi tiêu server
+# Running the Expense Tracker server
 
 Since 0.2.0 the product has three parts, released together under one version:
 
 | Part | What it is | Release file |
 |------|------------|--------------|
 | **Server** | Holds every account's data (SQLite), serves the web app and the API, and offers the desktop installers for download | `expense-server-<v>-linux-x86_64.tar.gz`, `expense-server-<v>-windows-x86_64.zip` |
-| **Desktop app, Windows** | Tray app with `Ctrl+Alt+N` quick entry and the daily reminder; signs in to a server | `Quản lý chi tiêu_<v>_x64-setup.exe` |
+| **Desktop app, Windows** | Tray app with `Ctrl+Alt+N` quick entry and the daily reminder; signs in to a server | `expense-tracker_<v>_x64-setup.exe` |
 | **Desktop app, Linux** | The same app for Linux | `.deb`, `.AppImage` |
 
 Install the server first. Every server archive already carries all the installers in

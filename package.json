@@ -1,7 +1,7 @@
 {
-  "name": "quan-ly-chi-tieu",
+  "name": "expense-tracker",
   "private": true,
-  "description": "Quản lý chi tiêu - personal expense tracker",
+  "description": "Expense Tracker (Quản lý chi tiêu) - personal expense tracker",
   "author": "dtbao",
   "type": "module",
   "scripts": {
