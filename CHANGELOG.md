@@ -11,6 +11,17 @@ here.
 
 ## [Unreleased]
 
+### Added
+
+- **`expense-server install` on Linux.** `sudo ./expense-server install` sets the
+  server up in one go: binary and installers in `/opt/expense-server`, the
+  `expense` system user, data in `/var/lib/expense-server`, a systemd service that
+  starts with the machine, LAN port 80 forwarded to 8787 so `http://chitieu.local/`
+  works (left alone when another service already serves port 80 on the LAN),
+  ufw/firewalld opened, and the first administrator when there is none.
+  `--dry-run` previews every step. Re-running it updates the binary and keeps the
+  data; `uninstall` removes the setup and keeps the data unless `--purge`.
+
 ### Changed
 
 - **`chitieu.local` without a flag.** `expense-server serve` now listens on

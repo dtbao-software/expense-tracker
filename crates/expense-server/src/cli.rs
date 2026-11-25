@@ -69,6 +69,29 @@ pub enum Command {
         #[command(flatten)]
         data: DataArg,
     },
+    /// Cài máy chủ thành dịch vụ tự khởi động cùng máy, mở http://chitieu.local/
+    /// (cần sudo trên Linux). Chạy lại để cập nhật; dữ liệu được giữ nguyên.
+    Install {
+        /// Tên tài khoản quản trị đầu tiên, khi máy chủ chưa có tài khoản nào
+        /// (không có thì hỏi khi chạy).
+        #[arg(long, value_name = "TÊN")]
+        admin: Option<String>,
+        /// Đọc mật khẩu của tài khoản đó từ một dòng của stdin.
+        #[arg(long)]
+        password_stdin: bool,
+        /// Chỉ in các bước sẽ làm, không thay đổi gì.
+        #[arg(long)]
+        dry_run: bool,
+    },
+    /// Gỡ dịch vụ, chuyển hướng cổng 80 và luật tường lửa; giữ dữ liệu.
+    Uninstall {
+        /// Xóa luôn dữ liệu (mọi tài khoản và khoản chi).
+        #[arg(long)]
+        purge: bool,
+        /// Chỉ in các bước sẽ làm, không thay đổi gì.
+        #[arg(long)]
+        dry_run: bool,
+    },
     /// Nhập tệp data.db của bản desktop 0.1.0 vào một tài khoản (chưa có khoản chi nào).
     ImportDb {
         /// Tài khoản nhận dữ liệu.
@@ -101,7 +124,7 @@ fn open_store(data: &DataArg) -> Result<rusqlite::Connection, String> {
 }
 
 /// A new password, asked twice on a terminal or read once from stdin.
-fn read_new_password(from_stdin: bool) -> Result<String, String> {
+pub(crate) fn read_new_password(from_stdin: bool) -> Result<String, String> {
     let password = if from_stdin || !std::io::stdin().is_terminal() {
         let mut line = String::new();
         std::io::stdin()
@@ -165,6 +188,18 @@ pub async fn run(cli: Cli) -> Result<(), String> {
             );
             Ok(())
         }
+        Command::Install {
+            admin,
+            password_stdin,
+            dry_run,
+        } => crate::install::install(
+            crate::install::AdminChoice {
+                username: admin,
+                password_stdin,
+            },
+            dry_run,
+        ),
+        Command::Uninstall { purge, dry_run } => crate::install::uninstall(purge, dry_run),
         Command::ImportDb { user, file, data } => {
             let conn = open_store(&data)?;
             let record = store::user_by_name(&conn, &user)?

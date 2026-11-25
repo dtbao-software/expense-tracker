@@ -12,6 +12,7 @@ pub mod auth;
 pub mod cli;
 pub mod downloads;
 pub mod error;
+pub mod install;
 pub mod lan;
 pub mod state;
 pub mod web;

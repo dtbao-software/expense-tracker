@@ -21,22 +21,39 @@ public hostname without opening a port on your router.
 
 ### Linux (systemd)
 
-```bash
-tar -xzf expense-server-0.2.0-linux-x86_64.tar.gz
-sudo mkdir -p /opt/expense-server /var/lib/expense-server
-sudo cp -r expense-server-0.2.0-linux-x86_64/* /opt/expense-server/
-sudo useradd --system --home /var/lib/expense-server --shell /usr/sbin/nologin expense
-sudo chown -R expense:expense /var/lib/expense-server
-```
-
-Edit `--public-url` in `deploy/expense-server.service`, then:
+One command, as root, from the unpacked archive:
 
 ```bash
-sudo cp /opt/expense-server/deploy/expense-server.service /etc/systemd/system/
-sudo systemctl daemon-reload
-sudo systemctl enable --now expense-server
-journalctl -u expense-server -f      # "… đang chạy tại http://127.0.0.1:8787"
+tar -xzf expense-server-<version>-linux-x86_64.tar.gz
+cd expense-server-<version>-linux-x86_64
+sudo ./expense-server install --dry-run    # preview every step, changes nothing
+sudo ./expense-server install
 ```
+
+`install` copies the binary and `downloads/` to `/opt/expense-server`, creates the
+system user `expense` and `/var/lib/expense-server`, writes and starts the
+`expense-server` systemd service (listening on `0.0.0.0:8787`, announcing
+`chitieu.local`), forwards LAN port 80 to 8787 with an nftables table of its own
+(`expense-lan-redirect`; skipped with a warning when something else already serves
+port 80 on the LAN, while a proxy on `127.0.0.1:80` keeps working), opens ufw or
+firewalld when one is active, and asks for the first administrator when there is
+none (`--admin <name> --password-stdin` for scripts). It ends with the address:
+`http://chitieu.local/`.
+
+Run it again with a newer binary to update: it stops the service, replaces the
+binary and keeps the data. `sudo expense-server uninstall` removes the service, the
+redirect and the firewall rules and keeps `/var/lib/expense-server`; add `--purge`
+to delete the data too.
+
+```bash
+systemctl status expense-server
+journalctl -u expense-server -f      # "… đang chạy tại http://0.0.0.0:8787"
+```
+
+By hand instead: unpack into `/opt/expense-server`, create the `expense` system
+user and `/var/lib/expense-server` owned by it, copy `deploy/expense-server.service`
+to `/etc/systemd/system/`, then
+`sudo systemctl daemon-reload && sudo systemctl enable --now expense-server`.
 
 ### Windows
 
