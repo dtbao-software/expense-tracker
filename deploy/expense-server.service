@@ -1,4 +1,4 @@
-# systemd unit for the Quản lý chi tiêu server on Linux.
+# systemd unit for the Expense Tracker server on Linux.
 #
 # Install (see docs/deploy/server.md for the whole procedure):
 #   sudo cp deploy/expense-server.service /etc/systemd/system/
@@ -8,7 +8,7 @@
 # listens on localhost only; cloudflared is what reaches it.
 
 [Unit]
-Description=Quản lý chi tiêu server
+Description=Expense Tracker server
 After=network-online.target
 Wants=network-online.target
 

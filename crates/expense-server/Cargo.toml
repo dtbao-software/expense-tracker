@@ -3,7 +3,7 @@ name = "expense-server"
 version.workspace = true
 authors.workspace = true
 edition.workspace = true
-description = "Standalone server for Quản lý chi tiêu: accounts, REST API, web UI, app downloads"
+description = "Standalone server for Expense Tracker: accounts, REST API, web UI, app downloads"
 
 [[bin]]
 name = "expense-server"

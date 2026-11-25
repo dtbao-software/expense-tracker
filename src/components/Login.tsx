@@ -90,7 +90,7 @@ export default function Login({ onLoggedIn }: { onLoggedIn: (user: User) => void
       <div className="flex min-h-full flex-col items-center justify-center gap-4 px-4 py-10">
         <Card className="w-full max-w-sm">
           <CardHeader>
-            <CardTitle className="font-display text-xl">Quản lý chi tiêu</CardTitle>
+            <CardTitle className="font-display text-xl">Expense Tracker</CardTitle>
             <CardDescription>
               {api.inDesktopApp
                 ? "Kết nối tới máy chủ chi tiêu của bạn."

@@ -1,4 +1,4 @@
-# Cloudflare Tunnel configuration for the Quản lý chi tiêu server.
+# Cloudflare Tunnel configuration for the Expense Tracker server.
 #
 # Linux:   /etc/cloudflared/config.yml
 # Windows: %USERPROFILE%\.cloudflared\config.yml

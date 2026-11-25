@@ -1,4 +1,4 @@
-//! Shared core of Quản lý chi tiêu.
+//! Shared core of Expense Tracker.
 //!
 //! - [`model`]: the JSON types every part exchanges (server API, web UI, desktop app)
 //!   and the input rules they share.

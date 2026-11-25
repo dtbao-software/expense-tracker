@@ -16,7 +16,7 @@ use std::time::Duration;
 #[command(
     name = "expense-server",
     version,
-    about = "Máy chủ Quản lý chi tiêu: tài khoản, API, giao diện web và tải ứng dụng."
+    about = "Máy chủ Expense Tracker: tài khoản, API, giao diện web và tải ứng dụng."
 )]
 pub struct Cli {
     #[command(subcommand)]
@@ -242,7 +242,7 @@ async fn serve(
         .await
         .map_err(|e| format!("Không lắng nghe được trên {bind}: {e}"))?;
     println!(
-        "Quản lý chi tiêu server {} đang chạy tại http://{bind}",
+        "Expense Tracker server {} đang chạy tại http://{bind}",
         env!("CARGO_PKG_VERSION")
     );
     if let Some(url) = &public_url {

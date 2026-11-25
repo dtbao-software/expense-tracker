@@ -11,6 +11,20 @@ here.
 
 ## [Unreleased]
 
+### Changed
+
+- **The app is now called Expense Tracker.** Window title, tray, notifications,
+  the web page and the sign-in card say *Expense Tracker*; the program is
+  `expense-tracker.exe`, and the release files are named without spaces
+  (`expense-tracker_<v>_x64-setup.exe`, `expense-tracker_<v>_amd64.deb`,
+  `expense-tracker_<v>_amd64.AppImage`), so GitHub no longer turns
+  "Quản lý chi tiêu" into `Qu.n.ly.chi.tieu`. The interface stays Vietnamese, and
+  the saved server address and sign-in carry over.
+  **Upgrading from 0.3.0 or older:** the new name installs as a separate app.
+  Uninstall *Quản lý chi tiêu* first (Windows: *Settings → Apps*; Linux: remove the
+  old package). Otherwise both start with Windows, and since they share one
+  single-instance lock, whichever starts first is the one that opens.
+
 ## [0.3.0] - 2026-11-25
 
 ### Added

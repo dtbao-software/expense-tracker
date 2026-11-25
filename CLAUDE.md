@@ -1,4 +1,4 @@
-# Quản lý chi tiêu
+# Expense Tracker (Quản lý chi tiêu)
 
 Expense tracker in three parts: a Rust server (`crates/expense-server`, axum +
 SQLite via `rusqlite`, multi-user) that also serves the web app, and a Tauri v2

@@ -20,7 +20,7 @@ const EMPTY: MonthData = { expenses: [], dayTotals: {}, monthTotal: 0 };
 const VIEWS: View[] = ["calendar", "settings"];
 
 /** The page title in index.html; a view prefixes its own name to it. */
-const APP_TITLE = "Quản lý chi tiêu";
+const APP_TITLE = "Expense Tracker";
 
 /** The page's address without a view hash. */
 const baseUrl = () => window.location.pathname + window.location.search;

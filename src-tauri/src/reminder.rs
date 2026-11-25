@@ -134,7 +134,7 @@ fn tick(app: &AppHandle) -> Result<(), String> {
         let _ = app
             .notification()
             .builder()
-            .title("Quản lý chi tiêu")
+            .title("Expense Tracker")
             .body("Hôm nay bạn chưa ghi khoản chi nào. Nhập ngay nhé!")
             .show();
         open_input(app);
@@ -170,7 +170,7 @@ pub fn build_tray(app: &AppHandle) -> tauri::Result<()> {
         .build()?;
 
     let mut tray = TrayIconBuilder::with_id("main-tray")
-        .tooltip("Quản lý chi tiêu")
+        .tooltip("Expense Tracker")
         .menu(&menu)
         .show_menu_on_left_click(false)
         .on_menu_event(|app, event| match event.id().as_ref() {

@@ -1,4 +1,4 @@
-# Quản lý chi tiêu
+# Expense Tracker (Quản lý chi tiêu)
 
 ![version](https://img.shields.io/badge/version-0.3.0-1e40af)
 ![platform](https://img.shields.io/badge/platform-Windows%20%7C%20Linux%20%7C%20web-0078d4)

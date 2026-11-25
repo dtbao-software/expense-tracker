@@ -304,7 +304,7 @@ pub async fn server_login(
         .and_then(|v| v.to_str().ok())
         .is_some_and(|v| v.contains("json"));
     let text = response.text().await.map_err(|_| unreachable(&base))?;
-    let not_our_server = || format!("{base} không phải máy chủ Quản lý chi tiêu.");
+    let not_our_server = || format!("{base} không phải máy chủ Expense Tracker.");
     if !is_json {
         return Err(if (500..600).contains(&status) {
             error_text(&base, status, &text)
