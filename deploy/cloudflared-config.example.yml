@@ -1,0 +1,17 @@
+# Cloudflare Tunnel configuration for the Quản lý chi tiêu server.
+#
+# Linux:   /etc/cloudflared/config.yml
+# Windows: %USERPROFILE%\.cloudflared\config.yml
+#
+# Replace <TUNNEL-ID> with the id printed by `cloudflared tunnel create` and the
+# hostname with yours. Cloudflare terminates HTTPS; the server itself stays on
+# plain HTTP on localhost, where nothing else can reach it.
+
+tunnel: <TUNNEL-ID>
+credentials-file: /etc/cloudflared/<TUNNEL-ID>.json
+
+ingress:
+  - hostname: chitieu.example.com
+    service: http://127.0.0.1:8787
+  # Anything else that reaches this tunnel gets a 404.
+  - service: http_status:404

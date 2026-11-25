@@ -1,0 +1,173 @@
+name: CI
+
+# Every branch, so a check runs before anything reaches a pull request.
+# Tags are excluded: a version tag is the release workflow's job, and it runs the
+# same gates itself.
+#
+# developing, main and a manual run (Actions → CI → Run workflow) also hand out
+# what they built: the Windows installer and one expense-server binary per OS.
+on:
+  push:
+    branches:
+      - "**"
+  pull_request:
+  workflow_dispatch:
+
+env:
+  # 'true' where the build artifacts are worth the runner time; other branches
+  # only check.
+  PACKAGE: ${{ github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/developing' || github.ref == 'refs/heads/main' }}
+
+# A new push to the same ref makes the in-flight run pointless.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    # windows-latest because the product only ships an NSIS installer, and on
+    # Windows Tauri needs no system packages installed first.
+    runs-on: windows-latest
+    # A same-repo pull request is already covered by its push run; only a fork PR
+    # needs the pull_request event.
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository
+
+    steps:
+      - uses: actions/checkout@v4
+
+      # pnpm must exist before setup-node, otherwise its pnpm cache cannot resolve.
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - run: pnpm install --frozen-lockfile
+
+      - name: Build frontend (tsc + vite)
+        run: pnpm build
+
+      # The pure entry helpers in src/lib; Node 22's type stripping runs the .ts directly.
+      - name: Frontend unit tests
+        run: pnpm test
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+
+      # One Cargo workspace at the repo root (desktop app, core, server).
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Check formatting
+        run: cargo fmt --all --check
+
+      - name: Clippy
+        run: cargo clippy --workspace --all-targets -- -D warnings
+
+      - name: Test
+        run: cargo test --workspace
+
+      - name: Build the Windows installer
+        if: env.PACKAGE == 'true'
+        run: pnpm tauri build
+
+      - uses: actions/upload-artifact@v4
+        if: env.PACKAGE == 'true'
+        with:
+          name: windows-installer
+          path: target/release/bundle/nsis/*-setup.exe
+          if-no-files-found: error
+
+      # One self-contained binary: the web app is embedded at compile time (pnpm
+      # build above). Start it with `expense-server serve`.
+      - name: Build the server
+        if: env.PACKAGE == 'true'
+        run: cargo build --release -p expense-server
+
+      - uses: actions/upload-artifact@v4
+        if: env.PACKAGE == 'true'
+        with:
+          name: server-windows-x86_64
+          path: target/release/expense-server.exe
+          if-no-files-found: error
+
+  # Linux: the same gates, plus the .deb / .AppImage bundles. Unlike Windows, no
+  # development machine builds Linux locally, so CI is the only place the Linux
+  # app and server are proven to build.
+  linux:
+    runs-on: ubuntu-22.04
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository
+
+    steps:
+      - uses: actions/checkout@v4
+
+      # WebKitGTK and friends for Tauri; the app indicator for the tray icon.
+      - name: System packages
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev \
+            librsvg2-dev libxdo-dev libssl-dev patchelf libfuse2
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - run: pnpm install --frozen-lockfile
+
+      - name: Build frontend (tsc + vite)
+        run: pnpm build
+
+      - name: Frontend unit tests
+        run: pnpm test
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Check formatting
+        run: cargo fmt --all --check
+
+      - name: Clippy
+        run: cargo clippy --workspace --all-targets -- -D warnings
+
+      - name: Test
+        run: cargo test --workspace
+
+      # tauri.linux.conf.json selects deb + AppImage.
+      - name: Build the Linux bundles
+        run: pnpm tauri build
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: linux-bundles
+          path: |
+            target/release/bundle/deb/*.deb
+            target/release/bundle/appimage/*.AppImage
+          if-no-files-found: error
+
+      - name: Build the server
+        if: env.PACKAGE == 'true'
+        run: cargo build --release -p expense-server
+
+      # Artifacts are zipped without file modes: `chmod +x expense-server` after
+      # unpacking.
+      - uses: actions/upload-artifact@v4
+        if: env.PACKAGE == 'true'
+        with:
+          name: server-linux-x86_64
+          path: target/release/expense-server
+          if-no-files-found: error
+
+# The Windows installer is built only where PACKAGE is true: NSIS bundling costs
+# minutes of Windows runner time, and docs/scripts/build-release.py produces it
+# locally on demand. A version tag goes through release.yml instead.

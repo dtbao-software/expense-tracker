@@ -1,63 +1,47 @@
-import { useEffect, useState } from "react";
-import { revealItemInDir } from "@tauri-apps/plugin-opener";
-import * as api from "../lib/api";
-import type { Category } from "../lib/api";
-import { categoryHue } from "../lib/format";
-import { openPicker, openPickerOnKey } from "../lib/picker";
+import { useEffect, useRef, useState } from "react";
+import { CircleAlert, CircleCheck, Clock, X } from "lucide-react";
+import * as api from "@/lib/api";
+import type { Category, User } from "@/lib/api";
+import { categoryHue } from "@/lib/format";
+import { cn } from "@/lib/utils";
+import { openPicker, openPickerOnKey } from "@/lib/picker";
+import { DEFAULT_CATEGORY_ICON, categoryIcon } from "@/lib/quick-entry";
+import { Alert, AlertDescription } from "@/components/ui/alert";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { AccountSection, UsersSection } from "./Account";
+import { AuditLogSection } from "./AuditLog";
+import Downloads from "./Downloads";
+import Footer from "./Footer";
+import { Section, SwitchRow } from "./Section";
+import UndoLine from "./UndoLine";
 
-function ClockIcon() {
-  return (
-    <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden className="shrink-0 text-ink-muted">
-      <circle cx="12" cy="12" r="9" />
-      <path d="M12 7v5l3 2" />
-    </svg>
-  );
-}
+/** How long a completion message stays in the banner. */
+const NOTICE_MS = 4000;
+
+/** How long a deleted category can be brought back, as for a deleted expense. */
+const UNDO_MS = 8000;
+
+/** How long a restored row keeps its entrance class (longer than the animation). */
+const RESTORED_MS = 1600;
+
+/** A category deleted a moment ago, while it can still be brought back. */
+type RemovedCategory = { category: Category; index: number; viaKeyboard: boolean };
+
+/** "Windows" on Windows; the desktop app also ships for Linux. */
+const SYSTEM_NAME = /Windows/i.test(navigator.userAgent) ? "Windows" : "máy tính";
 
 type Props = {
   categories: Category[];
   /** Ask the app shell to reload categories after a change. */
   onCategoriesChanged: () => Promise<void>;
+  /** The signed-in account. */
+  user: User;
+  onLoggedOut: () => void;
 };
 
-function Switch({
-  checked,
-  onChange,
-  label,
-}: {
-  checked: boolean;
-  onChange: (v: boolean) => void;
-  label: string;
-}) {
-  return (
-    <button
-      type="button"
-      role="switch"
-      aria-checked={checked}
-      aria-label={label}
-      onClick={() => onChange(!checked)}
-      className="relative h-6 w-11 shrink-0 cursor-pointer rounded-full transition-colors duration-200"
-      style={{ background: checked ? "var(--primary)" : "var(--surface-2)", border: "1px solid var(--border)" }}
-    >
-      <span
-        className="absolute top-0.5 h-4.5 w-4.5 rounded-full bg-white transition-all duration-200"
-        style={{ left: checked ? "1.5rem" : "0.15rem" }}
-      />
-    </button>
-  );
-}
-
-function Card({ title, hint, children }: { title: string; hint?: string; children: React.ReactNode }) {
-  return (
-    <section className="rounded-2xl border border-line bg-surface p-4">
-      <h3 className="text-sm font-semibold">{title}</h3>
-      {hint && <p className="mt-1 text-xs text-ink-muted">{hint}</p>}
-      <div className="mt-3">{children}</div>
-    </section>
-  );
-}
-
-export default function Settings({ categories, onCategoriesChanged }: Props) {
+export default function Settings({ categories, onCategoriesChanged, user, onLoggedOut }: Props) {
   const [newName, setNewName] = useState("");
   const [newIcon, setNewIcon] = useState("");
   const [editing, setEditing] = useState<number | null>(null);
@@ -66,9 +50,48 @@ export default function Settings({ categories, onCategoriesChanged }: Props) {
   const [reminderTime, setReminderTime] = useState("20:00");
   const [reminderOn, setReminderOn] = useState(true);
   const [autostart, setAutostart] = useState(false);
-  const [dataPath, setDataPath] = useState("");
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
+  const [removed, setRemoved] = useState<RemovedCategory | null>(null);
+  /** The pointer or the focus is on the undo line: its countdown waits. */
+  const [undoHeld, setUndoHeld] = useState(false);
+  const [restoring, setRestoring] = useState(false);
+  /** The category brought back a moment ago; its row (at the end) flashes once. */
+  const [restoredId, setRestoredId] = useState<number | null>(null);
+  /** Each row's "Sửa" button, so closing its editor hands the focus back to it. */
+  const editButtons = useRef(new Map<number, HTMLButtonElement>());
+  /** The row whose editor just closed; its "Sửa" button takes the focus. */
+  const refocus = useRef<number | null>(null);
+
+  // A completion message confirms and then gets out of the way; an error stays
+  // until the next action, since it may need reading twice.
+  useEffect(() => {
+    if (!notice) return;
+    const timer = window.setTimeout(() => setNotice(""), NOTICE_MS);
+    return () => window.clearTimeout(timer);
+  }, [notice]);
+
+  useEffect(() => {
+    if (removed === null || undoHeld) return;
+    const timer = window.setTimeout(() => setRemoved(null), UNDO_MS);
+    return () => window.clearTimeout(timer);
+  }, [removed, undoHeld]);
+
+  // A new delete (or none) starts with a fresh, running countdown.
+  useEffect(() => setUndoHeld(false), [removed]);
+
+  useEffect(() => {
+    if (restoredId === null) return;
+    const timer = window.setTimeout(() => setRestoredId(null), RESTORED_MS);
+    return () => window.clearTimeout(timer);
+  }, [restoredId]);
+
+  useEffect(() => {
+    if (editing !== null || refocus.current === null) return;
+    editButtons.current.get(refocus.current)?.focus();
+    refocus.current = null;
+  }, [editing]);
+
 
   useEffect(() => {
     api
@@ -78,8 +101,9 @@ export default function Settings({ categories, onCategoriesChanged }: Props) {
         setReminderOn(s.reminder_enabled !== "0");
       })
       .catch((e) => setError(api.errorText(e)));
+    // Tray and autostart exist only in the desktop app.
+    if (!api.inDesktopApp) return;
     api.isAutostart().then(setAutostart).catch((e) => setError(api.errorText(e)));
-    api.dataFilePath().then(setDataPath).catch((e) => setError(api.errorText(e)));
   }, []);
 
   function report(e: unknown) {
@@ -92,12 +116,22 @@ export default function Settings({ categories, onCategoriesChanged }: Props) {
     setError("");
   }
 
+  // Both reminder controls move at once, then go back if the server refuses, so
+  // they never show a state that was not saved.
   async function saveTime(value: string) {
+    const before = reminderTime;
     setReminderTime(value);
     try {
       await api.setSetting("reminder_time", value);
-      // Let the new time fire today even if the old one already did.
-      await api.setSetting("reminder_last_fired", "");
+    } catch (e) {
+      setReminderTime(before);
+      report(e);
+      return;
+    }
+    try {
+      // Let the new time fire today even if the old one already did. The marker is
+      // this machine's, kept by the desktop app beside its server connection.
+      await api.resetReminderToday();
       announce(`Đã đặt giờ nhắc lúc ${value}.`);
     } catch (e) {
       report(e);
@@ -110,6 +144,7 @@ export default function Settings({ categories, onCategoriesChanged }: Props) {
       await api.setSetting("reminder_enabled", on ? "1" : "0");
       announce(on ? "Đã bật nhắc nhở." : "Đã tắt nhắc nhở.");
     } catch (e) {
+      setReminderOn(!on);
       report(e);
     }
   }
@@ -118,7 +153,7 @@ export default function Settings({ categories, onCategoriesChanged }: Props) {
     try {
       await api.setAutostart(on);
       setAutostart(await api.isAutostart());
-      announce(on ? "Ứng dụng sẽ khởi động cùng Windows." : "Đã tắt khởi động cùng Windows.");
+      announce(on ? `Ứng dụng sẽ khởi động cùng ${SYSTEM_NAME}.` : `Đã tắt khởi động cùng ${SYSTEM_NAME}.`);
     } catch (e) {
       report(e);
     }
@@ -126,12 +161,10 @@ export default function Settings({ categories, onCategoriesChanged }: Props) {
 
   async function addCategory(e: React.FormEvent) {
     e.preventDefault();
-    if (!newName.trim()) {
-      setError("Tên loại chi tiêu không được để trống.");
-      return;
-    }
+    // "Thêm" is disabled while the name is blank; this only guards a stray Enter.
+    if (!newName.trim()) return;
     try {
-      await api.addCategory(newName, newIcon);
+      await api.addCategory(newName, categoryIcon(newIcon));
       setNewName("");
       setNewIcon("");
       await onCategoriesChanged();
@@ -141,10 +174,15 @@ export default function Settings({ categories, onCategoriesChanged }: Props) {
     }
   }
 
+  function closeEdit(id: number) {
+    refocus.current = id;
+    setEditing(null);
+  }
+
   async function saveEdit(id: number) {
     try {
-      await api.updateCategory(id, editName, editIcon);
-      setEditing(null);
+      await api.updateCategory(id, editName, categoryIcon(editIcon));
+      closeEdit(id);
       await onCategoriesChanged();
       announce("Đã cập nhật loại chi tiêu.");
     } catch (e) {
@@ -152,188 +190,266 @@ export default function Settings({ categories, onCategoriesChanged }: Props) {
     }
   }
 
-  async function removeCategory(id: number) {
+  /**
+   * Deletes at once, with no dialog: the row turns into a line that can bring the
+   * category back, the same height, so the next row's "Xóa" never slides under the
+   * pointer. That line names what went, so no banner repeats it.
+   */
+  async function removeCategory(target: RemovedCategory) {
     try {
-      await api.deleteCategory(id);
+      await api.deleteCategory(target.category.id);
+      setRemoved(target);
+      // A stale error would mislead; a notice expires on its own, and dropping it
+      // here would pull the list up under the pointer.
+      setError("");
       await onCategoriesChanged();
-      announce("Đã xóa loại chi tiêu.");
     } catch (e) {
       report(e);
     }
   }
 
-  return (
-    <div className="min-h-0 flex-1 overflow-y-auto pr-1">
-      {/* Above the cards, not below: at the bottom of a scrolling panel the
-          message was clipped by the window edge exactly when it mattered. */}
-      {(error || notice) && (
-        <p
-          role="status"
-          className="mb-4 rounded-xl px-4 py-2.5 text-sm"
-          style={
-            error
-              ? { background: "color-mix(in srgb, var(--danger) 14%, transparent)", color: "var(--danger)" }
-              : { background: "color-mix(in srgb, var(--accent) 14%, transparent)", color: "var(--accent)" }
-          }
+  /**
+   * Only a category with no expenses can be deleted, so adding it again with the
+   * same name and icon loses nothing; it comes back at the end of the list, where
+   * its row flashes. No banner: one would push the whole list down under the
+   * pointer that just pressed "Hoàn tác".
+   */
+  async function undoRemove() {
+    if (removed === null) return;
+    const { name, icon } = removed.category;
+    setRestoring(true);
+    try {
+      const id = await api.addCategory(name, icon);
+      setRemoved(null);
+      await onCategoriesChanged();
+      setRestoredId(id);
+    } catch (e) {
+      report(e);
+    } finally {
+      setRestoring(false);
+    }
+  }
+
+  const rows = categories.map((c, index) => (
+    <li
+      key={c.id}
+      className={cn(
+        "group flex items-center gap-2.5 rounded-xl px-2 py-1.5 transition-colors duration-200 hover:bg-fill",
+        c.id === restoredId && "enter-row",
+      )}
+    >
+      {editing === c.id ? (
+        // A real form: Enter saves, Esc cancels, like any native editor.
+        <form
+          className="flex min-w-0 flex-1 items-center gap-2.5"
+          onSubmit={(e) => {
+            e.preventDefault();
+            void saveEdit(c.id);
+          }}
+          onKeyDown={(e) => {
+            if (e.key !== "Escape") return;
+            e.preventDefault();
+            closeEdit(c.id);
+          }}
         >
-          {error || notice}
-        </p>
+          <Input
+            value={editIcon}
+            onChange={(e) => setEditIcon(e.target.value)}
+            maxLength={4}
+            aria-label="Biểu tượng"
+            className="h-8 w-12 px-2 text-center"
+          />
+          <Input
+            value={editName}
+            onChange={(e) => setEditName(e.target.value)}
+            aria-label="Tên loại chi tiêu"
+            className="h-8 flex-1"
+            autoFocus
+          />
+          <Button type="submit" size="xs" disabled={!editName.trim()}>
+            Lưu
+          </Button>
+          <Button variant="secondary" size="xs" onClick={() => closeEdit(c.id)}>
+            Hủy
+          </Button>
+        </form>
+      ) : (
+        <>
+          <span
+            aria-hidden
+            className="flex size-8 shrink-0 items-center justify-center rounded-lg text-sm"
+            style={{ background: `hsl(${categoryHue(c.id)} 65% 42% / 0.16)` }}
+          >
+            {c.icon}
+          </span>
+          <span className="min-w-0 flex-1 truncate text-sm font-medium">{c.name}</span>
+          <Button
+            ref={(el) => {
+              if (el) editButtons.current.set(c.id, el);
+              else editButtons.current.delete(c.id);
+            }}
+            variant="secondary"
+            size="xs"
+            onClick={() => {
+              setEditing(c.id);
+              setEditName(c.name);
+              setEditIcon(c.icon);
+            }}
+          >
+            Sửa
+          </Button>
+          <Button
+            variant="destructive"
+            size="xs"
+            // detail 0: activated by Enter or Space rather than a pointer.
+            onClick={(ev) => removeCategory({ category: c, index, viaKeyboard: ev.detail === 0 })}
+            aria-label={`Xóa loại ${c.name}`}
+            title="Xóa loại này (có thể hoàn tác)"
+          >
+            Xóa
+          </Button>
+        </>
+      )}
+    </li>
+  ));
+  if (removed) {
+    const c = removed.category;
+    rows.splice(
+      Math.min(removed.index, rows.length),
+      0,
+      <UndoLine
+        key={`undo-${c.id}`}
+        onUndo={undoRemove}
+        onHold={setUndoHeld}
+        autoFocus={removed.viaKeyboard}
+        restoring={restoring}
+      >
+        Đã xóa loại {c.icon} {c.name}
+      </UndoLine>,
+    );
+  }
+
+  return (
+    <div className="scroll-fade min-h-0 flex-1 overflow-y-auto pr-1">
+      {/* Floats over the page instead of sitting above the cards: in the flow it
+          pushed every card down under the pointer, and at the top of a long column
+          it could be scrolled out of sight. A notice hides itself; an error stays
+          until the next action or the close button. */}
+      {(error || notice) && (
+        <div className="fade-in fixed bottom-4 left-1/2 z-50 w-[min(30rem,calc(100%-2rem))] -translate-x-1/2 rounded-xl bg-surface shadow-raised ring-1 ring-line">
+          <Alert variant={error ? "destructive" : "success"} className="items-center pr-1.5">
+            {error ? <CircleAlert /> : <CircleCheck />}
+            <AlertDescription className="flex-1">{error || notice}</AlertDescription>
+            <Button
+              variant="ghost"
+              size="icon-sm"
+              aria-label="Đóng thông báo"
+              onClick={() => {
+                setError("");
+                setNotice("");
+              }}
+            >
+              <X />
+            </Button>
+          </Alert>
+        </div>
       )}
 
-      <div className="grid gap-4 lg:grid-cols-[1fr_360px]">
-        <Card
+      {/* Two columns from 900px (the desktop window is never narrower); a phone
+          browser gets one column. */}
+      <div className="grid grid-cols-1 items-start gap-4 min-[900px]:grid-cols-[minmax(0,1fr)_minmax(320px,380px)]">
+        <Section
           title="Loại chi tiêu"
           hint="Tự thêm, đổi tên hoặc xóa loại. Không xóa được loại đang có khoản chi."
         >
-          <ul className="space-y-1.5">
-            {categories.map((c) => (
-              <li
-                key={c.id}
-                className="flex items-center gap-2.5 rounded-xl border border-line px-2.5 py-2"
-              >
-                {editing === c.id ? (
-                  <>
-                    <input
-                      value={editIcon}
-                      onChange={(e) => setEditIcon(e.target.value)}
-                      maxLength={4}
-                      aria-label="Biểu tượng"
-                      className="w-12 rounded-lg border border-line bg-surface-2 px-2 py-1.5 text-center text-sm outline-none focus:border-primary"
-                    />
-                    <input
-                      value={editName}
-                      onChange={(e) => setEditName(e.target.value)}
-                      aria-label="Tên loại chi tiêu"
-                      className="min-w-0 flex-1 rounded-lg border border-line bg-surface-2 px-2.5 py-1.5 text-sm outline-none focus:border-primary"
-                    />
-                    <button
-                      type="button"
-                      onClick={() => saveEdit(c.id)}
-                      className="cursor-pointer rounded-lg bg-primary px-2.5 py-1.5 text-xs font-medium text-on-primary"
-                    >
-                      Lưu
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setEditing(null)}
-                      className="cursor-pointer rounded-lg border border-line px-2.5 py-1.5 text-xs"
-                    >
-                      Hủy
-                    </button>
-                  </>
-                ) : (
-                  <>
-                    <span
-                      aria-hidden
-                      className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-sm"
-                      style={{ background: `hsl(${categoryHue(c.id)} 65% 42% / 0.18)` }}
-                    >
-                      {c.icon}
-                    </span>
-                    <span className="min-w-0 flex-1 truncate text-sm font-medium">{c.name}</span>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setEditing(c.id);
-                        setEditName(c.name);
-                        setEditIcon(c.icon);
-                      }}
-                      className="cursor-pointer rounded-lg border border-line px-2.5 py-1.5 text-xs transition-colors duration-200 hover:border-primary"
-                    >
-                      Sửa
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => removeCategory(c.id)}
-                      className="cursor-pointer rounded-lg border border-line px-2.5 py-1.5 text-xs transition-colors duration-200 hover:border-[var(--danger)] hover:text-[var(--danger)]"
-                    >
-                      Xóa
-                    </button>
-                  </>
-                )}
-              </li>
-            ))}
-          </ul>
+          <ul className="-mx-2">{rows}</ul>
 
           <form onSubmit={addCategory} className="mt-3 flex gap-2">
-            <input
+            <Input
               value={newIcon}
               onChange={(e) => setNewIcon(e.target.value)}
               maxLength={4}
-              placeholder="☕"
+              placeholder={DEFAULT_CATEGORY_ICON}
               aria-label="Biểu tượng loại mới"
-              className="w-12 rounded-lg border border-line bg-surface-2 px-2 py-2 text-center text-sm outline-none focus:border-primary"
+              aria-describedby="new-icon-hint"
+              title="Biểu tượng: gõ hoặc dán một emoji (Windows: phím Win + .)"
+              className="w-12 px-2 text-center"
             />
-            <input
+            <Input
               value={newName}
               onChange={(e) => setNewName(e.target.value)}
               placeholder="Tên loại chi tiêu mới"
               aria-label="Tên loại mới"
-              className="min-w-0 flex-1 rounded-lg border border-line bg-surface-2 px-3 py-2 text-sm outline-none focus:border-primary"
+              className="flex-1"
             />
-            <button
-              type="submit"
-              className="cursor-pointer rounded-lg bg-primary px-4 py-2 text-sm font-medium text-on-primary transition-opacity duration-200 hover:opacity-90"
-            >
+            <Button type="submit" disabled={!newName.trim()}>
               Thêm
-            </button>
+            </Button>
           </form>
-        </Card>
+          <p id="new-icon-hint" className="mt-1.5 text-xs text-ink-muted">
+            Ô nhỏ bên trái là biểu tượng: gõ hoặc dán một emoji (Windows: phím Win + .). Để trống sẽ
+            dùng {DEFAULT_CATEGORY_ICON}.
+          </p>
+        </Section>
+
 
         <div className="space-y-4">
-          <Card title="Nhắc nhở" hint="Tới giờ mà hôm đó chưa nhập khoản nào, ứng dụng sẽ nhắc và mở màn hình nhập.">
-            <div className="flex items-center justify-between gap-3">
-              <span className="text-sm">Bật nhắc nhở</span>
-              <Switch checked={reminderOn} onChange={toggleReminder} label="Bật nhắc nhở" />
-            </div>
-            <label htmlFor="reminder-time" className="mt-3 block text-xs font-medium text-ink-muted">
-              Giờ nhắc
-            </label>
-            {/* Same reason as the date field: a native time input renders in the
-                webview locale and would show 8:00 PM instead of 20:00. Chromium
-                only opens a time picker from its clock icon, which is invisible
-                here, so the click has to call showPicker() itself. */}
-            <div className="relative mt-1 rounded-xl border border-line bg-surface-2 transition-colors duration-200 focus-within:border-primary">
-              <span aria-hidden className="flex items-center justify-between gap-2 px-3 py-2 text-sm">
-                <span className="money">{reminderTime}</span>
-                <ClockIcon />
-              </span>
-              <input
-                id="reminder-time"
-                type="time"
-                value={reminderTime}
-                aria-label="Giờ nhắc"
-                onChange={(e) => e.target.value && saveTime(e.target.value)}
-                onClick={openPicker}
-                onKeyDown={openPickerOnKey}
-                className="absolute inset-0 h-full w-full cursor-pointer opacity-0"
-              />
-            </div>
-            <p className="mt-1.5 text-xs text-ink-muted">
-              Bấm vào ô để chọn giờ, hoặc gõ trực tiếp theo dạng 24 giờ.
-            </p>
-          </Card>
+          <AccountSection user={user} onLoggedOut={onLoggedOut} announce={announce} report={report} />
+          {user.isAdmin && <UsersSection self={user} announce={announce} report={report} />}
+          {user.isAdmin && <AuditLogSection report={report} />}
+          {!api.inDesktopApp && (
+            <Section title="Tải ứng dụng" hint="Bản cho máy tính: nhập nhanh bằng Ctrl+Alt+N và nhắc khi chưa ghi khoản nào.">
+              <Downloads isAdmin={user.isAdmin} />
+            </Section>
+          )}
+          {api.inDesktopApp && (
+            <>
+              <Section title="Nhắc nhở" hint="Tới giờ mà hôm đó chưa nhập khoản nào, ứng dụng sẽ nhắc và mở màn hình nhập.">
+                <SwitchRow id="reminder-on" label="Bật nhắc nhở" checked={reminderOn} onChange={toggleReminder} />
+                <Label htmlFor="reminder-time" className="mt-4 block">
+                  Giờ nhắc
+                </Label>
+                {/* Same reason as the date field: a native time input renders in the
+                    webview locale and would show 8:00 PM instead of 20:00. Chromium
+                    only opens a time picker from its clock icon, which is invisible
+                    here, so the click has to call showPicker() itself. The ring sits
+                    on the wrapper because the input itself is invisible. */}
+                <div className="relative mt-1.5 h-9 rounded-xl bg-surface-2 transition-colors duration-200 focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-primary hover:bg-fill-strong">
+                  <span aria-hidden className="flex h-full items-center justify-between gap-2 px-3 text-sm">
+                    <span className="money">{reminderTime}</span>
+                    <Clock className="size-4 shrink-0 text-ink-muted" />
+                  </span>
+                  <input
+                    id="reminder-time"
+                    type="time"
+                    value={reminderTime}
+                    aria-label="Giờ nhắc"
+                    onChange={(e) => e.target.value && saveTime(e.target.value)}
+                    onClick={openPicker}
+                    onKeyDown={openPickerOnKey}
+                    className="absolute inset-0 h-full w-full cursor-pointer opacity-0"
+                  />
+                </div>
+                <p className="mt-1.5 text-xs text-ink-muted">
+                  Bấm vào ô để chọn giờ, hoặc gõ trực tiếp theo dạng 24 giờ.
+                </p>
+              </Section>
 
-          <Card title="Khởi động" hint="Ứng dụng chạy ẩn trong khay hệ thống để giữ nhắc nhở hoạt động.">
-            <div className="flex items-center justify-between gap-3">
-              <span className="text-sm">Khởi động cùng Windows</span>
-              <Switch checked={autostart} onChange={toggleAutostart} label="Khởi động cùng Windows" />
-            </div>
-          </Card>
+              <Section title="Khởi động" hint="Ứng dụng chạy ẩn trong khay hệ thống để giữ nhắc nhở hoạt động.">
+                <SwitchRow
+                  id="autostart"
+                  label={`Khởi động cùng ${SYSTEM_NAME}`}
+                  checked={autostart}
+                  onChange={toggleAutostart}
+                />
+              </Section>
 
-          <Card title="Dữ liệu" hint="Tệp dữ liệu nằm trong thư mục cài đặt ứng dụng; sao lưu bằng cách copy tệp này.">
-            <p className="break-all rounded-lg bg-surface-2 px-3 py-2 text-xs">{dataPath || "…"}</p>
-            <button
-              type="button"
-              onClick={() => revealItemInDir(dataPath).catch(report)}
-              disabled={!dataPath}
-              className="mt-2 w-full cursor-pointer rounded-lg border border-line py-2 text-sm transition-colors duration-200 hover:border-primary disabled:opacity-50"
-            >
-              Mở thư mục chứa dữ liệu
-            </button>
-          </Card>
+            </>
+          )}
         </div>
       </div>
+
+      <Footer />
     </div>
   );
 }

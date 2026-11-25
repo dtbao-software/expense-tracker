@@ -1,0 +1,36 @@
+# systemd unit for the Quản lý chi tiêu server on Linux.
+#
+# Install (see docs/deploy/server.md for the whole procedure):
+#   sudo cp deploy/expense-server.service /etc/systemd/system/
+#   sudo systemctl daemon-reload && sudo systemctl enable --now expense-server
+#
+# Adjust --public-url to the hostname the Cloudflare Tunnel serves. The server
+# listens on localhost only; cloudflared is what reaches it.
+
+[Unit]
+Description=Quản lý chi tiêu server
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=expense
+Group=expense
+WorkingDirectory=/opt/expense-server
+ExecStart=/opt/expense-server/expense-server serve \
+    --bind 127.0.0.1:8787 \
+    --data /var/lib/expense-server \
+    --downloads /opt/expense-server/downloads \
+    --public-url https://chitieu.example.com
+Restart=on-failure
+RestartSec=5
+
+# The server only needs to write its data folder.
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+ReadWritePaths=/var/lib/expense-server
+
+[Install]
+WantedBy=multi-user.target

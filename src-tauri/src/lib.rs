@@ -1,15 +1,41 @@
-mod db;
+mod client;
 mod reminder;
 
-use db::Db;
 use reminder::{FireLock, PendingInput, AUTOSTART_FLAG};
-use std::sync::Mutex;
+
+/// System-wide: brings the entry form up from any app, even with the window hidden.
+#[cfg(desktop)]
+const QUICK_ENTRY_SHORTCUT: &str = "ctrl+alt+n";
+
+/// Registers the quick-entry shortcut. Another app may already own the chord; the
+/// app then runs without it and the tray menu and Ctrl+N still open the form.
+#[cfg(desktop)]
+fn register_quick_entry(app: &tauri::AppHandle) {
+    use tauri_plugin_global_shortcut::{GlobalShortcutExt, ShortcutState};
+
+    let registered = app
+        .plugin(tauri_plugin_global_shortcut::Builder::new().build())
+        .map_err(|e| e.to_string())
+        .and_then(|()| {
+            app.global_shortcut()
+                .on_shortcut(QUICK_ENTRY_SHORTCUT, |app, _shortcut, event| {
+                    if event.state == ShortcutState::Pressed {
+                        reminder::open_input(app);
+                    }
+                })
+                .map_err(|e| e.to_string())
+        });
+    if let Err(e) = registered {
+        eprintln!("global shortcut {QUICK_ENTRY_SHORTCUT} unavailable: {e}");
+    }
+}
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    let path = db::db_path().expect("không xác định được đường dẫn tệp dữ liệu");
-    let conn = db::open(&path).expect("không mở được tệp dữ liệu");
-    reminder::ensure_defaults(&conn).expect("không khởi tạo được cài đặt nhắc nhở");
+    let context = tauri::generate_context!();
+    // Managed before the builder runs: the main window is created (and its page can
+    // call commands) before the setup hook, so the connection must already exist.
+    let client = client::Client::load(client::config_path(&context.config().identifier));
 
     // A login launch carries --autostart and stays in the tray; only the reminder or
     // the user may pull the window up.
@@ -20,7 +46,7 @@ pub fn run() {
     #[cfg(desktop)]
     {
         // Clicking the shortcut while the app sits in the tray must raise that
-        // instance, not start a second one holding the same database file.
+        // instance, not start a second one writing the same client.json.
         builder = builder.plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
             reminder::show_window(app);
         }));
@@ -33,11 +59,13 @@ pub fn run() {
             tauri_plugin_autostart::MacosLauncher::LaunchAgent,
             Some(vec![AUTOSTART_FLAG]),
         ))
-        .manage(Db(Mutex::new(conn)))
+        .manage(client)
         .manage(PendingInput::default())
         .manage(FireLock::default())
         .setup(move |app| {
             reminder::build_tray(app.handle())?;
+            #[cfg(desktop)]
+            register_quick_entry(app.handle());
             if !started_by_autostart {
                 reminder::show_window(app.handle());
             }
@@ -53,20 +81,16 @@ pub fn run() {
             }
         })
         .invoke_handler(tauri::generate_handler![
-            db::list_month,
-            db::add_expense,
-            db::delete_expense,
-            db::list_categories,
-            db::add_category,
-            db::update_category,
-            db::delete_category,
-            db::get_settings,
-            db::set_setting,
-            db::data_file_path,
+            client::api_request,
+            client::server_login,
+            client::server_logout,
+            client::connection_info,
+            client::reset_reminder_today,
             reminder::take_pending_input,
+            reminder::hide_window,
             reminder::is_autostart,
             reminder::set_autostart,
         ])
-        .run(tauri::generate_context!())
+        .run(context)
         .expect("error while running tauri application");
 }

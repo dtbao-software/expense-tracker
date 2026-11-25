@@ -71,6 +71,12 @@ export function addMonths(year: number, month: number, delta: number) {
   return { year: d.getFullYear(), month: d.getMonth() + 1 };
 }
 
+/** The day `days` after `key` (negative: before), across month and year ends. */
+export function shiftDay(key: string, days: number): string {
+  const [y, m, d] = key.split("-").map(Number);
+  return dateKey(new Date(y, m - 1, d + days));
+}
+
 /** `"2026-08-14"` -> `"Thứ Năm, 14/08/2026"` */
 export function longDate(key: string): string {
   const [y, m, d] = key.split("-").map(Number);
@@ -85,9 +91,35 @@ export function shortDate(key: string): string {
   return `${d}/${m}/${y}`;
 }
 
+/**
+ * How the entry form names the day an expense goes to: `"Hôm nay"` / `"Hôm qua"`
+ * for the two days people log most, `dd/mm/yyyy` for any other. `today` is passed
+ * in (normally `todayKey()`) so the helper stays pure.
+ */
+export function dayLabel(key: string, today: string): string {
+  if (key === today) return "Hôm nay";
+  const [y, m, d] = today.split("-").map(Number);
+  if (key === dateKey(new Date(y, m - 1, d - 1))) return "Hôm qua";
+  return shortDate(key);
+}
+
 /** Stable per-category accent, so a category keeps its colour across the app. */
 const CATEGORY_HUES = [214, 152, 25, 340, 265, 190, 45, 0];
 
 export function categoryHue(id: number): number {
   return CATEGORY_HUES[Math.abs(id - 1) % CATEGORY_HUES.length];
+}
+
+/** A change-log time, `"2026-11-24 20:31:05"` -> `"24/11/2026 20:31"`. */
+export function auditTime(at: string): string {
+  const m = /^(\d{4})-(\d{2})-(\d{2}) (\d{2}):(\d{2})/.exec(at);
+  return m ? `${m[3]}/${m[2]}/${m[1]} ${m[4]}:${m[5]}` : at;
+}
+
+/**
+ * Who made a logged change: the actor alone when they changed their own data,
+ * `actor → owner` when it was someone else's (an administrator, the CLI).
+ */
+export function auditWho(e: { actorName: string; ownerName: string | null; via: string }): string {
+  return e.ownerName && e.ownerName !== e.actorName ? `${e.actorName} → ${e.ownerName}` : e.actorName;
 }
