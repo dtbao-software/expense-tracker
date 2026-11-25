@@ -11,6 +11,8 @@ here.
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-11-25
+
 ### Added
 
 - **A change log on the server.** Every change to an account's data is recorded:
