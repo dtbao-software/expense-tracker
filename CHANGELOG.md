@@ -47,7 +47,8 @@ here.
   --lan-name chitieu` answers mDNS for `chitieu.local`, so other machines on the LAN
   open `http://chitieu.local:8787` instead of typing an IP address. Off by default;
   it refuses a loopback `--bind`, since nothing on the LAN could connect. See
-  *docs/deploy/server.md*, section 4b.
+  *docs/deploy/server.md*, section 4b. The desktop app takes `chitieu.local:8787`
+  typed without a scheme as `http://`, like `localhost` and IP addresses.
 
 ### Fixed
 

@@ -49,7 +49,8 @@ pub struct ConnectionInfo {
 const BAD_URL: &str = "Địa chỉ máy chủ không hợp lệ. Ví dụ: https://chitieu.example.com";
 
 /// Turn what a person types into a base URL: scheme added when missing (`http`
-/// for localhost and bare IPs, `https` otherwise), trailing slashes removed.
+/// for localhost, bare IPs and mDNS `*.local` names, `https` otherwise), trailing
+/// slashes removed.
 pub fn normalize_server_url(input: &str) -> Result<String, String> {
     let s = input.trim();
     if s.is_empty() {
@@ -83,8 +84,10 @@ pub fn normalize_server_url(input: &str) -> Result<String, String> {
     if !host_ok || !port_ok {
         return Err(BAD_URL.to_string());
     }
-    let local =
-        host.eq_ignore_ascii_case("localhost") || host.parse::<std::net::Ipv4Addr>().is_ok();
+    let lower_host = host.to_ascii_lowercase();
+    let local = lower_host == "localhost"
+        || lower_host.ends_with(".local")
+        || host.parse::<std::net::Ipv4Addr>().is_ok();
     let scheme = scheme.unwrap_or(if local { "http" } else { "https" });
     Ok(format!("{scheme}://{rest}"))
 }
@@ -427,6 +430,24 @@ mod tests {
         assert_eq!(
             normalize_server_url("127.0.0.1:8787").unwrap(),
             "http://127.0.0.1:8787"
+        );
+        // A LAN name from `serve --lan-name` (mDNS) is a local server too.
+        assert_eq!(
+            normalize_server_url("chitieu.local:8787").unwrap(),
+            "http://chitieu.local:8787"
+        );
+        assert_eq!(
+            normalize_server_url("ChiTieu.LOCAL:8787/").unwrap(),
+            "http://ChiTieu.LOCAL:8787"
+        );
+        // An explicit scheme is kept, and `.local` only counts as the last label.
+        assert_eq!(
+            normalize_server_url("https://chitieu.local").unwrap(),
+            "https://chitieu.local"
+        );
+        assert_eq!(
+            normalize_server_url("local.example.com").unwrap(),
+            "https://local.example.com"
         );
         for bad in [
             "",
