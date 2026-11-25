@@ -8,6 +8,7 @@
 //! [`execute`] and the fact gathering touch the system.
 
 pub mod linux;
+pub mod windows;
 
 use expense_core::audit::{self, Actor};
 use expense_core::store;
@@ -26,6 +27,11 @@ pub enum Action {
     RunLenient(Vec<String>),
     MkDir(String),
     Write {
+        path: String,
+        text: String,
+    },
+    /// Write as UTF-16 with a byte order mark (what `schtasks /XML` reads).
+    WriteUtf16 {
         path: String,
         text: String,
     },
@@ -76,7 +82,7 @@ pub fn describe(action: &Action) -> String {
         Action::Run(cmd) => format!("$ {}", cmd.join(" ")),
         Action::RunLenient(cmd) => format!("$ {}   (bỏ qua nếu lỗi)", cmd.join(" ")),
         Action::MkDir(p) => format!("tạo thư mục {p}"),
-        Action::Write { path, .. } => format!("ghi {path}"),
+        Action::Write { path, .. } | Action::WriteUtf16 { path, .. } => format!("ghi {path}"),
         Action::Copy { from, to } => format!("chép {from} -> {to}"),
         Action::CopyFiles { from, to } => format!("chép các tệp trong {from} -> {to}"),
         Action::RemoveFile(p) => format!("xóa {p}"),
@@ -117,14 +123,19 @@ pub fn execute(actions: &[Action], admin: &AdminChoice) -> Result<(), String> {
                 std::fs::write(path, text).map_err(|e| format!("Không ghi được {path}: {e}"))?;
                 println!("đã ghi {path}");
             }
-            Action::Copy { from, to } => {
-                std::fs::copy(from, to)
-                    .map_err(|e| format!("Không chép được {from} -> {to}: {e}"))?;
-                println!("đã chép {to}");
+            Action::WriteUtf16 { path, text } => {
+                if let Some(parent) = Path::new(path).parent() {
+                    let _ = std::fs::create_dir_all(parent);
+                }
+                let mut bytes = vec![0xFF, 0xFE];
+                bytes.extend(text.encode_utf16().flat_map(u16::to_le_bytes));
+                std::fs::write(path, bytes).map_err(|e| format!("Không ghi được {path}: {e}"))?;
+                println!("đã ghi {path}");
             }
+            Action::Copy { from, to } => copy_retrying(from, to)?,
             Action::CopyFiles { from, to } => copy_files(from, to)?,
-            Action::RemoveFile(p) => remove(std::fs::remove_file(p), p)?,
-            Action::RemoveDir(p) => remove(std::fs::remove_dir_all(p), p)?,
+            Action::RemoveFile(p) => remove_retrying(p, |p| std::fs::remove_file(p))?,
+            Action::RemoveDir(p) => remove_retrying(p, |p| std::fs::remove_dir_all(p))?,
             Action::FirstAdmin { data_dir } => first_admin(data_dir, admin)?,
             Action::Note(text) => println!("{text}"),
         }
@@ -140,15 +151,58 @@ fn command_output(cmd: &[String]) -> Result<std::process::Output, String> {
         .map_err(|e| format!("Không chạy được {program}: {e}"))
 }
 
-fn remove(result: std::io::Result<()>, path: &str) -> Result<(), String> {
-    match result {
-        Ok(()) => {
-            println!("đã xóa {path}");
-            Ok(())
+/// Copy, retrying for a few seconds: on Windows a just-stopped server keeps its
+/// exe locked for a moment after `schtasks /End`.
+fn copy_retrying(from: &str, to: &str) -> Result<(), String> {
+    let mut last = None;
+    for _ in 0..20 {
+        match std::fs::copy(from, to) {
+            Ok(_) => {
+                println!("đã chép {to}");
+                return Ok(());
+            }
+            Err(e) => {
+                last = Some(e);
+                std::thread::sleep(std::time::Duration::from_millis(500));
+            }
         }
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
-        Err(e) => Err(format!("Không xóa được {path}: {e}")),
     }
+    Err(format!(
+        "Không chép được {from} -> {to}: {}",
+        last.map(|e| e.to_string()).unwrap_or_default()
+    ))
+}
+
+/// This machine's address on the LAN: the source address a UDP socket would use
+/// toward an outside address. Nothing is sent.
+pub fn lan_ip() -> Option<String> {
+    let socket = std::net::UdpSocket::bind("0.0.0.0:0").ok()?;
+    socket.connect("192.0.2.1:9").ok()?;
+    let ip = socket.local_addr().ok()?.ip();
+    (!ip.is_unspecified() && !ip.is_loopback()).then(|| ip.to_string())
+}
+
+/// Remove, retrying for a few seconds for the same reason as [`copy_retrying`].
+/// Already gone counts as done.
+fn remove_retrying(path: &str, op: impl Fn(&str) -> std::io::Result<()>) -> Result<(), String> {
+    let mut last = None;
+    for _ in 0..20 {
+        match op(path) {
+            Ok(()) => {
+                println!("đã xóa {path}");
+                return Ok(());
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+            Err(e) => {
+                last = Some(e);
+                std::thread::sleep(std::time::Duration::from_millis(500));
+            }
+        }
+    }
+    Err(format!(
+        "Không xóa được {path}: {}",
+        last.map(|e| e.to_string()).unwrap_or_default()
+    ))
 }
 
 fn copy_files(from: &str, to: &str) -> Result<(), String> {
@@ -241,23 +295,44 @@ pub fn probe_ok(program: &str, args: &[&str]) -> bool {
 
 /// `install` for the OS this binary was built for.
 pub fn install(admin: AdminChoice, dry_run: bool) -> Result<(), String> {
-    if cfg!(target_os = "linux") {
+    if cfg!(windows) {
+        let facts = windows::Facts::gather()?;
+        let actions = windows::install_plan(&facts);
+        finish(
+            &actions,
+            &admin,
+            dry_run,
+            facts.is_admin,
+            windows::NEEDS_ADMIN,
+        )
+    } else if cfg!(target_os = "linux") {
         let facts = linux::Facts::gather()?;
         let actions = linux::install_plan(&facts);
-        finish(&actions, &admin, dry_run, facts.is_root)
+        finish(&actions, &admin, dry_run, facts.is_root, linux::NEEDS_ROOT)
     } else {
-        Err("Lệnh install hiện chỉ hỗ trợ Linux.".to_string())
+        Err("Lệnh install chỉ hỗ trợ Linux và Windows.".to_string())
     }
 }
 
 /// `uninstall` for the OS this binary was built for.
 pub fn uninstall(purge: bool, dry_run: bool) -> Result<(), String> {
-    if cfg!(target_os = "linux") {
+    let none = AdminChoice::default();
+    if cfg!(windows) {
+        let facts = windows::Facts::gather()?;
+        let actions = windows::uninstall_plan(&facts, purge);
+        finish(
+            &actions,
+            &none,
+            dry_run,
+            facts.is_admin,
+            windows::NEEDS_ADMIN,
+        )
+    } else if cfg!(target_os = "linux") {
         let facts = linux::Facts::gather()?;
         let actions = linux::uninstall_plan(&facts, purge);
-        finish(&actions, &AdminChoice::default(), dry_run, facts.is_root)
+        finish(&actions, &none, dry_run, facts.is_root, linux::NEEDS_ROOT)
     } else {
-        Err("Lệnh uninstall hiện chỉ hỗ trợ Linux.".to_string())
+        Err("Lệnh uninstall chỉ hỗ trợ Linux và Windows.".to_string())
     }
 }
 
@@ -266,13 +341,14 @@ fn finish(
     admin: &AdminChoice,
     dry_run: bool,
     privileged: bool,
+    needs: &str,
 ) -> Result<(), String> {
     if dry_run {
         print_plan(actions);
         return Ok(());
     }
     if !privileged {
-        return Err(linux::NEEDS_ROOT.to_string());
+        return Err(needs.to_string());
     }
     execute(actions, admin)
 }

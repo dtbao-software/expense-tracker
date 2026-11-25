@@ -21,6 +21,13 @@ here.
   ufw/firewalld opened, and the first administrator when there is none.
   `--dry-run` previews every step. Re-running it updates the binary and keeps the
   data; `uninstall` removes the setup and keeps the data unless `--purge`.
+- **`expense-server install` on Windows.** From an Administrator PowerShell,
+  `.\expense-server.exe install` copies the server to
+  `C:\Program Files\Expense Tracker Server` (data in `C:\ProgramData\expense-server`),
+  registers a Scheduled Task that runs it as SYSTEM at boot with no time limit,
+  forwards port 80 to 8787 (`netsh interface portproxy`), opens Windows Firewall and
+  creates the first administrator; `--dry-run` and `uninstall [--purge]` work as on
+  Linux.
 
 ### Changed
 

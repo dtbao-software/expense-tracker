@@ -57,20 +57,27 @@ to `/etc/systemd/system/`, then
 
 ### Windows
 
-Unzip `expense-server-0.2.0-windows-x86_64.zip`, e.g. to `C:\expense-server`. To try
-it, run from that folder:
+Unzip `expense-server-<version>-windows-x86_64.zip`, open PowerShell **as
+Administrator** in that folder, and run:
 
 ```powershell
-.\expense-server.exe serve
+.\expense-server.exe install --dry-run    # preview every step, changes nothing
+.\expense-server.exe install
 ```
 
-To start it with Windows, register a task that runs at boot (from an elevated
-PowerShell; adjust the paths and the URL):
+`install` copies the binary and `downloads\` to
+`C:\Program Files\Expense Tracker Server`, keeps the data in
+`C:\ProgramData\expense-server`, registers the Scheduled Task *Expense Tracker
+Server* that runs the server as SYSTEM at boot (no time limit, restarted if it
+fails), forwards port 80 to 8787 with `netsh interface portproxy` (skipped with a
+warning when another program uses port 80), adds inbound Windows Firewall rules
+(TCP 80 and 8787, UDP 5353), and asks for the first administrator when there is
+none. Re-run it to update; `.\expense-server.exe uninstall` removes the task, the
+forward and the rules and keeps the data (`--purge` deletes it). Run `uninstall`
+from the unzipped folder rather than the installed one, so it can delete its own
+folder.
 
-```powershell
-schtasks /Create /TN "QuanLyChiTieu Server" /SC ONSTART /RU SYSTEM /RL HIGHEST /TR `
-  '"C:\expense-server\expense-server.exe" serve --data C:\expense-server\data --downloads C:\expense-server\downloads --public-url https://chitieu.example.com'
-```
+To just try it without installing: `.\expense-server.exe serve`.
 
 ## 2. Create the first administrator
 
