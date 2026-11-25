@@ -42,6 +42,7 @@ are pure and tested in `src/lib/http.test.js`.
 |---|---|
 | `listMonth(year, month)` | `GET /api/months/{year}/{month}` |
 | `addExpense({ amount, categoryId, spentOn, note? })` → id | `POST /api/expenses` |
+| `updateExpense(id, { amount, categoryId, spentOn, note? })` | `PUT /api/expenses/{id}` |
 | `deleteExpense(id)` | `DELETE /api/expenses/{id}` |
 | `listCategories()` / `addCategory(name, icon?)` → id / `updateCategory(id, name, icon?)` / `deleteCategory(id)` | `/api/categories[/{id}]` |
 | `getSettings()` / `setSetting(key, value)` | `GET /api/settings`, `PUT /api/settings/{key}` |

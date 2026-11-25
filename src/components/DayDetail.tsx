@@ -1,9 +1,10 @@
-import { Trash2, Undo2 } from "lucide-react";
+import { Pencil, Trash2 } from "lucide-react";
 import type { Expense } from "@/lib/api";
 import { categoryHue, formatVnd, longDate } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { Card, CardAction, CardHeader, CardTitle } from "@/components/ui/card";
+import UndoLine from "@/components/UndoLine";
 
 /** An expense deleted a moment ago, while it can still be brought back. */
 export type Removed = {
@@ -18,85 +19,118 @@ type Props = {
   dateKey: string;
   expenses: Expense[];
   onDelete: (removed: Removed) => void;
+  /** Opens the expense in the entry form to change it. */
+  onEdit: (expense: Expense) => void;
+  /** The expense open in the entry form, highlighted in the list. */
+  editingId: number | null;
   /** Id of the expense saved a moment ago; its row animates in once. */
   justAddedId: number | null;
   removed: Removed | null;
   onUndo: () => void;
+  /** True while the pointer or the focus rests on the undo line, so it waits. */
+  onUndoHold: (held: boolean) => void;
   restoring: boolean;
 };
 
 /**
- * What was spent on the selected day, newest first. A delete takes one click and
- * no dialog; the row is replaced for a few seconds by a line that can undo it.
+ * What was spent on the selected day, newest first. A click on a row opens it in
+ * the entry form to change it. A delete takes one click and no dialog; the row is
+ * replaced by a line that can undo it, which stays while the pointer or the focus
+ * rests on it and goes a few seconds after.
  */
 export default function DayDetail({
   dateKey,
   expenses,
   onDelete,
+  onEdit,
+  editingId,
   justAddedId,
   removed,
   onUndo,
+  onUndoHold,
   restoring,
 }: Props) {
   const total = expenses.reduce((sum, e) => sum + e.amount, 0);
   const undo = removed && removed.expense.spentOn === dateKey ? removed : null;
+  // The row actions show on hover and on focus; a touch screen has no hover, so
+  // there they always show.
+  const rowAction = "text-ink-muted opacity-0 group-hover:opacity-100 focus-visible:opacity-100 pointer-coarse:opacity-100";
 
-  const rows = expenses.map((e, index) => (
-    <li
-      key={e.id}
-      className={cn(
-        "group flex items-center gap-3 rounded-xl px-2 py-1.5 transition-colors duration-200 hover:bg-fill",
-        e.id === justAddedId && "enter-row",
-      )}
-    >
-      <span
-        aria-hidden
-        className="flex size-8 shrink-0 items-center justify-center rounded-lg text-sm"
-        style={{ background: `hsl(${categoryHue(e.categoryId)} 65% 42% / 0.16)` }}
+  const rows = expenses.map((e, index) => {
+    const label = `${e.categoryName} ${formatVnd(e.amount)}`;
+    const editing = e.id === editingId;
+    return (
+      <li
+        key={e.id}
+        aria-current={editing || undefined}
+        className={cn(
+          "group flex items-center gap-1 rounded-xl transition-colors duration-200 hover:bg-fill",
+          editing && "bg-primary-soft hover:bg-primary-soft",
+          e.id === justAddedId && "enter-row",
+        )}
       >
-        {e.categoryIcon}
-      </span>
-      <span className="min-w-0 flex-1">
-        <span className="block truncate text-sm font-medium">{e.categoryName}</span>
-        {e.note && <span className="block truncate text-xs text-ink-muted">{e.note}</span>}
-      </span>
-      <span className="money shrink-0 text-sm font-semibold">{formatVnd(e.amount)}</span>
-      <Button
-        variant="destructive"
-        size="icon-sm"
-        // detail 0: activated by Enter or Space rather than a pointer.
-        onClick={(ev) => onDelete({ expense: e, index, viaKeyboard: ev.detail === 0 })}
-        aria-label={`Xóa khoản ${e.categoryName} ${formatVnd(e.amount)}`}
-        // A touch screen has no hover to reveal it, so there it always shows.
-        className="text-ink-muted opacity-0 group-hover:opacity-100 hover:text-danger focus-visible:opacity-100 pointer-coarse:opacity-100"
-      >
-        <Trash2 />
-      </Button>
-    </li>
-  ));
+        {/* The row itself is the edit target: a big, obvious one that needs no
+            hover to find. The pencil beside it says the same to a first look. */}
+        <button
+          type="button"
+          onClick={() => onEdit(e)}
+          aria-label={`Sửa khoản ${label}`}
+          title="Bấm để sửa khoản này"
+          className="flex min-w-0 flex-1 cursor-pointer items-center gap-3 rounded-xl py-1.5 pl-2 text-left focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+        >
+          <span
+            aria-hidden
+            className="flex size-8 shrink-0 items-center justify-center rounded-lg text-sm"
+            style={{ background: `hsl(${categoryHue(e.categoryId)} 65% 42% / 0.16)` }}
+          >
+            {e.categoryIcon}
+          </span>
+          <span className="min-w-0 flex-1">
+            <span className="block truncate text-sm font-medium">{e.categoryName}</span>
+            {e.note && <span className="block truncate text-xs text-ink-muted">{e.note}</span>}
+          </span>
+          <span className="money shrink-0 text-sm font-semibold">{formatVnd(e.amount)}</span>
+        </button>
+        <Button
+          variant="ghost"
+          size="icon-sm"
+          tabIndex={-1}
+          onClick={() => onEdit(e)}
+          aria-hidden
+          title="Sửa khoản này"
+          className={cn(rowAction, "hover:text-ink", editing && "opacity-100")}
+        >
+          <Pencil />
+        </Button>
+        <Button
+          variant="destructive"
+          size="icon-sm"
+          // detail 0: activated by Enter or Space rather than a pointer.
+          onClick={(ev) => onDelete({ expense: e, index, viaKeyboard: ev.detail === 0 })}
+          aria-label={`Xóa khoản ${label}`}
+          title="Xóa khoản này (có thể hoàn tác)"
+          className={cn(rowAction, "mr-2 hover:text-danger")}
+        >
+          <Trash2 />
+        </Button>
+      </li>
+    );
+  });
 
   if (undo) {
     const e = undo.expense;
     rows.splice(
       Math.min(undo.index, rows.length),
       0,
-      // Same height as a row, so nothing below moves when it comes and goes.
-      <li key={`undo-${e.id}`} className="fade-in flex min-h-11 items-center gap-3 rounded-xl px-2 py-1.5">
-        <span role="status" className="min-w-0 flex-1 truncate text-sm text-ink-muted">
-          Đã xóa <span className="money">{formatVnd(e.amount)}</span> · {e.categoryIcon} {e.categoryName}
-        </span>
-        <Button
-          variant="ghost"
-          size="xs"
-          autoFocus={undo.viaKeyboard}
-          disabled={restoring}
-          onClick={onUndo}
-          className="text-primary"
-        >
-          <Undo2 />
-          Hoàn tác
-        </Button>
-      </li>,
+      <UndoLine
+        key={`undo-${e.id}`}
+        onUndo={onUndo}
+        onHold={onUndoHold}
+        autoFocus={undo.viaKeyboard}
+        restoring={restoring}
+      >
+        Đã xóa <span className="money">{formatVnd(e.amount)}</span> · {e.categoryIcon} {e.categoryName}
+      </UndoLine>,
     );
   }
 

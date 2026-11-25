@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useState } from "react";
 import { ChevronLeft, ChevronRight, CircleAlert } from "lucide-react";
 import * as api from "@/lib/api";
-import type { Category, MonthData, User } from "@/lib/api";
+import type { Category, Expense, MonthData, User } from "@/lib/api";
 import { addMonths, monthLabel, todayKey } from "@/lib/format";
+import { hashForView, selectionForMonth, viewFromHash, type View } from "@/lib/navigation";
 import Calendar from "@/components/Calendar";
 import DayDetail, { type Removed } from "@/components/DayDetail";
 import ExpenseForm from "@/components/ExpenseForm";
@@ -16,14 +17,22 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 
 const EMPTY: MonthData = { expenses: [], dayTotals: {}, monthTotal: 0 };
 
-type View = "calendar" | "settings";
 const VIEWS: View[] = ["calendar", "settings"];
+
+/** The page title in index.html; a view prefixes its own name to it. */
+const APP_TITLE = "Quản lý chi tiêu";
+
+/** The page's address without a view hash. */
+const baseUrl = () => window.location.pathname + window.location.search;
 
 /** How long a just-saved row keeps its entrance class (longer than the animation). */
 const JUST_ADDED_MS = 1600;
 
-/** How long a deleted expense can be brought back. */
-const UNDO_MS = 5000;
+/**
+ * How long a deleted expense can be brought back once the pointer and the focus
+ * are off the undo line; while either rests on it, the line stays.
+ */
+const UNDO_MS = 8000;
 
 /** Month title with the Apple Calendar "‹ Hôm nay ›" cluster beside it. */
 function MonthNav({
@@ -71,6 +80,11 @@ export default function App() {
     return api.onAuthRequired(() => setUser(null));
   }, []);
 
+  // Signed out: drop the view hash, so the next sign-in starts on the calendar.
+  useEffect(() => {
+    if (user === null && window.location.hash) window.history.replaceState(null, "", baseUrl());
+  }, [user]);
+
   // Checking the session: render nothing rather than flash the login form.
   if (user === undefined) return null;
   if (user === null) return <Login onLoggedIn={setUser} />;
@@ -88,12 +102,16 @@ function Shell({ user, onLoggedOut }: { user: User; onLoggedOut: () => void }) {
   const [previousTotal, setPreviousTotal] = useState(0);
   const [focusTick, setFocusTick] = useState(0);
   const [error, setError] = useState("");
-  const [view, setView] = useState<View>("calendar");
+  const [view, setView] = useState<View>(() => viewFromHash(window.location.hash));
   /** Which way the calendar last moved, so the new month slides in from that side. */
   const [direction, setDirection] = useState<-1 | 0 | 1>(0);
   const [justAddedId, setJustAddedId] = useState<number | null>(null);
   const [removed, setRemoved] = useState<Removed | null>(null);
+  /** The pointer or the focus is on the undo line: its countdown waits. */
+  const [undoHeld, setUndoHeld] = useState(false);
   const [restoring, setRestoring] = useState(false);
+  /** The saved expense open in the entry form; null while the form adds new ones. */
+  const [editing, setEditing] = useState<Expense | null>(null);
 
   const reloadCategories = useCallback(async () => {
     setCategories(await api.listCategories());
@@ -138,11 +156,34 @@ function Shell({ user, onLoggedOut }: { user: User; onLoggedOut: () => void }) {
     };
   }, [reload]);
 
-  /** Entering a view starts the calendar still: only a month change slides it. */
+  /**
+   * Entering a view starts the calendar still: only a month change slides it.
+   * Each view change is a history entry, so a browser's Back (or a phone's back
+   * gesture) returns to the previous view instead of leaving the app.
+   */
   function showView(next: View) {
     setView(next);
     setDirection(0);
+    const hash = hashForView(next);
+    if (window.location.hash !== hash) window.history.pushState(null, "", hash || baseUrl());
   }
+
+  // The browser tab names the view, so a tab left on Settings reads as such.
+  useEffect(() => {
+    document.title = view === "settings" ? `Cài đặt — ${APP_TITLE}` : APP_TITLE;
+    return () => {
+      document.title = APP_TITLE;
+    };
+  }, [view]);
+
+  useEffect(() => {
+    const onPop = () => {
+      setView(viewFromHash(window.location.hash));
+      setDirection(0);
+    };
+    window.addEventListener("popstate", onPop);
+    return () => window.removeEventListener("popstate", onPop);
+  }, []);
 
   // The reminder asks for the input form two ways: a message for a window that is
   // already up, and a latched flag for a cold autostart where the listener would
@@ -150,6 +191,7 @@ function Shell({ user, onLoggedOut }: { user: User; onLoggedOut: () => void }) {
   useEffect(() => {
     const openInput = () => {
       showView("calendar");
+      setEditing(null);
       setSelected(todayKey());
       setFocusTick((t) => t + 1);
     };
@@ -162,6 +204,8 @@ function Shell({ user, onLoggedOut }: { user: User; onLoggedOut: () => void }) {
       if (e.ctrlKey && e.key.toLowerCase() === "n") {
         e.preventDefault();
         showView("calendar");
+        // Ctrl+N means a new expense: an open edit gives way to it.
+        setEditing(null);
         setFocusTick((t) => t + 1);
       }
     };
@@ -170,10 +214,13 @@ function Shell({ user, onLoggedOut }: { user: User; onLoggedOut: () => void }) {
   }, []);
 
   useEffect(() => {
-    if (removed === null) return;
+    if (removed === null || undoHeld) return;
     const timer = window.setTimeout(() => setRemoved(null), UNDO_MS);
     return () => window.clearTimeout(timer);
-  }, [removed]);
+  }, [removed, undoHeld]);
+
+  // A new delete (or none) starts with a fresh, running countdown.
+  useEffect(() => setUndoHeld(false), [removed]);
 
   useEffect(() => {
     if (justAddedId === null) return;
@@ -189,13 +236,21 @@ function Shell({ user, onLoggedOut }: { user: User; onLoggedOut: () => void }) {
     setMonth(m);
   }
 
+  /**
+   * ‹ and › move the selection into the month they show (today, or the 1st), so
+   * the day card and the entry form never stay on a day of another month. Browsing
+   * months is not a way to move the expense being edited, so it stops the edit.
+   */
   function shiftMonth(delta: -1 | 1) {
     const next = addMonths(year, month, delta);
+    setEditing(null);
     goToMonth(next.year, next.month);
+    setSelected(selectionForMonth(next.year, next.month, todayKey()));
   }
 
   function goToday() {
     const today = new Date();
+    setEditing(null);
     goToMonth(today.getFullYear(), today.getMonth() + 1);
     setSelected(todayKey());
   }
@@ -218,7 +273,25 @@ function Shell({ user, onLoggedOut }: { user: User; onLoggedOut: () => void }) {
     setJustAddedId(id);
   }
 
+  /** Opens a saved expense in the entry form; its day is already the selected one. */
+  function startEdit(expense: Expense) {
+    setEditing(expense);
+    setSelected(expense.spentOn);
+  }
+
+  async function updateExpense(
+    id: number,
+    args: { amount: number; categoryId: number; spentOn: string; note: string },
+  ) {
+    await api.updateExpense(id, args);
+    setEditing(null);
+    await reload();
+    setJustAddedId(id);
+  }
+
   async function removeExpense(target: Removed) {
+    // Deleting the expense being edited ends the edit: there is nothing left to save.
+    if (editing?.id === target.expense.id) setEditing(null);
     try {
       await api.deleteExpense(target.expense.id);
       setRemoved(target);
@@ -300,23 +373,30 @@ function Shell({ user, onLoggedOut }: { user: User; onLoggedOut: () => void }) {
           />
         </Card>
 
-        {/* The day list keeps at least 11rem; on a short window (minHeight 640) the
-            whole column scrolls instead of crushing the list to nothing. The
+        {/* The day list keeps at least 11rem (8rem on a short screen, where the form
+            also tightens); below that the whole column scrolls instead of crushing
+            the list to nothing. The
             negative margin + padding pair keeps the cards' shadows unclipped. */}
-        <aside className="order-1 grid gap-4 min-[900px]:order-none min-[900px]:-mx-4 min-[900px]:-mt-1 min-[900px]:-mb-4 min-[900px]:min-h-0 min-[900px]:grid-rows-[auto_minmax(11rem,1fr)] min-[900px]:overflow-y-auto min-[900px]:px-4 min-[900px]:pt-1 min-[900px]:pb-4">
+        <aside className="order-1 grid gap-4 min-[900px]:order-none min-[900px]:-mx-4 min-[900px]:-mt-1 min-[900px]:-mb-4 min-[900px]:min-h-0 min-[900px]:grid-rows-[auto_minmax(11rem,1fr)] short:grid-rows-[auto_minmax(8rem,1fr)] min-[900px]:overflow-y-auto min-[900px]:px-4 min-[900px]:pt-1 min-[900px]:pb-4">
           <ExpenseForm
             categories={categories}
             spentOn={selected}
             onSpentOnChange={selectDay}
             onSubmit={saveExpense}
+            editing={editing}
+            onUpdate={updateExpense}
+            onCancelEdit={() => setEditing(null)}
             focusTick={focusTick}
           />
           <DayDetail
             dateKey={selected}
             expenses={dayExpenses}
             onDelete={removeExpense}
+            onEdit={startEdit}
+            editingId={editing?.id ?? null}
             justAddedId={justAddedId}
             removed={removed}
+            onUndoHold={setUndoHeld}
             onUndo={undoRemove}
             restoring={restoring}
           />

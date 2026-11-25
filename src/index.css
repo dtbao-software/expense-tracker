@@ -1,5 +1,10 @@
 @import "tailwindcss";
 
+/* Two columns on a short screen: a 1366x768 laptop browser (about 650px of page)
+   or the desktop window at its 640px minimum. The entry form tightens there so the
+   first row of the day's list stays in view under it. */
+@custom-variant short (@media (min-width: 900px) and (max-height: 820px));
+
 /* Semantic tokens. Defined as plain custom properties so the dark variant is a
    media-query override, then exposed to Tailwind through `@theme inline` — that
    keeps utilities like `bg-surface` pointing at the variable instead of baking a

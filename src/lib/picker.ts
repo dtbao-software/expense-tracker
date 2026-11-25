@@ -1,3 +1,5 @@
+import { neighbourIndex } from "./navigation";
+
 /**
  * Open a native date/time picker from the element's own event.
  *
@@ -22,7 +24,25 @@ export function openPicker(event: {
   }
 }
 
-/** Enter and Space should reach the picker too, not just the mouse. */
+const TABBABLE = "a[href], button, input, select, textarea, [tabindex]";
+
+/**
+ * A native date or time input is several stops for Tab (day, month, year), and
+ * here those segments are invisible: Tab seemed to do nothing three times. Make
+ * the field one stop by moving focus to its neighbour in document order.
+ */
+function tabPastSegments(event: React.KeyboardEvent<HTMLInputElement>): void {
+  const stops = Array.from(document.querySelectorAll<HTMLElement>(TABBABLE)).filter(
+    (el) => el.tabIndex >= 0 && !el.matches(":disabled") && el.getClientRects().length > 0,
+  );
+  const next = neighbourIndex(stops.length, stops.indexOf(event.currentTarget), event.shiftKey);
+  if (next === null) return;
+  event.preventDefault();
+  stops[next].focus();
+}
+
+/** Enter and Space should reach the picker too, not just the mouse; Tab leaves at once. */
 export function openPickerOnKey(event: React.KeyboardEvent<HTMLInputElement>): void {
   if (event.key === "Enter" || event.key === " ") openPicker(event);
+  else if (event.key === "Tab" && !event.ctrlKey && !event.altKey && !event.metaKey) tabPastSegments(event);
 }

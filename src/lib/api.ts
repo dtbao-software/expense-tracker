@@ -109,6 +109,12 @@ export const addExpense = async (args: {
   note?: string;
 }) => (await request<{ id: number }>("POST", apiPath("expenses"), args)).id;
 
+/** Replaces every field of a saved expense. */
+export const updateExpense = (
+  id: number,
+  args: { amount: number; categoryId: number; spentOn: string; note?: string },
+) => request<void>("PUT", apiPath("expenses", id), args);
+
 export const deleteExpense = (id: number) => request<void>("DELETE", apiPath("expenses", id));
 
 /** Amounts logged at least 3 times in the last 60 days, most frequent first. */
