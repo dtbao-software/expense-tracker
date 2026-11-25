@@ -469,7 +469,12 @@ mod tests {
 
         let saved = store::expense_by_id(&conn, u, id).unwrap().unwrap();
         assert_eq!(
-            (saved.amount, saved.category_id, saved.spent_on.as_str(), saved.note.as_str()),
+            (
+                saved.amount,
+                saved.category_id,
+                saved.spent_on.as_str(),
+                saved.note.as_str()
+            ),
             (25_000, travel, "2026-11-23", "xe ôm")
         );
         let log = rows(&conn);
