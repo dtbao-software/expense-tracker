@@ -11,6 +11,8 @@ here.
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-11-25
+
 ### Changed
 
 - **The app is now called Expense Tracker.** Window title, tray, notifications,
