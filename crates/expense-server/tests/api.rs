@@ -289,6 +289,66 @@ async fn expenses_round_trip_through_the_month_view() {
 }
 
 #[tokio::test]
+async fn an_expense_is_edited_in_place_and_only_by_its_owner() {
+    let h = Harness::new();
+    let t = h.token("an", PW).await;
+    let other = h.token("admin", PW).await;
+    let cat = h.first_category(&t).await;
+    let r = h
+        .send(
+            Method::POST,
+            "/api/expenses",
+            Auth::Bearer(&t),
+            Some(json!({ "amount": 20000, "categoryId": cat, "spentOn": "2026-11-24", "note": "xe ôm" })),
+        )
+        .await;
+    let id = r.json["id"].as_i64().unwrap();
+    let uri = format!("/api/expenses/{id}");
+
+    let r = h
+        .send(
+            Method::PUT,
+            &uri,
+            Auth::Bearer(&t),
+            Some(json!({ "amount": 25000, "categoryId": cat, "spentOn": "2026-11-25", "note": " grab " })),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::NO_CONTENT, "{:?}", r.json);
+    let r = h
+        .send(Method::GET, "/api/months/2026/11", Auth::Bearer(&t), None)
+        .await;
+    assert_eq!(r.json["expenses"].as_array().unwrap().len(), 1, "edited, not duplicated");
+    assert_eq!(r.json["expenses"][0]["id"], id);
+    assert_eq!(r.json["expenses"][0]["amount"], 25000);
+    assert_eq!(r.json["expenses"][0]["note"], "grab");
+    assert_eq!(r.json["dayTotals"]["2026-11-25"], 25000);
+    assert!(r.json["dayTotals"].get("2026-11-24").is_none());
+
+    let r = h
+        .send(
+            Method::PUT,
+            &uri,
+            Auth::Bearer(&t),
+            Some(json!({ "amount": 0, "categoryId": cat, "spentOn": "2026-11-25" })),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::BAD_REQUEST);
+    assert_eq!(error_text(&r), "Số tiền phải lớn hơn 0.");
+
+    let other_cat = h.first_category(&other).await;
+    let r = h
+        .send(
+            Method::PUT,
+            &uri,
+            Auth::Bearer(&other),
+            Some(json!({ "amount": 1000, "categoryId": other_cat, "spentOn": "2026-11-25" })),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::NOT_FOUND);
+    assert_eq!(error_text(&r), "Không tìm thấy khoản chi cần sửa.");
+}
+
+#[tokio::test]
 async fn categories_and_settings_crud() {
     let h = Harness::new();
     let t = h.token("an", PW).await;

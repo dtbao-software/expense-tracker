@@ -366,14 +366,14 @@ fn category_belongs(conn: &Connection, user_id: i64, category_id: i64) -> Result
     .map_err(sql_err)
 }
 
-pub fn insert_expense(
+/// The refusals an expense's fields can meet, the same for a new one and an edit.
+fn check_expense(
     conn: &Connection,
     user_id: i64,
     amount: i64,
     category_id: i64,
     spent_on: &str,
-    note: &str,
-) -> Result<i64, String> {
+) -> Result<(), String> {
     if amount <= 0 {
         return Err("Số tiền phải lớn hơn 0.".to_string());
     }
@@ -388,6 +388,18 @@ pub fn insert_expense(
     if !category_belongs(conn, user_id, category_id)? {
         return Err("Loại chi tiêu không tồn tại.".to_string());
     }
+    Ok(())
+}
+
+pub fn insert_expense(
+    conn: &Connection,
+    user_id: i64,
+    amount: i64,
+    category_id: i64,
+    spent_on: &str,
+    note: &str,
+) -> Result<i64, String> {
+    check_expense(conn, user_id, amount, category_id, spent_on)?;
     conn.execute(
         "INSERT INTO expenses (user_id, amount_vnd, category_id, spent_on, note)
          VALUES (?1, ?2, ?3, ?4, ?5)",
@@ -396,6 +408,33 @@ pub fn insert_expense(
     .map_err(sql_err)?;
     Ok(conn.last_insert_rowid())
 }
+
+/// Replaces every field of one expense of `user_id`; another user's id reads as absent.
+pub fn update_expense(
+    conn: &Connection,
+    user_id: i64,
+    id: i64,
+    amount: i64,
+    category_id: i64,
+    spent_on: &str,
+    note: &str,
+) -> Result<(), String> {
+    check_expense(conn, user_id, amount, category_id, spent_on)?;
+    let n = conn
+        .execute(
+            "UPDATE expenses SET amount_vnd = ?3, category_id = ?4, spent_on = ?5, note = ?6
+             WHERE id = ?1 AND user_id = ?2",
+            params![id, user_id, amount, category_id, spent_on, note.trim()],
+        )
+        .map_err(sql_err)?;
+    if n == 0 {
+        return Err(MISSING_EDIT.to_string());
+    }
+    Ok(())
+}
+
+/// An edit of an expense that does not exist, or is not the caller's.
+pub const MISSING_EDIT: &str = "Không tìm thấy khoản chi cần sửa.";
 
 /// One expense of `user_id` with its category; another user's id reads as absent.
 pub fn expense_by_id(conn: &Connection, user_id: i64, id: i64) -> Result<Option<Expense>, String> {

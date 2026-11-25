@@ -27,6 +27,7 @@ pub const UNAUDITED_SETTINGS: [&str; 1] = ["last_category_id"];
 pub const PAGE_SIZE: i64 = 100;
 
 pub const EXPENSE_ADD: &str = "expense.add";
+pub const EXPENSE_UPDATE: &str = "expense.update";
 pub const EXPENSE_DELETE: &str = "expense.delete";
 pub const CATEGORY_ADD: &str = "category.add";
 pub const CATEGORY_UPDATE: &str = "category.update";
@@ -177,6 +178,33 @@ pub fn add_expense(
             &format!("Thêm khoản chi {}", describe(&saved)),
         )?;
         Ok(id)
+    })
+}
+
+#[allow(clippy::too_many_arguments)]
+pub fn update_expense(
+    conn: &Connection,
+    actor: &Actor,
+    user_id: i64,
+    id: i64,
+    amount: i64,
+    category_id: i64,
+    spent_on: &str,
+    note: &str,
+) -> Result<(), String> {
+    store::atomic(conn, |c| {
+        let missing = || store::MISSING_EDIT.to_string();
+        let before = store::expense_by_id(c, user_id, id)?.ok_or_else(missing)?;
+        store::update_expense(c, user_id, id, amount, category_id, spent_on, note)?;
+        let after = store::expense_by_id(c, user_id, id)?.ok_or_else(missing)?;
+        record(
+            c,
+            actor,
+            Some(user_id),
+            EXPENSE_UPDATE,
+            &format!("Sửa khoản chi {} → {}", describe(&before), describe(&after)),
+        )?;
+        Ok(())
     })
 }
 
@@ -426,6 +454,55 @@ mod tests {
         assert_eq!(log[1].actor_name, "an");
         assert_eq!(log[1].owner_name.as_deref(), Some("an"));
         assert_eq!(log[1].via, VIA_API);
+    }
+
+    #[test]
+    fn an_edited_expense_logs_before_and_after() {
+        let conn = mem();
+        let u = user(&conn, "an");
+        let a = actor(&conn, u);
+        let food = category_id(&conn, u, "Ăn uống");
+        let travel = category_id(&conn, u, "Đi lại");
+        let id = add_expense(&conn, &a, u, 23_000, food, "2026-11-24", "trưa").unwrap();
+
+        update_expense(&conn, &a, u, id, 25_000, travel, "2026-11-23", " xe ôm ").unwrap();
+
+        let saved = store::expense_by_id(&conn, u, id).unwrap().unwrap();
+        assert_eq!(
+            (saved.amount, saved.category_id, saved.spent_on.as_str(), saved.note.as_str()),
+            (25_000, travel, "2026-11-23", "xe ôm")
+        );
+        let log = rows(&conn);
+        assert_eq!(log.len(), 2);
+        assert_eq!(log[0].action, EXPENSE_UPDATE);
+        assert_eq!(
+            log[0].summary,
+            "Sửa khoản chi 23.000 ₫ · 🍜 Ăn uống · 24/11/2026 · trưa → 25.000 ₫ · 🛵 Đi lại · 23/11/2026 · xe ôm"
+        );
+    }
+
+    #[test]
+    fn a_refused_edit_keeps_the_expense_as_it_was() {
+        let conn = mem();
+        let a_id = user(&conn, "a");
+        let b_id = user(&conn, "b");
+        let a = actor(&conn, a_id);
+        let a_food = category_id(&conn, a_id, "Ăn uống");
+        let b_food = category_id(&conn, b_id, "Ăn uống");
+        let id = add_expense(&conn, &a, a_id, 23_000, a_food, "2026-11-24", "").unwrap();
+
+        assert!(update_expense(&conn, &a, a_id, id, 0, a_food, "2026-11-24", "").is_err());
+        assert!(update_expense(&conn, &a, a_id, id, 1_000, b_food, "2026-11-24", "").is_err());
+        assert!(update_expense(&conn, &a, a_id, id, 1_000, a_food, "2026-02-30", "").is_err());
+        let missing = update_expense(&conn, &a, a_id, 9999, 1_000, a_food, "2026-11-24", "");
+        assert!(missing.unwrap_err().contains("Không tìm thấy"));
+        // Another user's expense reads as absent, never as editable.
+        let b = actor(&conn, b_id);
+        assert!(update_expense(&conn, &b, b_id, id, 1_000, b_food, "2026-11-24", "").is_err());
+
+        let kept = store::expense_by_id(&conn, a_id, id).unwrap().unwrap();
+        assert_eq!((kept.amount, kept.category_id), (23_000, a_food));
+        assert_eq!(rows(&conn).len(), 1, "only the add is logged");
     }
 
     #[test]

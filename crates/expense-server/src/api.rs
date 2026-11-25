@@ -8,7 +8,7 @@ use axum::extract::{Path, State};
 use axum::http::header::SET_COOKIE;
 use axum::http::{HeaderMap, HeaderValue, StatusCode};
 use axum::response::IntoResponse;
-use axum::routing::{delete, get, post, put};
+use axum::routing::{get, post, put};
 use axum::{Json, Router};
 use expense_core::audit::{self, Actor};
 use expense_core::model::{check_password_strength, normalize_username};
@@ -31,7 +31,7 @@ pub fn router() -> Router<AppState> {
         .route("/days/{date}/total", get(day_total))
         .route("/suggestions", get(suggestions))
         .route("/expenses", post(add_expense))
-        .route("/expenses/{id}", delete(delete_expense))
+        .route("/expenses/{id}", put(update_expense).delete(delete_expense))
         .route("/categories", get(list_categories).post(add_category))
         .route(
             "/categories/{id}",
@@ -293,6 +293,32 @@ async fn add_expense(
         })
         .await?;
     Ok((StatusCode::CREATED, Json(Id { id })))
+}
+
+/// Replaces every field of an expense; the body is the same shape as a new one.
+async fn update_expense(
+    State(state): State<AppState>,
+    auth: AuthUser,
+    Path(id): Path<i64>,
+    Json(body): Json<NewExpense>,
+) -> ApiResult<StatusCode> {
+    let u = auth.user.id;
+    let actor = Actor::user(&auth.user);
+    state
+        .db(move |conn| {
+            audit::update_expense(
+                conn,
+                &actor,
+                u,
+                id,
+                body.amount,
+                body.category_id,
+                &body.spent_on,
+                body.note.as_deref().unwrap_or(""),
+            )
+        })
+        .await?;
+    Ok(StatusCode::NO_CONTENT)
 }
 
 async fn delete_expense(

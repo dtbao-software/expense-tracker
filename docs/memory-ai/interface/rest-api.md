@@ -37,6 +37,7 @@ a session, 403 otherwise).
 | `GET /months/{year}/{month}` | user | — | 200 `MonthData` |
 | `GET /days/{date}/total` | user | — | 200 `{ total }` (0 for a day with nothing) |
 | `POST /expenses` | user | `{ amount, categoryId, spentOn, note? }` | 201 `{ id }` |
+| `PUT /expenses/{id}` | user | `{ amount, categoryId, spentOn, note? }` | 204; same checks as `POST`; another user's id → 404 "Không tìm thấy khoản chi cần sửa." |
 | `DELETE /expenses/{id}` | user | — | 204 |
 | `GET /suggestions` | user | — | 200 `[{ amount, categoryId, count }]` — [frequent-amount-suggestions](../behavior/frequent-amount-suggestions.md) |
 | `GET /categories` | user | — | 200 `Category[]` ordered `sort_order, id` |
