@@ -11,6 +11,8 @@ here.
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-11-25
+
 ### Added
 
 - **`expense-server install` on Linux.** `sudo ./expense-server install` sets the
