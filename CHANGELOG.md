@@ -50,6 +50,13 @@ here.
   *docs/deploy/server.md*, section 4b. The desktop app takes `chitieu.local:8787`
   typed without a scheme as `http://`, like `localhost` and IP addresses.
 
+### Changed
+
+- **Two download links: Windows and Linux.** The sign-in page and *Cài đặt → Tải
+  ứng dụng* list one installer per platform, the newest version in its name: the
+  Windows setup `.exe` and the Linux `.AppImage`. The `.deb`, older versions and
+  other files left in `downloads/` are no longer listed (their URLs still work).
+
 ### Fixed
 
 - **Findings of the second first-time-user review (web).**

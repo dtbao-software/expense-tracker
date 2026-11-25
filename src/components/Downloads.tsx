@@ -2,11 +2,11 @@ import { useEffect, useState } from "react";
 import { Download } from "lucide-react";
 import * as api from "@/lib/api";
 import type { DownloadEntry } from "@/lib/api";
-import { PLATFORM_LABEL, fileSize, platformOf, sortForPlatform } from "@/lib/downloads";
+import { PLATFORM_LABEL, fileSize, pickInstallers, platformOf } from "@/lib/downloads";
 import { Button } from "@/components/ui/button";
 
 /**
- * The installers the server offers, the visitor's own platform first; null while
+ * One installer per platform (see `pickInstallers`), the visitor's own first; null while
  * loading, and never fetched when `enabled` is false.
  */
 export function useDownloads(enabled = true) {
@@ -17,7 +17,7 @@ export function useDownloads(enabled = true) {
     if (!enabled) return;
     api
       .listDownloads()
-      .then((list) => setFiles(sortForPlatform(list, navigator.userAgent)))
+      .then((list) => setFiles(pickInstallers(list, navigator.userAgent)))
       .catch((e) => setError(api.errorText(e)));
   }, [enabled]);
 
