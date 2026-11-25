@@ -29,12 +29,66 @@ here.
   that exact amount and its category; Enter saves. Until an account has such
   amounts, the `+20k` … `+200k` chips stay as before. The keyboard path is unchanged.
 - **Undo after deleting an expense.** The deleted row turns into "Đã xóa … ·
-  Hoàn tác" for 5 seconds; *Hoàn tác* brings the expense back with the same amount,
+  Hoàn tác" for 8 seconds (it waits while the pointer or the focus rests on it);
+  *Hoàn tác* brings the expense back with the same amount,
   category, day and note. Still one click and no dialog to delete. When the delete
   was done from the keyboard, the focus moves to *Hoàn tác*.
+- **Edit a saved expense.** A click on a row of the day list (or its pencil) opens
+  it in the entry form, marked *Đang sửa khoản đã lưu*, with the amount selected so
+  typing replaces it. *Lưu thay đổi* (or Enter) saves it in place; *Hủy* or Esc
+  leaves without saving. Changing the day on the calendar while editing moves the
+  expense to that day. The server takes it at `PUT /api/expenses/{id}` and records
+  it in the change log as "Sửa khoản chi <before> → <after>".
+- **Undo after deleting a category.** The deleted row turns into "Đã xóa loại … ·
+  Hoàn tác" in its place for 8 seconds, as for an expense, so the next row's *Xóa*
+  no longer slides under the pointer. A restored category comes back at the end of
+  the list (its `Alt` + số shortcut changes accordingly).
 
 ### Fixed
 
+- **Findings of the second first-time-user review (web).**
+  - After ‹ or › the day card kept the day selected in the previous month and showed
+    it as empty (for example "24/11/2026 — 0 ₫" while looking at October). Moving
+    to another month now selects today in the current month, else the 1st.
+  - "Nhập số tiền lớn hơn 0." stayed on screen after a quick-amount chip had already
+    filled the amount; it now goes as soon as the amount is there.
+  - A new category saved with no icon showed an empty square, because the "☕" in
+    the icon field was only a placeholder. The field now says what it is for (a line
+    under it and a tooltip), and a blank icon becomes 📌, which the field shows.
+  - The day field opened the browser's date picker, which followed the browser's
+    language (November, Su Mo Tu, Clear) and started the week on Sunday. It now
+    opens a Vietnamese month grid that starts on Monday like the calendar, with
+    *Hôm nay* and *Hôm qua*; arrows move the day, Enter picks, Esc closes without
+    clearing the form.
+  - The hint "Esc xóa" read like deleting something; it now says "Esc làm trống".
+  - A filled button disabled for a missing input (*Thêm*, *Tạo tài khoản*) faded to
+    a dim blue that still looked pressable; it now turns grey like the others. A
+    button disabled while busy (*Đang lưu…*) keeps its colour.
+  - The browser tab had no icon and always read "Quản lý chi tiêu"; it now shows
+    the app icon and reads "Cài đặt — Quản lý chi tiêu" on Settings.
+  - Messages no longer move the page under the pointer: the sign-in and entry-form
+    errors sit in a line that is always there, and Settings messages float at the
+    bottom of the window (with a close button) instead of pushing the cards down.
+
+- **Findings of a first-time-user review of the web app and the desktop app.**
+  - The browser's Back (and a phone's back gesture) on *Cài đặt* left the app; each
+    view is now a history entry (`#cai-dat`), so Back returns to the calendar.
+  - Tab reached the note only after four invisible stops inside the date field; the
+    date field, and the reminder time in Settings, are now one Tab stop each.
+  - On a 1366×768 laptop browser, or the desktop window at its minimum size, the
+    day's list began below the bottom edge, so an expense just saved was out of
+    sight. The entry form tightens on screens up to 820px tall.
+  - The desktop app's first start put the cursor under the empty server address;
+    sign-in now focuses the first empty field, on open and after a "missing"
+    message, and marks it.
+  - The sign-in page and Settings told every visitor that the administrator must put
+    installers in the server's `downloads` folder. With no installer, the sign-in
+    page leaves the card out and Settings says only that there is nothing to
+    download yet; administrators still see where installers go.
+  - Keyboard hints (`Alt` + số, Enter / Esc) no longer show on touch screens.
+  - The delete button in the day list has a tooltip.
+  - Weekday names sit over the day numbers, so a wide window no longer makes a date
+    look as if it belongs to the column beside it.
 - **Phones and other touch screens.** The delete button in the day list was only
   revealed by hovering, so a phone could not see it; it now always shows on a touch
   screen. Buttons, category chips and the view switcher grow to a 44px target there,
