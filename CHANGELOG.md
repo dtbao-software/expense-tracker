@@ -21,6 +21,9 @@ here.
   never opens `/mcp`. Only the token's SHA-256 is stored; a token does not expire,
   and a password change or reset ends every token of the account. Creating and
   revoking tokens is written to the change log. First tool: `list_categories`.
+- **Range totals.** `GET /api/stats/days/{from}/{to}` (at most 366 days),
+  `/api/stats/months/{from}/{to}` and `/api/stats/categories/{from}/{to}` add up
+  the account's spending per day, per month and per category over a date range.
 
 ### Changed
 

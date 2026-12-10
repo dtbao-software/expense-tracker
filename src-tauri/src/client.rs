@@ -471,6 +471,11 @@ mod tests {
         assert!(api_path_allowed("/api/suggestions"));
         assert!(api_path_allowed("/api/admin/audit"));
         assert!(api_path_allowed("/api/admin/audit/before/12"));
+        assert!(api_path_allowed("/api/stats/days/2026-01-01/2026-12-31"));
+        assert!(api_path_allowed("/api/stats/months/2026-01-01/2026-12-31"));
+        assert!(api_path_allowed(
+            "/api/stats/categories/2026-11-01/2026-11-30"
+        ));
         for bad in [
             "/downloads/x.exe",
             "api/months",

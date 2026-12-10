@@ -891,3 +891,101 @@ async fn amounts_logged_three_times_come_back_as_suggestions() {
         .await;
     assert_eq!(r.json, json!([]));
 }
+
+#[tokio::test]
+async fn stats_total_a_range_per_day_month_and_category() {
+    let h = Harness::new();
+    let an = h.token("an", PW).await;
+    let admin = h.token("admin", PW).await;
+    let cat = h.first_category(&an).await;
+    for (amount, day) in [
+        (30_000, "2026-10-31"),
+        (20_000, "2026-11-01"),
+        (5_000, "2026-11-01"),
+    ] {
+        let r = h
+            .send(
+                Method::POST,
+                "/api/expenses",
+                Auth::Bearer(&an),
+                Some(json!({ "amount": amount, "categoryId": cat, "spentOn": day })),
+            )
+            .await;
+        assert_eq!(r.status, StatusCode::CREATED, "{:?}", r.json);
+    }
+
+    let r = h
+        .send(
+            Method::GET,
+            "/api/stats/days/2026-10-01/2026-11-30",
+            Auth::Bearer(&an),
+            None,
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::OK);
+    assert_eq!(
+        r.json,
+        json!([
+            { "period": "2026-10-31", "total": 30_000 },
+            { "period": "2026-11-01", "total": 25_000 }
+        ])
+    );
+
+    let r = h
+        .send(
+            Method::GET,
+            "/api/stats/months/2026-01-01/2026-12-31",
+            Auth::Bearer(&an),
+            None,
+        )
+        .await;
+    assert_eq!(
+        r.json,
+        json!([
+            { "period": "2026-10", "total": 30_000 },
+            { "period": "2026-11", "total": 25_000 }
+        ])
+    );
+
+    let r = h
+        .send(
+            Method::GET,
+            "/api/stats/categories/2026-11-01/2026-11-30",
+            Auth::Bearer(&an),
+            None,
+        )
+        .await;
+    assert_eq!(r.json[0]["categoryId"], cat);
+    assert_eq!(r.json[0]["total"], 25_000);
+
+    // Another account sees none of it.
+    let r = h
+        .send(
+            Method::GET,
+            "/api/stats/days/2026-10-01/2026-11-30",
+            Auth::Bearer(&admin),
+            None,
+        )
+        .await;
+    assert_eq!(r.json, json!([]));
+
+    // Bad ranges are 400s in Vietnamese; no session is a 401.
+    for uri in [
+        "/api/stats/days/2026-11-30/2026-10-01",
+        "/api/stats/days/2025-01-01/2026-12-31",
+        "/api/stats/months/2026-13-01/2026-12-31",
+    ] {
+        let r = h.send(Method::GET, uri, Auth::Bearer(&an), None).await;
+        assert_eq!(r.status, StatusCode::BAD_REQUEST, "{uri}");
+        assert!(!error_text(&r).is_empty());
+    }
+    let r = h
+        .send(
+            Method::GET,
+            "/api/stats/days/2026-10-01/2026-11-30",
+            Auth::None,
+            None,
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::UNAUTHORIZED);
+}

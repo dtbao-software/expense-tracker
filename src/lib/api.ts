@@ -37,6 +37,16 @@ export type DownloadEntry = { name: string; size: number };
 /** An amount this account keeps logging in one category (server: `FrequentAmount`). */
 export type FrequentAmount = { amount: number; categoryId: number; count: number };
 
+/** Total of one day (`YYYY-MM-DD`) or one month (`YYYY-MM`). */
+export type PeriodTotal = { period: string; total: number };
+
+export type CategoryTotal = {
+  categoryId: number;
+  categoryName: string;
+  categoryIcon: string;
+  total: number;
+};
+
 /**
  * True inside the Tauri desktop app, false in a browser. Both talk to the same
  * server; desktop-only features (tray, autostart, the global shortcut, the
@@ -119,6 +129,18 @@ export const deleteExpense = (id: number) => request<void>("DELETE", apiPath("ex
 
 /** Amounts logged at least 3 times in the last 60 days, most frequent first. */
 export const frequentAmounts = () => request<FrequentAmount[]>("GET", apiPath("suggestions"));
+
+/** Total per day over `from..=to` (`YYYY-MM-DD`, at most 366 days); empty days absent. */
+export const dayTotals = (from: string, to: string) =>
+  request<PeriodTotal[]>("GET", apiPath("stats", "days", from, to));
+
+/** Total per month over `from..=to`; empty months absent. */
+export const monthTotals = (from: string, to: string) =>
+  request<PeriodTotal[]>("GET", apiPath("stats", "months", from, to));
+
+/** Total per category over `from..=to`, largest first. */
+export const categoryTotals = (from: string, to: string) =>
+  request<CategoryTotal[]>("GET", apiPath("stats", "categories", from, to));
 
 export const listCategories = () => request<Category[]>("GET", apiPath("categories"));
 

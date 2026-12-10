@@ -12,7 +12,7 @@ use axum::routing::{get, post, put};
 use axum::{Json, Router};
 use expense_core::audit::{self, Actor};
 use expense_core::model::{check_password_strength, normalize_username};
-use expense_core::model::{AccessToken, AuditEntry, FrequentAmount};
+use expense_core::model::{AccessToken, AuditEntry, CategoryTotal, FrequentAmount, PeriodTotal};
 use expense_core::store;
 use expense_core::{Category, MonthData, User};
 use serde::{Deserialize, Serialize};
@@ -30,6 +30,9 @@ pub fn router() -> Router<AppState> {
         .route("/months/{year}/{month}", get(month))
         .route("/days/{date}/total", get(day_total))
         .route("/suggestions", get(suggestions))
+        .route("/stats/days/{from}/{to}", get(stats_days))
+        .route("/stats/months/{from}/{to}", get(stats_months))
+        .route("/stats/categories/{from}/{to}", get(stats_categories))
         .route("/expenses", post(add_expense))
         .route("/expenses/{id}", put(update_expense).delete(delete_expense))
         .route("/categories", get(list_categories).post(add_category))
@@ -345,6 +348,50 @@ async fn list_categories(
     let u = auth.user.id;
     Ok(Json(
         state.db(move |conn| store::all_categories(conn, u)).await?,
+    ))
+}
+
+// --- stats --------------------------------------------------------------------
+
+/// Total per day over `from..=to` (at most a year), for the spending chart.
+async fn stats_days(
+    State(state): State<AppState>,
+    auth: AuthUser,
+    Path((from, to)): Path<(String, String)>,
+) -> ApiResult<Json<Vec<PeriodTotal>>> {
+    let u = auth.user.id;
+    Ok(Json(
+        state
+            .db(move |conn| store::day_totals_between(conn, u, &from, &to))
+            .await?,
+    ))
+}
+
+/// Total per month over `from..=to`.
+async fn stats_months(
+    State(state): State<AppState>,
+    auth: AuthUser,
+    Path((from, to)): Path<(String, String)>,
+) -> ApiResult<Json<Vec<PeriodTotal>>> {
+    let u = auth.user.id;
+    Ok(Json(
+        state
+            .db(move |conn| store::month_totals_between(conn, u, &from, &to))
+            .await?,
+    ))
+}
+
+/// Total per category over `from..=to`, for the month comparison.
+async fn stats_categories(
+    State(state): State<AppState>,
+    auth: AuthUser,
+    Path((from, to)): Path<(String, String)>,
+) -> ApiResult<Json<Vec<CategoryTotal>>> {
+    let u = auth.user.id;
+    Ok(Json(
+        state
+            .db(move |conn| store::category_totals_between(conn, u, &from, &to))
+            .await?,
     ))
 }
 

@@ -6,8 +6,8 @@
 //! same contract the v0.1.0 desktop commands had.
 
 use crate::model::{
-    normalize_username, valid_date, AccessToken, Category, Expense, FrequentAmount, MonthData,
-    User, MAX_AMOUNT, SEED_CATEGORIES, TOKEN_LABEL_MAX,
+    normalize_username, valid_date, AccessToken, Category, CategoryTotal, Expense, FrequentAmount,
+    MonthData, PeriodTotal, User, MAX_AMOUNT, MAX_RANGE_DAYS, SEED_CATEGORIES, TOKEN_LABEL_MAX,
 };
 use rusqlite::{params, Connection, OptionalExtension};
 use std::collections::BTreeMap;
@@ -640,6 +640,109 @@ pub fn month_data(
     })
 }
 
+// --- ranges -------------------------------------------------------------------
+
+/// Check a `from..=to` date range and return its length in days (both ends counted).
+fn range_days(conn: &Connection, from: &str, to: &str) -> Result<i64, String> {
+    for d in [from, to] {
+        if !valid_date(d) {
+            return Err(format!("Ngày \"{d}\" không hợp lệ (định dạng YYYY-MM-DD)."));
+        }
+    }
+    if from > to {
+        return Err(format!(
+            "Khoảng ngày không hợp lệ: \"{from}\" ở sau \"{to}\"."
+        ));
+    }
+    conn.query_row(
+        "SELECT CAST(julianday(?2) - julianday(?1) AS INTEGER) + 1",
+        params![from, to],
+        |r| r.get(0),
+    )
+    .map_err(sql_err)
+}
+
+fn period_totals(
+    conn: &Connection,
+    user_id: i64,
+    from: &str,
+    to: &str,
+    period_len: usize,
+) -> Result<Vec<PeriodTotal>, String> {
+    let mut stmt = conn
+        .prepare(
+            "SELECT substr(spent_on, 1, ?4) AS period, SUM(amount_vnd) FROM expenses
+             WHERE user_id = ?1 AND spent_on BETWEEN ?2 AND ?3
+             GROUP BY period ORDER BY period",
+        )
+        .map_err(sql_err)?;
+    let rows = stmt
+        .query_map(params![user_id, from, to, period_len as i64], |r| {
+            Ok(PeriodTotal {
+                period: r.get(0)?,
+                total: r.get(1)?,
+            })
+        })
+        .map_err(sql_err)?;
+    rows.collect::<rusqlite::Result<Vec<_>>>().map_err(sql_err)
+}
+
+/// Total per day from `from` to `to` (both included, at most [`MAX_RANGE_DAYS`]),
+/// oldest first. Days with nothing spent are absent; the chart fills them with 0.
+pub fn day_totals_between(
+    conn: &Connection,
+    user_id: i64,
+    from: &str,
+    to: &str,
+) -> Result<Vec<PeriodTotal>, String> {
+    if range_days(conn, from, to)? > MAX_RANGE_DAYS {
+        return Err(format!("Khoảng ngày dài quá {MAX_RANGE_DAYS} ngày."));
+    }
+    period_totals(conn, user_id, from, to, 10)
+}
+
+/// Total per month (`YYYY-MM`) of the expenses from `from` to `to` (both included),
+/// oldest first. Months with nothing spent are absent.
+pub fn month_totals_between(
+    conn: &Connection,
+    user_id: i64,
+    from: &str,
+    to: &str,
+) -> Result<Vec<PeriodTotal>, String> {
+    range_days(conn, from, to)?;
+    period_totals(conn, user_id, from, to, 7)
+}
+
+/// Total per category from `from` to `to` (both included), largest first.
+/// Categories with nothing spent are absent.
+pub fn category_totals_between(
+    conn: &Connection,
+    user_id: i64,
+    from: &str,
+    to: &str,
+) -> Result<Vec<CategoryTotal>, String> {
+    range_days(conn, from, to)?;
+    let mut stmt = conn
+        .prepare(
+            "SELECT c.id, c.name, c.icon, SUM(e.amount_vnd) AS total
+             FROM expenses e JOIN categories c ON c.id = e.category_id
+             WHERE e.user_id = ?1 AND e.spent_on BETWEEN ?2 AND ?3
+             GROUP BY c.id ORDER BY total DESC, c.sort_order, c.id",
+        )
+        .map_err(sql_err)?;
+    let rows = stmt
+        .query_map(params![user_id, from, to], |r| {
+            Ok(CategoryTotal {
+                category_id: r.get(0)?,
+                category_name: r.get(1)?,
+                category_icon: r.get(2)?,
+                total: r.get(3)?,
+            })
+        })
+        .map_err(sql_err)?;
+    rows.collect::<rusqlite::Result<Vec<_>>>().map_err(sql_err)
+}
+
 /// Total spent on one day — the reminder's "did I log anything today?".
 pub fn day_total(conn: &Connection, user_id: i64, spent_on: &str) -> Result<i64, String> {
     if !valid_date(spent_on) {
@@ -971,6 +1074,76 @@ pub(crate) mod tests {
         assert_eq!(m.day_totals.get("2026-09-01"), None);
         assert_eq!(day_total(&conn, u, "2026-08-14").unwrap(), 80_000);
         assert_eq!(day_total(&conn, u, "2026-08-15").unwrap(), 0);
+    }
+
+    #[test]
+    fn range_totals_per_day_month_and_category() {
+        let conn = mem();
+        let a = user(&conn, "a");
+        let b = user(&conn, "b");
+        let food = category_id(&conn, a, "Ăn uống");
+        let travel = category_id(&conn, a, "Đi lại");
+        insert_expense(&conn, a, 30_000, food, "2026-01-31", "").unwrap();
+        insert_expense(&conn, a, 20_000, food, "2026-02-01", "").unwrap();
+        insert_expense(&conn, a, 5_000, travel, "2026-02-01", "").unwrap();
+        insert_expense(&conn, a, 100_000, travel, "2026-03-15", "").unwrap();
+        insert_expense(&conn, a, 7_000, food, "2026-04-01", "").unwrap(); // outside
+        let b_food = category_id(&conn, b, "Ăn uống");
+        insert_expense(&conn, b, 999, b_food, "2026-02-01", "").unwrap();
+
+        let days = day_totals_between(&conn, a, "2026-01-31", "2026-03-31").unwrap();
+        let pairs: Vec<(&str, i64)> = days.iter().map(|p| (p.period.as_str(), p.total)).collect();
+        assert_eq!(
+            pairs,
+            [
+                ("2026-01-31", 30_000),
+                ("2026-02-01", 25_000),
+                ("2026-03-15", 100_000)
+            ]
+        );
+
+        let months = month_totals_between(&conn, a, "2026-01-01", "2026-03-31").unwrap();
+        let pairs: Vec<(&str, i64)> = months
+            .iter()
+            .map(|p| (p.period.as_str(), p.total))
+            .collect();
+        assert_eq!(
+            pairs,
+            [
+                ("2026-01", 30_000),
+                ("2026-02", 25_000),
+                ("2026-03", 100_000)
+            ]
+        );
+
+        let cats = category_totals_between(&conn, a, "2026-02-01", "2026-03-31").unwrap();
+        let pairs: Vec<(&str, i64)> = cats
+            .iter()
+            .map(|c| (c.category_name.as_str(), c.total))
+            .collect();
+        assert_eq!(pairs, [("Đi lại", 105_000), ("Ăn uống", 20_000)]);
+
+        // One day, both ends included.
+        assert_eq!(
+            day_totals_between(&conn, a, "2026-02-01", "2026-02-01").unwrap()[0].total,
+            25_000
+        );
+        // A leap year fits, one more day does not.
+        assert!(day_totals_between(&conn, a, "2028-01-01", "2028-12-31").is_ok());
+        assert!(day_totals_between(&conn, a, "2026-01-01", "2027-01-02")
+            .unwrap_err()
+            .contains("366"));
+        // Months and categories take any length.
+        assert!(month_totals_between(&conn, a, "2020-01-01", "2026-12-31").is_ok());
+        // Bad or reversed ranges.
+        assert!(day_totals_between(&conn, a, "2026-02-30", "2026-03-01")
+            .unwrap_err()
+            .contains("không hợp lệ"));
+        assert!(
+            category_totals_between(&conn, a, "2026-03-01", "2026-02-01")
+                .unwrap_err()
+                .contains("ở sau")
+        );
     }
 
     #[test]
