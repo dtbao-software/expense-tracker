@@ -11,6 +11,65 @@ here.
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-10
+
+### Added
+
+- **"Thống kê" tab** (`#thong-ke`): spending as a bar chart over five ranges ending
+  with the month on screen: per day over 1, 3, 6 or 12 months, and per month over
+  12 months. Total, average and the biggest day or month above the chart; point at
+  or tap a bar, or walk them with the arrow keys, to read its day and amount. The
+  last range picked is remembered.
+- **Month comparison** under the chart: this month against last month in amount and
+  percent, whole month against whole month, and while the month is running also the
+  same days of last month (1st to today, or to its last day if shorter), plus every
+  category's change on that basis. Changes say "Tăng"/"Giảm" as well as being red
+  or green.
+- **`/mcp`: the expense book for AI assistants.** The server now answers the Model
+  Context Protocol (Streamable HTTP, stateless) at `/mcp`, so Claude Code or Claude
+  Desktop can read the account's data. It is opened by a **personal access token**
+  (`Authorization: Bearer qlct_…`), created, listed and revoked at
+  `/api/account/tokens`. A token opens `/mcp` only, never `/api`; a login session
+  never opens `/mcp`. Only the token's SHA-256 is stored; a token does not expire,
+  and a password change or reset ends every token of the account. Creating and
+  revoking tokens is written to the change log.
+- **Bank statement reconciliation over MCP.** Read tools `list_categories`,
+  `list_expenses`, `daily_totals`, `monthly_totals`, and `reconcile_statement`:
+  given the debit lines of a bank statement, it matches each line to an expense of
+  the same amount on the same day, then up to `day_window` days apart (default 1),
+  and reports the lines missing from the book, the expenses missing from the
+  statement (cash, another card, a typo) and each day whose totals differ. The
+  statement is not stored. Claude reads the statement file itself, so any bank's
+  format works.
+- **Fixing the book over MCP.** `add_expense`, `update_expense` (changes only the
+  fields given) and `delete_expense` apply the app's own rules and write the change
+  log; the admin log marks those rows "trợ lý AI (MCP)".
+- **Monthly bank statement reminder.** From a day of the month chosen in Settings
+  ("Đối chiếu sao kê", 1-28, default the 1st, on by default), a quiet strip above
+  the calendar and the Stats tab asks to get last month's bank statement and have
+  Claude compare it with the book. "Đã đối chiếu" ends it for that month; "Để sau"
+  hides it until the app is opened again. It never takes the focus. The desktop
+  app also raises one system notification per month on each PC, without opening
+  its window.
+- **"Kết nối Claude (MCP)" in Settings.** Create a token with a name, copy it and a
+  ready `claude mcp add --transport http chitieu <server>/mcp --header …` command
+  (shown once), see when each token was last used, and revoke it with a second
+  press.
+- **Range totals.** `GET /api/stats/days/{from}/{to}` (at most 366 days),
+  `/api/stats/months/{from}/{to}` and `/api/stats/categories/{from}/{to}` add up
+  the account's spending per day, per month and per category over a date range.
+
+### Fixed
+
+- **Whole tens of millions lost a zero in compact amounts**: 10.000.000 ₫ read
+  "1tr" (and 20.000.000 ₫ "2tr") in the calendar cells; now "10tr", "20tr".
+
+### Changed
+
+- **Database schema version 3** adds the `access_tokens` table. An older database
+  is upgraded in place on start. A 0.5.0 server refuses a version-3 file, so the
+  server cannot be rolled back to 0.5.0 once this one has opened the database.
+
 ## [0.5.0] - 2026-11-25
 
 ### Added

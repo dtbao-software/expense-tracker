@@ -12,7 +12,7 @@ use axum::routing::{get, post, put};
 use axum::{Json, Router};
 use expense_core::audit::{self, Actor};
 use expense_core::model::{check_password_strength, normalize_username};
-use expense_core::model::{AuditEntry, FrequentAmount};
+use expense_core::model::{AccessToken, AuditEntry, CategoryTotal, FrequentAmount, PeriodTotal};
 use expense_core::store;
 use expense_core::{Category, MonthData, User};
 use serde::{Deserialize, Serialize};
@@ -30,6 +30,9 @@ pub fn router() -> Router<AppState> {
         .route("/months/{year}/{month}", get(month))
         .route("/days/{date}/total", get(day_total))
         .route("/suggestions", get(suggestions))
+        .route("/stats/days/{from}/{to}", get(stats_days))
+        .route("/stats/months/{from}/{to}", get(stats_months))
+        .route("/stats/categories/{from}/{to}", get(stats_categories))
         .route("/expenses", post(add_expense))
         .route("/expenses/{id}", put(update_expense).delete(delete_expense))
         .route("/categories", get(list_categories).post(add_category))
@@ -37,6 +40,8 @@ pub fn router() -> Router<AppState> {
             "/categories/{id}",
             put(update_category).delete(delete_category),
         )
+        .route("/account/tokens", get(list_tokens).post(create_token))
+        .route("/account/tokens/{id}", axum::routing::delete(revoke_token))
         .route("/settings", get(get_settings))
         .route("/settings/{key}", put(set_setting))
         .route("/admin/users", get(list_users).post(create_user))
@@ -346,6 +351,50 @@ async fn list_categories(
     ))
 }
 
+// --- stats --------------------------------------------------------------------
+
+/// Total per day over `from..=to` (at most a year), for the spending chart.
+async fn stats_days(
+    State(state): State<AppState>,
+    auth: AuthUser,
+    Path((from, to)): Path<(String, String)>,
+) -> ApiResult<Json<Vec<PeriodTotal>>> {
+    let u = auth.user.id;
+    Ok(Json(
+        state
+            .db(move |conn| store::day_totals_between(conn, u, &from, &to))
+            .await?,
+    ))
+}
+
+/// Total per month over `from..=to`.
+async fn stats_months(
+    State(state): State<AppState>,
+    auth: AuthUser,
+    Path((from, to)): Path<(String, String)>,
+) -> ApiResult<Json<Vec<PeriodTotal>>> {
+    let u = auth.user.id;
+    Ok(Json(
+        state
+            .db(move |conn| store::month_totals_between(conn, u, &from, &to))
+            .await?,
+    ))
+}
+
+/// Total per category over `from..=to`, for the month comparison.
+async fn stats_categories(
+    State(state): State<AppState>,
+    auth: AuthUser,
+    Path((from, to)): Path<(String, String)>,
+) -> ApiResult<Json<Vec<CategoryTotal>>> {
+    let u = auth.user.id;
+    Ok(Json(
+        state
+            .db(move |conn| store::category_totals_between(conn, u, &from, &to))
+            .await?,
+    ))
+}
+
 #[derive(Deserialize)]
 struct CategoryBody {
     name: String,
@@ -406,6 +455,63 @@ async fn delete_category(
     let actor = Actor::user(&auth.user);
     state
         .db(move |conn| audit::remove_category(conn, &actor, u, id))
+        .await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+// --- access tokens (for /mcp) ----------------------------------------------
+
+async fn list_tokens(
+    State(state): State<AppState>,
+    auth: AuthUser,
+) -> ApiResult<Json<Vec<AccessToken>>> {
+    let u = auth.user.id;
+    Ok(Json(
+        state
+            .db(move |conn| store::list_access_tokens(conn, u))
+            .await?,
+    ))
+}
+
+#[derive(Deserialize)]
+struct TokenBody {
+    label: String,
+}
+
+#[derive(Serialize)]
+struct NewToken {
+    id: i64,
+    label: String,
+    /// The secret, shown this once; the server keeps only its digest.
+    token: String,
+}
+
+async fn create_token(
+    State(state): State<AppState>,
+    auth: AuthUser,
+    Json(body): Json<TokenBody>,
+) -> ApiResult<Json<NewToken>> {
+    let u = auth.user.id;
+    let actor = Actor::user(&auth.user);
+    let token = auth::new_access_token();
+    let hash = auth::token_hash(&token);
+    let label = body.label.trim().to_string();
+    let stored = label.clone();
+    let id = state
+        .db(move |conn| audit::create_access_token(conn, &actor, u, &hash, &stored))
+        .await?;
+    Ok(Json(NewToken { id, label, token }))
+}
+
+async fn revoke_token(
+    State(state): State<AppState>,
+    auth: AuthUser,
+    Path(id): Path<i64>,
+) -> ApiResult<StatusCode> {
+    let u = auth.user.id;
+    let actor = Actor::user(&auth.user);
+    state
+        .db(move |conn| audit::revoke_access_token(conn, &actor, u, id))
         .await?;
     Ok(StatusCode::NO_CONTENT)
 }

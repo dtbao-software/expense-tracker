@@ -57,6 +57,7 @@ export function AuditLogSection({ report }: { report: (e: unknown) => void }) {
                 {" · "}
                 {auditWho(e)}
                 {e.via === "cli" && " · dòng lệnh"}
+                {e.via === "mcp" && " · trợ lý AI (MCP)"}
               </p>
             </li>
           ))}

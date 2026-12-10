@@ -3,21 +3,27 @@
  * keyboard focus goes next. Kept free of the DOM so `pnpm test` runs them on Node.
  */
 
-export type View = "calendar" | "settings";
-
-const SETTINGS_HASH = "#cai-dat";
+export type View = "calendar" | "stats" | "settings";
 
 /**
- * The URL hash of a view. Settings gets one so that, in a browser, opening it adds
- * a history entry and Back returns to the calendar instead of leaving the app.
+ * The URL hash of each view. Stats and Settings get one so that, in a browser,
+ * opening them adds a history entry and Back returns to the calendar instead of
+ * leaving the app.
  */
+const HASHES: Record<View, string> = {
+  calendar: "",
+  stats: "#thong-ke",
+  settings: "#cai-dat",
+};
+
 export function hashForView(view: View): string {
-  return view === "settings" ? SETTINGS_HASH : "";
+  return HASHES[view];
 }
 
 /** The view a URL hash names; an empty or unknown hash is the calendar. */
 export function viewFromHash(hash: string): View {
-  return hash === SETTINGS_HASH ? "settings" : "calendar";
+  const found = (Object.keys(HASHES) as View[]).find((v) => HASHES[v] !== "" && HASHES[v] === hash);
+  return found ?? "calendar";
 }
 
 /** The first field, in form order, that still needs a value; null when all are filled. */

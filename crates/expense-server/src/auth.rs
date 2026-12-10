@@ -128,6 +128,23 @@ pub fn new_token() -> String {
     hex::encode(bytes)
 }
 
+/// Prefix of a personal access token, so one is recognisable in a config file
+/// and can never be mistaken for a session secret (those are bare hex).
+pub const ACCESS_TOKEN_PREFIX: &str = "qlct_";
+
+/// A fresh personal access token for `/mcp`.
+pub fn new_access_token() -> String {
+    format!("{ACCESS_TOKEN_PREFIX}{}", new_token())
+}
+
+/// The bearer secret of a request, from the `Authorization` header only (never a
+/// cookie: `/mcp` is for programs, not for the browser session).
+pub fn bearer_token(headers: &axum::http::HeaderMap) -> Option<String> {
+    let value = headers.get(AUTHORIZATION)?.to_str().ok()?;
+    let token = value.strip_prefix("Bearer ")?.trim();
+    (!token.is_empty()).then(|| token.to_string())
+}
+
 /// What the database stores for a token.
 pub fn token_hash(token: &str) -> String {
     hex::encode(Sha256::digest(token.as_bytes()))
@@ -149,19 +166,7 @@ pub fn clear_cookie(secure: bool) -> String {
 
 /// The session secret of a request: the bearer header first, else the cookie.
 fn request_token(parts: &Parts) -> Option<String> {
-    if let Some(value) = parts
-        .headers
-        .get(AUTHORIZATION)
-        .and_then(|v| v.to_str().ok())
-    {
-        if let Some(token) = value.strip_prefix("Bearer ") {
-            let token = token.trim();
-            if !token.is_empty() {
-                return Some(token.to_string());
-            }
-        }
-    }
-    cookie_token(&parts.headers)
+    bearer_token(&parts.headers).or_else(|| cookie_token(&parts.headers))
 }
 
 /// The session secret carried in the web app's cookie, if any.

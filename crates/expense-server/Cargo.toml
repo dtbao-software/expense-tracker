@@ -25,6 +25,7 @@ rpassword = "7"
 rust-embed = { version = "8", features = ["mime-guess"] }
 tokio-util = { version = "0.7", features = ["io"] }
 mdns-sd = "0.22"
+rmcp = { version = "3.13", default-features = false, features = ["server", "macros", "transport-streamable-http-server"] }
 
 [dev-dependencies]
 tower = { version = "0.5", features = ["util"] }

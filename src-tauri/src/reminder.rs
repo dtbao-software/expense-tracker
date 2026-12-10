@@ -9,7 +9,7 @@
 //! fired today" marker lives in this machine's client.json, so each PC reminds once.
 
 use crate::client::{self, CallError, Client};
-use chrono::{Local, NaiveDateTime, NaiveTime};
+use chrono::{Datelike, Local, NaiveDate, NaiveDateTime, NaiveTime};
 use serde_json::Value;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
@@ -21,6 +21,11 @@ use tauri_plugin_notification::NotificationExt;
 
 pub const KEY_TIME: &str = "reminder_time";
 pub const KEY_ENABLED: &str = "reminder_enabled";
+/// The monthly bank statement reminder; same keys and rule as
+/// `src/lib/statement-reminder.ts`, which drives the in-app strip.
+pub const KEY_STATEMENT_ENABLED: &str = "statement_reminder_enabled";
+pub const KEY_STATEMENT_DAY: &str = "statement_reminder_day";
+pub const KEY_STATEMENT_RECONCILED: &str = "statement_reconciled";
 
 const DEFAULT_TIME: &str = "20:00";
 /// How often the loop re-checks. A minute-granular reminder only needs 30 s.
@@ -77,6 +82,58 @@ pub fn should_remind(
     now.time() >= at
 }
 
+/// The month (`YYYY-MM`) whose bank statement is due for reconciling, or None.
+/// From the chosen day (1-28, default 1) last month is due until it is marked
+/// reconciled; "0" in the enabled key turns it off.
+pub fn statement_due(settings: &Value, today: NaiveDate) -> Option<String> {
+    let get = |key: &str| settings.get(key).and_then(Value::as_str);
+    if get(KEY_STATEMENT_ENABLED) == Some("0") {
+        return None;
+    }
+    // Leading digits, saturating, like the web's parseInt + clamp.
+    let digits: String = get(KEY_STATEMENT_DAY)
+        .unwrap_or("")
+        .trim()
+        .chars()
+        .take_while(char::is_ascii_digit)
+        .collect();
+    let day = if digits.is_empty() {
+        1
+    } else {
+        digits.parse::<u64>().unwrap_or(u64::MAX).clamp(1, 28) as u32
+    };
+    if today.day() < day {
+        return None;
+    }
+    let (y, m) = if today.month() == 1 {
+        (today.year() - 1, 12)
+    } else {
+        (today.year(), today.month() - 1)
+    };
+    let due = format!("{y:04}-{m:02}");
+    let done = get(KEY_STATEMENT_RECONCILED).unwrap_or("");
+    (done < due.as_str()).then_some(due)
+}
+
+/// The month to raise a system notification about now, or None: a due statement
+/// this machine has not notified about yet. Once per month per PC; the in-app
+/// strip keeps asking until it is marked reconciled.
+pub fn statement_notification(
+    settings: &Value,
+    today: NaiveDate,
+    last_fired: &str,
+) -> Option<String> {
+    statement_due(settings, today).filter(|due| due != last_fired)
+}
+
+/// `2026-11` -> `11/2026`
+fn month_name(ym: &str) -> String {
+    match (ym.get(0..4), ym.get(5..7)) {
+        (Some(y), Some(m)) => format!("{}/{y}", m.trim_start_matches('0')),
+        _ => ym.to_string(),
+    }
+}
+
 /// Start the polling loop. The first check runs immediately, which is what covers
 /// "the app started and the reminder time already went by".
 pub fn spawn(app: AppHandle) {
@@ -114,6 +171,23 @@ fn tick(app: &AppHandle) -> Result<(), String> {
         .map_err(|_| "khóa nhắc nhở bị hỏng".to_string())?;
 
     let settings = client::call_blocking(app, "GET", "/api/settings").map_err(server_error)?;
+
+    // The monthly statement reminder: a notification only, no window; it must not
+    // interrupt whatever the user is doing.
+    let marker = client.config().statement_reminder_fired;
+    if let Some(due) = statement_notification(&settings, now.date(), &marker) {
+        client.update(|c| c.statement_reminder_fired = due.clone())?;
+        let _ = app
+            .notification()
+            .builder()
+            .title("Expense Tracker")
+            .body(format!(
+                "Đến lúc đối chiếu sao kê tháng {}: tải sao kê từ ngân hàng rồi nhờ Claude so với sổ chi tiêu.",
+                month_name(&due)
+            ))
+            .show();
+    }
+
     let (enabled, at) = reminder_settings(&settings);
     let last = client.config().reminder_last_fired;
     // Ask the server for today's total only once the reminder could fire at all.
@@ -292,6 +366,72 @@ mod tests {
         assert_eq!(parse_hhmm("00:00"), NaiveTime::from_hms_opt(0, 0, 0));
         assert_eq!(parse_hhmm("23:59"), NaiveTime::from_hms_opt(23, 59, 0));
         assert_eq!(parse_hhmm(" 07:05 "), NaiveTime::from_hms_opt(7, 5, 0));
+    }
+
+    fn day(s: &str) -> NaiveDate {
+        NaiveDate::parse_from_str(s, "%Y-%m-%d").unwrap()
+    }
+
+    #[test]
+    fn the_statement_is_due_from_the_chosen_day_until_reconciled() {
+        let none = serde_json::json!({});
+        assert_eq!(
+            statement_due(&none, day("2026-12-01")),
+            Some("2026-11".into())
+        );
+        let fifth = serde_json::json!({ "statement_reminder_day": "5" });
+        assert_eq!(statement_due(&fifth, day("2026-12-04")), None);
+        assert_eq!(
+            statement_due(&fifth, day("2026-12-05")),
+            Some("2026-11".into())
+        );
+        let done = serde_json::json!({ "statement_reconciled": "2026-11" });
+        assert_eq!(statement_due(&done, day("2026-12-20")), None);
+        assert_eq!(
+            statement_due(&done, day("2027-01-01")),
+            Some("2026-12".into())
+        );
+        let off = serde_json::json!({ "statement_reminder_enabled": "0" });
+        assert_eq!(statement_due(&off, day("2026-12-20")), None);
+        // Clamped to 1-28 like the app; junk is the 1st.
+        let late = serde_json::json!({ "statement_reminder_day": "31" });
+        assert_eq!(
+            statement_due(&late, day("2027-02-28")),
+            Some("2027-01".into())
+        );
+        // Parsed like the web (leading digits, saturating) so both agree.
+        let digits = serde_json::json!({ "statement_reminder_day": "5abc" });
+        assert_eq!(statement_due(&digits, day("2026-12-04")), None);
+        let huge = serde_json::json!({ "statement_reminder_day": "99999999999" });
+        assert_eq!(statement_due(&huge, day("2026-12-27")), None);
+        assert_eq!(
+            statement_due(&huge, day("2026-12-28")),
+            Some("2026-11".into())
+        );
+        let junk = serde_json::json!({ "statement_reminder_day": "x" });
+        assert_eq!(
+            statement_due(&junk, day("2026-12-01")),
+            Some("2026-11".into())
+        );
+    }
+
+    #[test]
+    fn the_statement_notification_fires_once_per_month_per_machine() {
+        let none = serde_json::json!({});
+        assert_eq!(
+            statement_notification(&none, day("2026-12-01"), ""),
+            Some("2026-11".into())
+        );
+        // Already shown on this PC for that month: quiet.
+        assert_eq!(
+            statement_notification(&none, day("2026-12-02"), "2026-11"),
+            None
+        );
+        // Next month asks again.
+        assert_eq!(
+            statement_notification(&none, day("2027-01-01"), "2026-11"),
+            Some("2026-12".into())
+        );
     }
 
     #[test]

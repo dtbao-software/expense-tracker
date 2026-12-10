@@ -4,16 +4,16 @@ category: data
 order: 1
 purpose: Every table, constraint, index and seed row of the server database, how a v0.1.0 file is recognised, and the schema version.
 status: active
-updated: 2026-11-24
+updated: 2026-12-10
 source: crates/expense-core/src/store.rs, crates/expense-core/src/audit.rs, crates/expense-core/src/model.rs:75-85, crates/expense-core/src/legacy.rs:167-187, crates/expense-server/src/cli.rs:91-100
 confidence: confirmed
 verified_at: 2026-11-24
-keywords: audit_log, users, sessions, categories, expenses, settings, user_id, token_hash, expires_at, amount_vnd, spent_on, idx_expenses_user_day, idx_sessions_user, init_schema, SCHEMA_VERSION, user_version, is_legacy, server.db, SEED_CATEGORIES, COLLATE NOCASE, ON DELETE CASCADE
+keywords: audit_log, access_tokens, idx_access_tokens_user, users, sessions, categories, expenses, settings, user_id, token_hash, expires_at, amount_vnd, spent_on, idx_expenses_user_day, idx_sessions_user, init_schema, SCHEMA_VERSION, user_version, is_legacy, server.db, SEED_CATEGORIES, COLLATE NOCASE, ON DELETE CASCADE
 ---
 
 # SQLite Schema (Server, Multi-User)
 
-> Five tables in `server.db` — `users`, `sessions`, and per-user `categories`, `expenses`, `settings` — created idempotently on every open, plus the append-only `audit_log` (schema version 2), stamped `PRAGMA user_version = 2`, with WAL journaling.
+> Five tables in `server.db` — `users`, `sessions`, and per-user `categories`, `expenses`, `settings` — created idempotently on every open, plus the append-only `audit_log` (version 2) and `access_tokens` (version 3), stamped `PRAGMA user_version = 3`, with WAL journaling.
 
 ## Where the file lives
 
@@ -68,6 +68,12 @@ Then `PRAGMA user_version = SCHEMA_VERSION` (1). A v0.1.0 file has 0.
 **audit_log** (version 2) — no foreign keys, append-only through two
 `RAISE(ABORT)` triggers; see [audit-log](audit-log.md).
 
+**access_tokens** (version 3) — `id` PK; `user_id` → `users(id)` ON DELETE
+CASCADE; `token_hash` TEXT NOT NULL UNIQUE (SHA-256 of the `qlct_…` secret);
+`label` TEXT NOT NULL; `created_at`; `last_used_at` TEXT NULL. Index
+`idx_access_tokens_user(user_id)`. Deleted with the sessions by
+`set_password_hash`. See [mcp-server](../behavior/mcp-server.md).
+
 ## What the schema does and does not enforce
 
 - **Ownership is enforced in queries, not by the schema.** Nothing stops an
@@ -97,13 +103,15 @@ reading (see [settings-store](settings-store.md)).
 |---|---|---|
 | 1 (0.2.0) | the five tables | — |
 | 2 | `audit_log` + triggers | additive: `init_schema` creates them on open, then stamps 2 |
+| 3 | `access_tokens` | additive, same way; stamps 3. A 0.5.0 server refuses a v3 file |
 
 `open` reads `user_version` and refuses a **newer** file; an older one is upgraded
 by `init_schema`. 🟡 A 0.2.0 server (which never reads the version) will still
 open a version-2 file; it ignores `audit_log`, so changes it makes go unlogged.
 The first non-additive change needs a real step-by-step upgrade. The v0.1.0 →
 0.2.0 move is not a migration of the file in place: it is a one-time import into
-an account. Tested by `a_version_1_file_gains_the_log_and_is_stamped_2`,
+an account. Tested by `a_version_1_file_gains_the_log_and_is_stamped_current`,
+`a_version_2_file_gains_access_tokens_and_keeps_its_rows`,
 `open_refuses_a_file_from_a_newer_server`.
 
 ## History — the v0.1.0 desktop schema

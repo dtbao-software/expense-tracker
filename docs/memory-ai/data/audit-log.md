@@ -4,11 +4,11 @@ category: data
 order: 6
 purpose: The append-only change log on the server - its table, what writes it, what it records, how atomicity and append-only are enforced, and who can read it.
 status: active
-updated: 2026-11-24
+updated: 2026-12-10
 source: crates/expense-core/src/audit.rs, crates/expense-core/src/store.rs, crates/expense-core/src/model.rs, crates/expense-server/src/api.rs, crates/expense-server/src/cli.rs, crates/expense-server/tests/api.rs, src/components/AuditLog.tsx, src/lib/format.ts
 confidence: confirmed
 verified_at: 2026-11-24
-keywords: audit_log, audit_log_no_update, audit_log_no_delete, AuditEntry, Actor, VIA_API, VIA_CLI, UNAUDITED_SETTINGS, last_category_id, PAGE_SIZE, store::atomic, SAVEPOINT atomic_unit, audit::record, audit::list, expense.add, expense.delete, category.add, category.update, category.delete, setting.set, password.change, user.create, user.password_reset, import.legacy, AuditLogSection, auditTime, auditWho
+keywords: audit_log, audit_log_no_update, audit_log_no_delete, AuditEntry, Actor, VIA_API, VIA_CLI, VIA_MCP, Actor::mcp, token.create, token.revoke, UNAUDITED_SETTINGS, last_category_id, PAGE_SIZE, store::atomic, SAVEPOINT atomic_unit, audit::record, audit::list, expense.add, expense.delete, category.add, category.update, category.delete, setting.set, password.change, user.create, user.password_reset, import.legacy, AuditLogSection, auditTime, auditWho
 ---
 
 # Audit Log (Nhật ký thay đổi)
@@ -54,7 +54,12 @@ Handlers and CLI commands forward to these, never to the raw store writers.
 | `create_user` | `user.create` | `Tạo tài khoản an[ (quản trị)]` |
 | `import_legacy` | `import.legacy` | counts of expenses / categories / settings brought over |
 
-`Actor::user(&User)` (via `api`) or `Actor::cli()` (`CLI (máy chủ)`, via `cli`).
+| `create_access_token` | `token.create` | `Tạo token MCP "Claude"` |
+| `revoke_access_token` | `token.revoke` | `Thu hồi token MCP "Claude"` |
+
+`Actor::user(&User)` (via `api`), `Actor::mcp(&User)` (the token's owner acting
+through [MCP](../behavior/mcp-server.md), via `mcp`, shown as "trợ lý AI (MCP)")
+or `Actor::cli()` (`CLI (máy chủ)`, via `cli`).
 Not logged: sign-ins, sessions, expired-session cleanup.
 
 ## `store::atomic`

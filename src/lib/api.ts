@@ -37,6 +37,16 @@ export type DownloadEntry = { name: string; size: number };
 /** An amount this account keeps logging in one category (server: `FrequentAmount`). */
 export type FrequentAmount = { amount: number; categoryId: number; count: number };
 
+/** Total of one day (`YYYY-MM-DD`) or one month (`YYYY-MM`). */
+export type PeriodTotal = { period: string; total: number };
+
+export type CategoryTotal = {
+  categoryId: number;
+  categoryName: string;
+  categoryIcon: string;
+  total: number;
+};
+
 /**
  * True inside the Tauri desktop app, false in a browser. Both talk to the same
  * server; desktop-only features (tray, autostart, the global shortcut, the
@@ -120,6 +130,18 @@ export const deleteExpense = (id: number) => request<void>("DELETE", apiPath("ex
 /** Amounts logged at least 3 times in the last 60 days, most frequent first. */
 export const frequentAmounts = () => request<FrequentAmount[]>("GET", apiPath("suggestions"));
 
+/** Total per day over `from..=to` (`YYYY-MM-DD`, at most 366 days); empty days absent. */
+export const dayTotals = (from: string, to: string) =>
+  request<PeriodTotal[]>("GET", apiPath("stats", "days", from, to));
+
+/** Total per month over `from..=to`; empty months absent. */
+export const monthTotals = (from: string, to: string) =>
+  request<PeriodTotal[]>("GET", apiPath("stats", "months", from, to));
+
+/** Total per category over `from..=to`, largest first. */
+export const categoryTotals = (from: string, to: string) =>
+  request<CategoryTotal[]>("GET", apiPath("stats", "categories", from, to));
+
 export const listCategories = () => request<Category[]>("GET", apiPath("categories"));
 
 export const addCategory = async (name: string, icon?: string) =>
@@ -181,6 +203,25 @@ export const createUser = async (username: string, password: string, isAdmin: bo
 export const resetUserPassword = (id: number, password: string) =>
   request<void>("POST", apiPath("admin", "users", id, "password"), { password });
 
+/** A personal access token for `/mcp` (server: `AccessToken`); never the secret. */
+export type AccessToken = {
+  id: number;
+  label: string;
+  createdAt: string;
+  lastUsedAt: string | null;
+};
+
+/** A token right after creation: the only time its secret is known. */
+export type NewAccessToken = { id: number; label: string; token: string };
+
+export const listAccessTokens = () => request<AccessToken[]>("GET", apiPath("account", "tokens"));
+
+export const createAccessToken = (label: string) =>
+  request<NewAccessToken>("POST", apiPath("account", "tokens"), { label });
+
+export const revokeAccessToken = (id: number) =>
+  request<void>("DELETE", apiPath("account", "tokens", id));
+
 /** One change-log row (server: `AuditEntry`). */
 export type AuditEntry = {
   id: number;
@@ -190,7 +231,7 @@ export type AuditEntry = {
   ownerName: string | null;
   action: string;
   summary: string;
-  via: "api" | "cli";
+  via: "api" | "cli" | "mcp";
 };
 
 /** Rows per page of the change log (server: `audit::PAGE_SIZE`). */

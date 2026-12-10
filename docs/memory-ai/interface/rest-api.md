@@ -4,11 +4,11 @@ category: interface
 order: 5
 purpose: Every route under /api with method, auth requirement, body, success status and failure statuses, plus the error shape shared by web and desktop.
 status: active
-updated: 2026-11-24
+updated: 2026-12-10
 source: crates/expense-server/src/api.rs, crates/expense-server/src/error.rs, crates/expense-server/src/auth.rs, crates/expense-server/src/downloads.rs:19-69, crates/expense-core/src/model.rs:7-74, src/lib/api.ts:100-202, crates/expense-server/tests/api.rs, crates/expense-server/tests/hardening.rs
 confidence: confirmed
 verified_at: 2026-11-24
-keywords: json_errors, /api/health, /api/auth/login, /api/auth/logout, /api/auth/me, /api/auth/password, /api/months, /api/days, /api/expenses, /api/categories, /api/settings, /api/admin/users, /api/admin/audit, /api/suggestions, /api/downloads, ApiError, from_store, error JSON, client desktop, 401, 403, 404, 409, 429
+keywords: json_errors, /api/health, /api/auth/login, /api/auth/logout, /api/auth/me, /api/auth/password, /api/months, /api/days, /api/expenses, /api/categories, /api/settings, /api/admin/users, /api/admin/audit, /api/suggestions, /api/stats, /api/account/tokens, /api/downloads, ApiError, from_store, error JSON, client desktop, 401, 403, 404, 409, 429
 ---
 
 # REST API Contract
@@ -40,10 +40,16 @@ a session, 403 otherwise).
 | `PUT /expenses/{id}` | user | `{ amount, categoryId, spentOn, note? }` | 204; same checks as `POST`; another user's id → 404 "Không tìm thấy khoản chi cần sửa." |
 | `DELETE /expenses/{id}` | user | — | 204 |
 | `GET /suggestions` | user | — | 200 `[{ amount, categoryId, count }]` — [frequent-amount-suggestions](../behavior/frequent-amount-suggestions.md) |
+| `GET /stats/days/{from}/{to}` | user | — | 200 `[{ period: "YYYY-MM-DD", total }]`, ≤ 366 days, empty days absent — [stats-view](../behavior/stats-view.md) |
+| `GET /stats/months/{from}/{to}` | user | — | 200 `[{ period: "YYYY-MM", total }]` |
+| `GET /stats/categories/{from}/{to}` | user | — | 200 `[{ categoryId, categoryName, categoryIcon, total }]`, largest first; bad/reversed dates → 400 |
 | `GET /categories` | user | — | 200 `Category[]` ordered `sort_order, id` |
 | `POST /categories` | user | `{ name, icon? }` | 201 `{ id }` |
 | `PUT /categories/{id}` | user | `{ name, icon? }` | 204 |
 | `DELETE /categories/{id}` | user | — | 204 |
+| `GET /account/tokens` | user | — | 200 `[{ id, label, createdAt, lastUsedAt }]` newest first — [mcp-server](../behavior/mcp-server.md) |
+| `POST /account/tokens` | user | `{ label }` | 200 `{ id, label, token }` (secret shown once) |
+| `DELETE /account/tokens/{id}` | user | — | 204; another user's id → 404 |
 | `GET /settings` | user | — | 200 `{ [key]: value }` |
 | `PUT /settings/{key}` | user | `{ value }` | 204 (upsert) |
 | `GET /admin/users` | admin | — | 200 `User[]` ordered by id |

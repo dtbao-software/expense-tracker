@@ -27,6 +27,9 @@ pub struct ClientConfig {
     /// The reminder's "already fired today" marker. Kept per machine, not per
     /// account: each PC reminds once a day on its own.
     pub reminder_last_fired: String,
+    /// The month (`YYYY-MM`) whose bank statement this machine last raised a
+    /// notification about; per machine like the marker above.
+    pub statement_reminder_fired: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -471,6 +474,13 @@ mod tests {
         assert!(api_path_allowed("/api/suggestions"));
         assert!(api_path_allowed("/api/admin/audit"));
         assert!(api_path_allowed("/api/admin/audit/before/12"));
+        assert!(api_path_allowed("/api/stats/days/2026-01-01/2026-12-31"));
+        assert!(api_path_allowed("/api/stats/months/2026-01-01/2026-12-31"));
+        assert!(api_path_allowed(
+            "/api/stats/categories/2026-11-01/2026-11-30"
+        ));
+        assert!(api_path_allowed("/api/account/tokens"));
+        assert!(api_path_allowed("/api/account/tokens/12"));
         for bad in [
             "/downloads/x.exe",
             "api/months",
@@ -507,9 +517,20 @@ mod tests {
                 is_admin: true,
             }),
             reminder_last_fired: "2026-11-24".into(),
+            statement_reminder_fired: "2026-10".into(),
         };
         save_config(&path, &config).unwrap();
         assert_eq!(load_config(&path), config);
+
+        // A file written before the statement reminder existed still loads.
+        std::fs::write(
+            &path,
+            r#"{"serverUrl":"http://chitieu.local","reminderLastFired":"2026-11-24"}"#,
+        )
+        .unwrap();
+        let old = load_config(&path);
+        assert_eq!(old.reminder_last_fired, "2026-11-24");
+        assert_eq!(old.statement_reminder_fired, "");
 
         std::fs::write(&path, "{ not json").unwrap();
         assert_eq!(load_config(&path), ClientConfig::default());

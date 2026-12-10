@@ -10,6 +10,9 @@ import ExpenseForm from "@/components/ExpenseForm";
 import Login from "@/components/Login";
 import MonthSummary from "@/components/MonthSummary";
 import Settings from "@/components/Settings";
+import MonthCompare from "@/components/MonthCompare";
+import StatementBanner from "@/components/StatementBanner";
+import StatsView from "@/components/StatsView";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -17,7 +20,10 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 
 const EMPTY: MonthData = { expenses: [], dayTotals: {}, monthTotal: 0 };
 
-const VIEWS: View[] = ["calendar", "settings"];
+const VIEWS: View[] = ["calendar", "stats", "settings"];
+
+/** What the browser tab says for each view besides the calendar. */
+const VIEW_TITLE: Partial<Record<View, string>> = { stats: "Thống kê", settings: "Cài đặt" };
 
 /** The page title in index.html; a view prefixes its own name to it. */
 const APP_TITLE = "Expense Tracker";
@@ -170,7 +176,8 @@ function Shell({ user, onLoggedOut }: { user: User; onLoggedOut: () => void }) {
 
   // The browser tab names the view, so a tab left on Settings reads as such.
   useEffect(() => {
-    document.title = view === "settings" ? `Cài đặt — ${APP_TITLE}` : APP_TITLE;
+    const name = VIEW_TITLE[view];
+    document.title = name ? `${name} — ${APP_TITLE}` : APP_TITLE;
     return () => {
       document.title = APP_TITLE;
     };
@@ -331,16 +338,19 @@ function Shell({ user, onLoggedOut }: { user: User; onLoggedOut: () => void }) {
       {/* One header row: where you are on the left, where you can go on the right.
           The app name already sits in the window's title bar. */}
       <header className="flex min-h-9 shrink-0 flex-wrap items-center justify-between gap-x-4 gap-y-2">
-        {view === "calendar" ? (
+        {view !== "settings" ? (
           <MonthNav year={year} month={month} onShift={shiftMonth} onToday={goToday} />
         ) : (
           <h1 className="font-display text-xl font-semibold">Cài đặt</h1>
         )}
         <TabsList segment={VIEWS.indexOf(view)} segments={VIEWS.length} aria-label="Điều hướng">
           <TabsTrigger value="calendar">Lịch chi tiêu</TabsTrigger>
+          <TabsTrigger value="stats">Thống kê</TabsTrigger>
           <TabsTrigger value="settings">Cài đặt</TabsTrigger>
         </TabsList>
       </header>
+
+      <StatementBanner refreshKey={view} />
 
       {error && (
         <Alert variant="destructive" className="shrink-0">
@@ -401,6 +411,12 @@ function Shell({ user, onLoggedOut }: { user: User; onLoggedOut: () => void }) {
             restoring={restoring}
           />
         </aside>
+      </TabsContent>
+
+      <TabsContent value="stats" tabIndex={-1} className="min-[900px]:min-h-0 min-[900px]:flex-1 min-[900px]:overflow-y-auto">
+        <StatsView year={year} month={month} today={todayKey()}>
+          <MonthCompare year={year} month={month} today={todayKey()} />
+        </StatsView>
       </TabsContent>
 
       <TabsContent value="settings" tabIndex={-1} className="flex flex-col min-[900px]:min-h-0 min-[900px]:flex-1">
