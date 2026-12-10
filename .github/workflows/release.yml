@@ -44,6 +44,7 @@ jobs:
 
       - uses: actions/upload-artifact@v4
         with:
+          retention-days: 1
           name: release-notes
           path: release-notes.md
 
@@ -84,6 +85,7 @@ jobs:
 
       - uses: actions/upload-artifact@v4
         with:
+          retention-days: 1
           name: desktop-windows
           path: target/release/bundle/nsis/*-setup.exe
           if-no-files-found: error
@@ -128,6 +130,7 @@ jobs:
 
       - uses: actions/upload-artifact@v4
         with:
+          retention-days: 1
           name: desktop-linux
           path: |
             target/release/bundle/deb/*.deb
@@ -198,6 +201,7 @@ jobs:
 
       - uses: actions/upload-artifact@v4
         with:
+          retention-days: 1
           name: server-${{ matrix.platform }}
           path: |
             expense-server-*.tar.gz

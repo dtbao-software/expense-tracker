@@ -11,6 +11,11 @@ here.
 
 ## [Unreleased]
 
+### Changed
+
+- CI artifacts expire after 7 days and release build artifacts after 1 day, so old
+  copies no longer fill the repository's artifact storage quota and block a release.
+
 ## [0.6.0] - 2026-12-10
 
 ### Added
