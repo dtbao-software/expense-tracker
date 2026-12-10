@@ -7,15 +7,18 @@
 //! Matching is by amount, one line to one expense:
 //! 1. same amount, same day;
 //! 2. then same amount up to `day_window` days apart, nearest first, the ledger
-//!    day before the bank day preferred (a card payment posts a day or two late).
+//!    day before the bank day preferred (a card payment posts a day or two late);
+//! 3. then, for a line still unmatched, an augmenting path: a neighbour that took
+//!    its only candidate moves to another of its own, so as many lines as
+//!    possible pair up (maximum matching).
 //!
 //! What is left is the answer: bank lines with no expense (probably forgotten in
 //! the book), expenses with no bank line (cash, another card, or a mistake), and
 //! each day whose two totals differ.
 
-use crate::model::{valid_date, Expense};
+use crate::model::{valid_date, Expense, MAX_AMOUNT, MAX_RANGE_DAYS};
 use serde::{Deserialize, Serialize};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 
 /// One debit of the bank statement, normalised by the caller.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -131,6 +134,12 @@ pub fn statement_range(
                 i + 1
             ));
         }
+        if l.amount > MAX_AMOUNT {
+            return Err(format!(
+                "Dòng {}: số tiền vượt quá giới hạn 999.999.999.999 ₫.",
+                i + 1
+            ));
+        }
     }
     let from = lines
         .iter()
@@ -142,6 +151,12 @@ pub fn statement_range(
         .map(|l| l.date.as_str())
         .max()
         .unwrap_or_default();
+    let span = day_number(to).unwrap_or(0) - day_number(from).unwrap_or(0) + 1;
+    if span > MAX_RANGE_DAYS {
+        return Err(format!(
+            "Sao kê dài quá {MAX_RANGE_DAYS} ngày; hãy đối chiếu từng phần."
+        ));
+    }
     Ok((from.to_string(), to.to_string()))
 }
 
@@ -149,6 +164,33 @@ pub fn statement_range(
 /// day before the bank day comes first.
 fn offsets(day_window: i64) -> impl Iterator<Item = i64> {
     (1..=day_window).flat_map(|k| [-k, k])
+}
+
+/// Try to give line `li` one of its candidates, moving the line that holds it to
+/// another of that line's candidates if needed (Kuhn's augmenting path).
+fn augment(
+    li: usize,
+    candidates: &[Vec<usize>],
+    owner: &mut [Option<usize>],
+    line_match: &mut [Option<usize>],
+    seen: &mut [bool],
+) -> bool {
+    for &ei in &candidates[li] {
+        if seen[ei] {
+            continue;
+        }
+        seen[ei] = true;
+        let free = match owner[ei] {
+            None => true,
+            Some(other) => augment(other, candidates, owner, line_match, seen),
+        };
+        if free {
+            owner[ei] = Some(li);
+            line_match[li] = Some(ei);
+            return true;
+        }
+    }
+    false
 }
 
 /// Compare `lines` with `expenses`. `expenses` should cover the statement's range
@@ -172,25 +214,62 @@ pub fn reconcile(
         .collect();
     let expense_day: Vec<Option<i64>> = expenses.iter().map(|e| day_number(&e.spent_on)).collect();
 
-    let mut line_match: Vec<Option<(usize, i64)>> = vec![None; lines.len()];
-    let mut taken = vec![false; expenses.len()];
+    // Candidate expenses of each line: same amount, within the window, in order
+    // of preference (same day, then -1, +1, -2, +2 ...).
+    let mut by_day_amount: HashMap<(i64, i64), Vec<usize>> = HashMap::new();
+    for (ei, e) in expenses.iter().enumerate() {
+        if let Some(d) = expense_day[ei] {
+            by_day_amount.entry((d, e.amount)).or_default().push(ei);
+        }
+    }
+    let candidates: Vec<Vec<usize>> = lines
+        .iter()
+        .enumerate()
+        .map(|(li, l)| {
+            std::iter::once(0)
+                .chain(offsets(day_window))
+                .flat_map(|o| {
+                    by_day_amount
+                        .get(&(line_day[li] + o, l.amount))
+                        .into_iter()
+                        .flatten()
+                        .copied()
+                })
+                .collect()
+        })
+        .collect();
+
+    // Greedy by preference: every same-day pair first, then each distance in turn.
+    let mut owner: Vec<Option<usize>> = vec![None; expenses.len()];
+    let mut line_match: Vec<Option<usize>> = vec![None; lines.len()];
     for offset in std::iter::once(0).chain(offsets(day_window)) {
         for &li in &order {
             if line_match[li].is_some() {
                 continue;
             }
             let want = line_day[li] + offset;
-            let found = (0..expenses.len()).find(|&ei| {
-                !taken[ei]
-                    && expense_day[ei] == Some(want)
-                    && expenses[ei].amount == lines[li].amount
-            });
-            if let Some(ei) = found {
-                taken[ei] = true;
-                line_match[li] = Some((ei, offset));
+            if let Some(&ei) = candidates[li]
+                .iter()
+                .find(|&&ei| owner[ei].is_none() && expense_day[ei] == Some(want))
+            {
+                owner[ei] = Some(li);
+                line_match[li] = Some(ei);
             }
         }
     }
+    // Augmenting paths for what greedy left unmatched.
+    for &li in &order {
+        if line_match[li].is_none() && !candidates[li].is_empty() {
+            let mut seen = vec![false; expenses.len()];
+            augment(li, &candidates, &mut owner, &mut line_match, &mut seen);
+        }
+    }
+    let line_match: Vec<Option<(usize, i64)>> = line_match
+        .iter()
+        .enumerate()
+        .map(|(li, m)| m.map(|ei| (ei, expense_day[ei].unwrap_or(0) - line_day[li])))
+        .collect();
+    let taken: Vec<bool> = owner.iter().map(Option::is_some).collect();
 
     let mut matched = Vec::new();
     let mut missing_in_ledger = Vec::new();
@@ -380,6 +459,18 @@ mod tests {
     }
 
     #[test]
+    fn a_line_taken_by_a_neighbour_is_rematched_so_both_pair_up() {
+        // Greedy -1 first would give line 12 the expense of day 11 and leave
+        // line 10 and expense 13 unmatched.
+        let lines = [line("2026-11-10", 40_000), line("2026-11-12", 40_000)];
+        let book = [exp(1, "2026-11-11", 40_000), exp(2, "2026-11-13", 40_000)];
+        let r = reconcile(&lines, &book, 1).unwrap();
+        assert_eq!(ids(&r), [(1, 1), (2, 1)]);
+        assert!(r.missing_in_ledger.is_empty());
+        assert!(r.missing_in_statement.is_empty());
+    }
+
+    #[test]
     fn bad_input_is_refused_in_vietnamese() {
         assert!(reconcile(&[], &[], 1)
             .unwrap_err()
@@ -393,5 +484,15 @@ mod tests {
         assert!(reconcile(&[line("2026-11-26", 1)], &[], 8)
             .unwrap_err()
             .contains("Độ lệch"));
+        // Amounts beyond the app's cap would overflow the totals.
+        assert!(reconcile(&[line("2026-11-26", i64::MAX)], &[], 1)
+            .unwrap_err()
+            .contains("vượt quá"));
+        // A statement longer than a leap year is refused (it would load the whole book).
+        assert!(
+            reconcile(&[line("2025-01-01", 1), line("2026-01-02", 1)], &[], 1)
+                .unwrap_err()
+                .contains("366")
+        );
     }
 }
