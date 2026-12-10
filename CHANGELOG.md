@@ -20,7 +20,15 @@ here.
   `/api/account/tokens`. A token opens `/mcp` only, never `/api`; a login session
   never opens `/mcp`. Only the token's SHA-256 is stored; a token does not expire,
   and a password change or reset ends every token of the account. Creating and
-  revoking tokens is written to the change log. First tool: `list_categories`.
+  revoking tokens is written to the change log.
+- **Bank statement reconciliation over MCP.** Read tools `list_categories`,
+  `list_expenses`, `daily_totals`, `monthly_totals`, and `reconcile_statement`:
+  given the debit lines of a bank statement, it matches each line to an expense of
+  the same amount on the same day, then up to `day_window` days apart (default 1),
+  and reports the lines missing from the book, the expenses missing from the
+  statement (cash, another card, a typo) and each day whose totals differ. The
+  statement is not stored. Claude reads the statement file itself, so any bank's
+  format works.
 - **Range totals.** `GET /api/stats/days/{from}/{to}` (at most 366 days),
   `/api/stats/months/{from}/{to}` and `/api/stats/categories/{from}/{to}` add up
   the account's spending per day, per month and per category over a date range.

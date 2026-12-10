@@ -19,14 +19,17 @@ use axum::http::HeaderValue;
 use axum::middleware::{from_fn_with_state, Next};
 use axum::response::{IntoResponse, Response};
 use axum::Router;
+use expense_core::reconcile::{self, StatementLine};
 use expense_core::store;
 use expense_core::User;
+use rmcp::handler::server::wrapper::Parameters;
 use rmcp::model::{ServerCapabilities, ServerConfig};
+use rmcp::schemars::{self, JsonSchema};
 use rmcp::service::{RequestContext, RoleServer};
 use rmcp::transport::streamable_http_server::session::never::NeverSessionManager;
 use rmcp::transport::streamable_http_server::{StreamableHttpServerConfig, StreamableHttpService};
 use rmcp::{tool, tool_handler, tool_router, ServerHandler};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use std::sync::Arc;
 
 /// The account a request acts for, put into the request by [`require_token`].
@@ -34,7 +37,46 @@ use std::sync::Arc;
 struct McpUser(User);
 
 const INSTRUCTIONS: &str = "Sổ chi tiêu cá nhân (Quản lý chi tiêu). Số tiền là số nguyên VND, \
-ngày dạng YYYY-MM-DD. Mọi công cụ chỉ thấy và sửa dữ liệu của chủ token.";
+ngày dạng YYYY-MM-DD. Mọi công cụ chỉ thấy và sửa dữ liệu của chủ token. \
+Đối chiếu sao kê ngân hàng: đọc file sao kê, lấy các dòng tiền RA (cột Nợ/Debit), đổi ngày \
+sang YYYY-MM-DD và số tiền sang số nguyên (bỏ dấu phẩy/chấm ngăn cách), rồi gọi \
+reconcile_statement. Bỏ qua tiền vào (Có/Credit) và lãi. Trình bày kết quả, hỏi chủ tài \
+khoản trước khi thêm, sửa hay xóa khoản chi nào.";
+
+/// A date range, both ends included.
+#[derive(Debug, Deserialize, JsonSchema)]
+struct Range {
+    /// First day, YYYY-MM-DD.
+    from: String,
+    /// Last day, YYYY-MM-DD (included).
+    to: String,
+}
+
+/// One debit (money out) of the bank statement.
+#[derive(Debug, Deserialize, JsonSchema)]
+struct Line {
+    /// Booking day, YYYY-MM-DD.
+    date: String,
+    /// Amount in whole VND, positive (e.g. "132,000" -> 132000).
+    amount: i64,
+    /// The bank's description of the transaction.
+    #[serde(default)]
+    description: String,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+struct ReconcileArgs {
+    /// The statement's debit lines (money out only).
+    lines: Vec<Line>,
+    /// How many days apart a bank line and an expense of the same amount may be and
+    /// still match (0-7). Default 1: card payments are often booked a day late.
+    #[serde(default = "default_window")]
+    day_window: i64,
+}
+
+fn default_window() -> i64 {
+    1
+}
 
 #[derive(Clone)]
 pub struct ExpenseMcp {
@@ -82,6 +124,90 @@ impl ExpenseMcp {
     async fn list_categories(&self, ctx: RequestContext<RoleServer>) -> Result<String, String> {
         let u = Self::user(&ctx)?.id;
         json(&self.db(move |c| store::all_categories(c, u)).await?)
+    }
+
+    #[tool(
+        description = "Các khoản chi trong khoảng ngày (tối đa 366 ngày), cũ trước: id, amount, \
+                       categoryId, categoryName, spentOn, note."
+    )]
+    async fn list_expenses(
+        &self,
+        Parameters(Range { from, to }): Parameters<Range>,
+        ctx: RequestContext<RoleServer>,
+    ) -> Result<String, String> {
+        let u = Self::user(&ctx)?.id;
+        json(
+            &self
+                .db(move |c| store::expenses_between(c, u, &from, &to))
+                .await?,
+        )
+    }
+
+    #[tool(
+        description = "Tổng chi theo từng ngày trong khoảng (tối đa 366 ngày); ngày không chi \
+                       không có trong kết quả."
+    )]
+    async fn daily_totals(
+        &self,
+        Parameters(Range { from, to }): Parameters<Range>,
+        ctx: RequestContext<RoleServer>,
+    ) -> Result<String, String> {
+        let u = Self::user(&ctx)?.id;
+        json(
+            &self
+                .db(move |c| store::day_totals_between(c, u, &from, &to))
+                .await?,
+        )
+    }
+
+    #[tool(description = "Tổng chi theo từng tháng (YYYY-MM) trong khoảng ngày.")]
+    async fn monthly_totals(
+        &self,
+        Parameters(Range { from, to }): Parameters<Range>,
+        ctx: RequestContext<RoleServer>,
+    ) -> Result<String, String> {
+        let u = Self::user(&ctx)?.id;
+        json(
+            &self
+                .db(move |c| store::month_totals_between(c, u, &from, &to))
+                .await?,
+        )
+    }
+
+    #[tool(
+        description = "Đối chiếu sổ chi tiêu với các dòng tiền ra của sao kê ngân hàng. Khớp theo \
+                       số tiền, cùng ngày trước rồi lệch tối đa day_window ngày. Trả về: matched, \
+                       missingInLedger (có trong sao kê, thiếu trong sổ), missingInStatement (có \
+                       trong sổ, không có trong sao kê: tiền mặt hoặc nhập sai), dayDiffs (ngày có \
+                       tổng lệch), bankTotal, ledgerTotal. Không thay đổi dữ liệu."
+    )]
+    async fn reconcile_statement(
+        &self,
+        Parameters(args): Parameters<ReconcileArgs>,
+        ctx: RequestContext<RoleServer>,
+    ) -> Result<String, String> {
+        let u = Self::user(&ctx)?.id;
+        let lines: Vec<StatementLine> = args
+            .lines
+            .into_iter()
+            .map(|l| StatementLine {
+                date: l.date.trim().to_string(),
+                amount: l.amount,
+                description: l.description,
+            })
+            .collect();
+        let window = args.day_window;
+        let (from, to) = reconcile::statement_range(&lines, window)?;
+        // Widen by the window so a payment logged just outside the statement can
+        // still match one of its lines.
+        let widen = |d: &str, by: i64| {
+            reconcile::date_of(reconcile::day_number(d).unwrap_or_default() + by)
+        };
+        let (wide_from, wide_to) = (widen(&from, -window), widen(&to, window));
+        let expenses = self
+            .db(move |c| store::expenses_in_range(c, u, &wide_from, &wide_to))
+            .await?;
+        json(&reconcile::reconcile(&lines, &expenses, window)?)
     }
 }
 

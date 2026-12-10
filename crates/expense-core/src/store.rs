@@ -687,6 +687,53 @@ fn period_totals(
     rows.collect::<rusqlite::Result<Vec<_>>>().map_err(sql_err)
 }
 
+/// The expenses from `from` to `to` (both included, at most [`MAX_RANGE_DAYS`]),
+/// oldest first.
+pub fn expenses_between(
+    conn: &Connection,
+    user_id: i64,
+    from: &str,
+    to: &str,
+) -> Result<Vec<Expense>, String> {
+    if range_days(conn, from, to)? > MAX_RANGE_DAYS {
+        return Err(format!("Khoảng ngày dài quá {MAX_RANGE_DAYS} ngày."));
+    }
+    expenses_in_range(conn, user_id, from, to)
+}
+
+/// [`expenses_between`] without the length cap, for callers that bound the range
+/// themselves (a bank statement's period).
+pub fn expenses_in_range(
+    conn: &Connection,
+    user_id: i64,
+    from: &str,
+    to: &str,
+) -> Result<Vec<Expense>, String> {
+    range_days(conn, from, to)?;
+    let mut stmt = conn
+        .prepare(
+            "SELECT e.id, e.amount_vnd, e.category_id, c.name, c.icon, e.spent_on, e.note
+             FROM expenses e JOIN categories c ON c.id = e.category_id
+             WHERE e.user_id = ?1 AND e.spent_on BETWEEN ?2 AND ?3
+             ORDER BY e.spent_on, e.id",
+        )
+        .map_err(sql_err)?;
+    let rows = stmt
+        .query_map(params![user_id, from, to], |r| {
+            Ok(Expense {
+                id: r.get(0)?,
+                amount: r.get(1)?,
+                category_id: r.get(2)?,
+                category_name: r.get(3)?,
+                category_icon: r.get(4)?,
+                spent_on: r.get(5)?,
+                note: r.get(6)?,
+            })
+        })
+        .map_err(sql_err)?;
+    rows.collect::<rusqlite::Result<Vec<_>>>().map_err(sql_err)
+}
+
 /// Total per day from `from` to `to` (both included, at most [`MAX_RANGE_DAYS`]),
 /// oldest first. Days with nothing spent are absent; the chart fills them with 0.
 pub fn day_totals_between(
@@ -1133,6 +1180,13 @@ pub(crate) mod tests {
         assert!(day_totals_between(&conn, a, "2026-01-01", "2027-01-02")
             .unwrap_err()
             .contains("366"));
+        // The rows themselves, oldest first, only the owner's.
+        let rows = expenses_between(&conn, a, "2026-02-01", "2026-02-01").unwrap();
+        assert_eq!(
+            rows.iter().map(|e| e.amount).collect::<Vec<_>>(),
+            [20_000, 5_000]
+        );
+        assert!(expenses_between(&conn, a, "2026-01-01", "2027-01-02").is_err());
         // Months and categories take any length.
         assert!(month_totals_between(&conn, a, "2020-01-01", "2026-12-31").is_ok());
         // Bad or reversed ranges.

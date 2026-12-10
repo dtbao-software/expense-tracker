@@ -280,3 +280,129 @@ async fn tokens_are_listed_revoked_only_by_their_owner_and_die_with_the_password
     assert_eq!(r.status, StatusCode::BAD_REQUEST);
     assert!(r.json["error"].as_str().unwrap().contains("Tên token"));
 }
+
+/// Log one expense through the REST API as `session`.
+async fn add(h: &Harness, session: &str, amount: i64, day: &str) -> i64 {
+    let cat = h
+        .send(Method::GET, "/api/categories", session, None)
+        .await
+        .json[0]["id"]
+        .as_i64()
+        .unwrap();
+    let r = h
+        .send(
+            Method::POST,
+            "/api/expenses",
+            session,
+            Some(json!({ "amount": amount, "categoryId": cat, "spentOn": day })),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::CREATED, "{:?}", r.json);
+    r.json["id"].as_i64().unwrap()
+}
+
+#[tokio::test]
+async fn read_tools_return_the_owners_expenses_and_totals() {
+    let h = Harness::new();
+    let an = h.session("an").await;
+    let binh = h.session("binh").await;
+    add(&h, &an, 50_000, "2026-11-24").await;
+    add(&h, &an, 20_000, "2026-11-24").await;
+    add(&h, &an, 70_000, "2026-12-01").await;
+    add(&h, &binh, 1, "2026-11-24").await;
+    let (_, token) = h.access_token(&an, "Claude").await;
+
+    let list = h
+        .tool(
+            &token,
+            "list_expenses",
+            json!({ "from": "2026-11-01", "to": "2026-11-30" }),
+        )
+        .await;
+    let amounts: Vec<i64> = list
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|e| e["amount"].as_i64().unwrap())
+        .collect();
+    assert_eq!(amounts.iter().sum::<i64>(), 70_000, "{list:?}");
+    assert_eq!(amounts.len(), 2);
+
+    let days = h
+        .tool(
+            &token,
+            "daily_totals",
+            json!({ "from": "2026-11-01", "to": "2026-12-31" }),
+        )
+        .await;
+    assert_eq!(
+        days,
+        json!([
+            { "period": "2026-11-24", "total": 70_000 },
+            { "period": "2026-12-01", "total": 70_000 }
+        ])
+    );
+    let months = h
+        .tool(
+            &token,
+            "monthly_totals",
+            json!({ "from": "2026-01-01", "to": "2026-12-31" }),
+        )
+        .await;
+    assert_eq!(months[1], json!({ "period": "2026-12", "total": 70_000 }));
+
+    // A refused range is a tool error the assistant can read, not a crash.
+    let r = h
+        .mcp(
+            Some(&token),
+            "tools/call",
+            json!({ "name": "list_expenses", "arguments": { "from": "2026-12-01", "to": "2026-11-01" } }),
+        )
+        .await;
+    assert_eq!(r.json["result"]["isError"], true, "{:?}", r.json);
+    assert!(r.json["result"]["content"][0]["text"]
+        .as_str()
+        .unwrap()
+        .contains("ở sau"));
+}
+
+#[tokio::test]
+async fn reconcile_statement_reports_what_the_book_and_the_bank_disagree_on() {
+    let h = Harness::new();
+    let an = h.session("an").await;
+    let card = add(&h, &an, 132_000, "2026-11-24").await;
+    let late = add(&h, &an, 33_000, "2026-11-24").await; // booked by the bank on the 25th
+    let cash = add(&h, &an, 15_000, "2026-11-25").await;
+    let (_, token) = h.access_token(&an, "Claude").await;
+
+    let report = h
+        .tool(
+            &token,
+            "reconcile_statement",
+            json!({ "lines": [
+                { "date": "2026-11-24", "amount": 132_000, "description": "GD THE QUA POS" },
+                { "date": "2026-11-25", "amount": 33_000, "description": "GD THE QUA POS" },
+                { "date": "2026-11-25", "amount": 120_000, "description": "chuyen tien" }
+            ] }),
+        )
+        .await;
+    assert_eq!(report["from"], "2026-11-24");
+    assert_eq!(report["to"], "2026-11-25");
+    assert_eq!(report["bankTotal"], 285_000);
+    assert_eq!(report["ledgerTotal"], 180_000);
+    let matched: Vec<(i64, i64)> = report["matched"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|m| {
+            (
+                m["expense"]["id"].as_i64().unwrap(),
+                m["dayOffset"].as_i64().unwrap(),
+            )
+        })
+        .collect();
+    assert_eq!(matched, [(card, 0), (late, -1)]);
+    assert_eq!(report["missingInLedger"][0]["amount"], 120_000);
+    assert_eq!(report["missingInStatement"][0]["id"], cash);
+    assert_eq!(report["missingInStatement"].as_array().unwrap().len(), 1);
+}
