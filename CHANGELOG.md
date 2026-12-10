@@ -42,6 +42,11 @@ here.
 - **Fixing the book over MCP.** `add_expense`, `update_expense` (changes only the
   fields given) and `delete_expense` apply the app's own rules and write the change
   log; the admin log marks those rows "trợ lý AI (MCP)".
+- **Monthly bank statement reminder.** From a day of the month chosen in Settings
+  ("Đối chiếu sao kê", 1-28, default the 1st, on by default), a quiet strip above
+  the calendar and the Stats tab asks to get last month's bank statement and have
+  Claude compare it with the book. "Đã đối chiếu" ends it for that month; "Để sau"
+  hides it until the app is opened again. It never takes the focus.
 - **"Kết nối Claude (MCP)" in Settings.** Create a token with a name, copy it and a
   ready `claude mcp add --transport http chitieu <server>/mcp --header …` command
   (shown once), see when each token was last used, and revoke it with a second

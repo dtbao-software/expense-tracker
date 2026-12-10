@@ -11,6 +11,7 @@ import Login from "@/components/Login";
 import MonthSummary from "@/components/MonthSummary";
 import Settings from "@/components/Settings";
 import MonthCompare from "@/components/MonthCompare";
+import StatementBanner from "@/components/StatementBanner";
 import StatsView from "@/components/StatsView";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
@@ -348,6 +349,8 @@ function Shell({ user, onLoggedOut }: { user: User; onLoggedOut: () => void }) {
           <TabsTrigger value="settings">Cài đặt</TabsTrigger>
         </TabsList>
       </header>
+
+      <StatementBanner refreshKey={view} />
 
       {error && (
         <Alert variant="destructive" className="shrink-0">

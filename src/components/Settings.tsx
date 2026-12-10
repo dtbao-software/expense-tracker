@@ -13,6 +13,7 @@ import { Label } from "@/components/ui/label";
 import { AccountSection, UsersSection } from "./Account";
 import { AuditLogSection } from "./AuditLog";
 import { McpTokensSection } from "./McpTokens";
+import { KEY_DAY, KEY_ENABLED, reminderDay } from "@/lib/statement-reminder";
 import Downloads from "./Downloads";
 import Footer from "./Footer";
 import { Section, SwitchRow } from "./Section";
@@ -51,6 +52,10 @@ export default function Settings({ categories, onCategoriesChanged, user, onLogg
   const [reminderTime, setReminderTime] = useState("20:00");
   const [reminderOn, setReminderOn] = useState(true);
   const [autostart, setAutostart] = useState(false);
+  const [statementOn, setStatementOn] = useState(true);
+  const [statementDay, setStatementDay] = useState("1");
+  /** The day the server holds, so leaving the field unchanged saves nothing. */
+  const savedStatementDay = useRef("1");
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [removed, setRemoved] = useState<RemovedCategory | null>(null);
@@ -100,6 +105,9 @@ export default function Settings({ categories, onCategoriesChanged, user, onLogg
       .then((s) => {
         if (s.reminder_time) setReminderTime(s.reminder_time);
         setReminderOn(s.reminder_enabled !== "0");
+        setStatementOn(s[KEY_ENABLED] !== "0");
+        setStatementDay(String(reminderDay(s)));
+        savedStatementDay.current = String(reminderDay(s));
       })
       .catch((e) => setError(api.errorText(e)));
     // Tray and autostart exist only in the desktop app.
@@ -146,6 +154,31 @@ export default function Settings({ categories, onCategoriesChanged, user, onLogg
       announce(on ? "Đã bật nhắc nhở." : "Đã tắt nhắc nhở.");
     } catch (e) {
       setReminderOn(!on);
+      report(e);
+    }
+  }
+
+  async function toggleStatement(on: boolean) {
+    setStatementOn(on);
+    try {
+      await api.setSetting(KEY_ENABLED, on ? "1" : "0");
+      announce(on ? "Đã bật nhắc đối chiếu sao kê." : "Đã tắt nhắc đối chiếu sao kê.");
+    } catch (e) {
+      setStatementOn(!on);
+      report(e);
+    }
+  }
+
+  /** Saved when the field is left or Enter is pressed, clamped to 1-28. */
+  async function saveStatementDay() {
+    const day = String(reminderDay({ [KEY_DAY]: statementDay }));
+    setStatementDay(day);
+    if (day === savedStatementDay.current) return;
+    try {
+      await api.setSetting(KEY_DAY, day);
+      savedStatementDay.current = day;
+      announce(`Sẽ nhắc đối chiếu sao kê từ ngày ${day} hằng tháng.`);
+    } catch (e) {
       report(e);
     }
   }
@@ -397,6 +430,40 @@ export default function Settings({ categories, onCategoriesChanged, user, onLogg
         <div className="space-y-4">
           <AccountSection user={user} onLoggedOut={onLoggedOut} announce={announce} report={report} />
           <McpTokensSection announce={announce} report={report} />
+          <Section
+            title="Đối chiếu sao kê"
+            hint="Mỗi tháng, từ ngày chọn dưới đây, ứng dụng nhắc tải sao kê tháng trước từ ngân hàng để so với sổ chi tiêu."
+          >
+            <SwitchRow
+              id="statement-on"
+              label="Nhắc đối chiếu hằng tháng"
+              checked={statementOn}
+              onChange={toggleStatement}
+            />
+            <form
+              className="mt-4 flex items-center justify-between gap-3"
+              onSubmit={(e) => {
+                e.preventDefault();
+                void saveStatementDay();
+              }}
+            >
+              <Label htmlFor="statement-day" className="text-sm font-normal text-ink">
+                Nhắc từ ngày (1–28)
+              </Label>
+              <Input
+                id="statement-day"
+                type="number"
+                inputMode="numeric"
+                min={1}
+                max={28}
+                disabled={!statementOn}
+                value={statementDay}
+                onChange={(e) => setStatementDay(e.target.value)}
+                onBlur={() => void saveStatementDay()}
+                className="money w-20 text-right"
+              />
+            </form>
+          </Section>
           {user.isAdmin && <UsersSection self={user} announce={announce} report={report} />}
           {user.isAdmin && <AuditLogSection report={report} />}
           {!api.inDesktopApp && (
