@@ -18,6 +18,11 @@ here.
   12 months. Total, average and the biggest day or month above the chart; point at
   or tap a bar, or walk them with the arrow keys, to read its day and amount. The
   last range picked is remembered.
+- **Month comparison** under the chart: this month against last month in amount and
+  percent, whole month against whole month, and while the month is running also the
+  same days of last month (1st to today, or to its last day if shorter), plus every
+  category's change on that basis. Changes say "Tăng"/"Giảm" as well as being red
+  or green.
 - **`/mcp`: the expense book for AI assistants.** The server now answers the Model
   Context Protocol (Streamable HTTP, stateless) at `/mcp`, so Claude Code or Claude
   Desktop can read the account's data. It is opened by a **personal access token**

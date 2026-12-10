@@ -10,6 +10,7 @@ import ExpenseForm from "@/components/ExpenseForm";
 import Login from "@/components/Login";
 import MonthSummary from "@/components/MonthSummary";
 import Settings from "@/components/Settings";
+import MonthCompare from "@/components/MonthCompare";
 import StatsView from "@/components/StatsView";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
@@ -410,7 +411,9 @@ function Shell({ user, onLoggedOut }: { user: User; onLoggedOut: () => void }) {
       </TabsContent>
 
       <TabsContent value="stats" tabIndex={-1} className="min-[900px]:min-h-0 min-[900px]:flex-1 min-[900px]:overflow-y-auto">
-        <StatsView year={year} month={month} today={todayKey()} />
+        <StatsView year={year} month={month} today={todayKey()}>
+          <MonthCompare year={year} month={month} today={todayKey()} />
+        </StatsView>
       </TabsContent>
 
       <TabsContent value="settings" tabIndex={-1} className="flex flex-col min-[900px]:min-h-0 min-[900px]:flex-1">

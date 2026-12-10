@@ -141,7 +141,7 @@ export default function StatsView({ year, month, today, children }: Props) {
   const unit = range.by === "day" ? "ngày" : "tháng";
 
   return (
-    <div className="grid content-start gap-4">
+    <div className="grid grid-cols-[minmax(0,1fr)] content-start gap-4">
       <Card className="gap-4">
         <CardHeader className="flex flex-wrap items-start justify-between gap-3">
           <div>

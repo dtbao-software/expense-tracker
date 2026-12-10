@@ -143,3 +143,76 @@ export function periodLabel(period: string): string {
   const names = ["Chủ Nhật", "Thứ Hai", "Thứ Ba", "Thứ Tư", "Thứ Năm", "Thứ Sáu", "Thứ Bảy"];
   return `${names[new Date(y, m - 1, d).getDay()]}, ${period.slice(8, 10)}/${period.slice(5, 7)}/${y}`;
 }
+
+// --- month comparison ---------------------------------------------------------
+
+export type DayRange = { from: string; to: string };
+
+export type ComparisonRanges = {
+  /** The month on screen, up to today while it is in progress. */
+  current: DayRange;
+  /** The month before, whole. */
+  previous: DayRange;
+  /** The month before up to the same day of the month (its last day if shorter); null for a finished month. */
+  previousSame: DayRange | null;
+  inProgress: boolean;
+};
+
+/** The day ranges the month comparison asks the server for. */
+export function comparisonRanges(year: number, month: number, today: string): ComparisonRanges {
+  const prev = addMonths(year, month, -1);
+  const prevDays = daysInMonth(prev.year, prev.month);
+  const inProgress = today.startsWith(keyFor(year, month, 1).slice(0, 8));
+  const current = {
+    from: keyFor(year, month, 1),
+    to: inProgress ? today : keyFor(year, month, daysInMonth(year, month)),
+  };
+  const previous = { from: keyFor(prev.year, prev.month, 1), to: keyFor(prev.year, prev.month, prevDays) };
+  const sameDay = Math.min(Number(today.slice(8, 10)), prevDays);
+  return {
+    current,
+    previous,
+    previousSame: inProgress ? { from: previous.from, to: keyFor(prev.year, prev.month, sameDay) } : null,
+    inProgress,
+  };
+}
+
+/** `now` against `before`: the difference and its rounded percent (null when `before` is 0). */
+export function change(now: number, before: number): { delta: number; percent: number | null } {
+  return { delta: now - before, percent: before > 0 ? Math.round(((now - before) / before) * 100) : null };
+}
+
+export type CategoryAmount = { categoryId: number; categoryName: string; categoryIcon: string; total: number };
+
+export type CategoryRow = {
+  categoryId: number;
+  name: string;
+  icon: string;
+  current: number;
+  previous: number;
+  delta: number;
+  percent: number | null;
+};
+
+/** Every category spent in either period, with its change; the biggest change first. */
+export function categoryRows(current: CategoryAmount[], previous: CategoryAmount[]): CategoryRow[] {
+  const rows = new Map<number, CategoryRow>();
+  const row = (c: CategoryAmount) =>
+    rows.get(c.categoryId) ??
+    rows
+      .set(c.categoryId, {
+        categoryId: c.categoryId,
+        name: c.categoryName,
+        icon: c.categoryIcon,
+        current: 0,
+        previous: 0,
+        delta: 0,
+        percent: null,
+      })
+      .get(c.categoryId)!;
+  for (const c of current) row(c).current = c.total;
+  for (const c of previous) row(c).previous = c.total;
+  return [...rows.values()]
+    .map((r) => ({ ...r, ...change(r.current, r.previous) }))
+    .sort((a, b) => Math.abs(b.delta) - Math.abs(a.delta) || b.current - a.current);
+}

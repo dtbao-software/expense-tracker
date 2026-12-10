@@ -109,3 +109,53 @@ test("axis labels: weekly marks for a month, month names for longer ranges", () 
     ["T12/25", "T2", "T4", "T6", "T8", "T10"],
   );
 });
+
+test("the month comparison: this month, last month whole, and last month to the same day", async () => {
+  const { comparisonRanges } = await import("./stats.ts");
+  // In progress: up to today, and the same days of last month.
+  assert.deepEqual(comparisonRanges(2026, 12, "2026-12-10"), {
+    current: { from: "2026-12-01", to: "2026-12-10" },
+    previous: { from: "2026-11-01", to: "2026-11-30" },
+    previousSame: { from: "2026-11-01", to: "2026-11-10" },
+    inProgress: true,
+  });
+  // Last month is shorter: the 31st compares with its last day.
+  assert.deepEqual(comparisonRanges(2026, 3, "2026-03-31").previousSame, {
+    from: "2026-02-01",
+    to: "2026-02-28",
+  });
+  // A past month compares whole with whole; there is no "same period".
+  assert.deepEqual(comparisonRanges(2026, 1, "2026-12-10"), {
+    current: { from: "2026-01-01", to: "2026-01-31" },
+    previous: { from: "2025-12-01", to: "2025-12-31" },
+    previousSame: null,
+    inProgress: false,
+  });
+});
+
+test("a change is an amount and a rounded percent; nothing before reads as new", async () => {
+  const { change } = await import("./stats.ts");
+  assert.deepEqual(change(150, 100), { delta: 50, percent: 50 });
+  assert.deepEqual(change(100, 150), { delta: -50, percent: -33 });
+  assert.deepEqual(change(100, 100), { delta: 0, percent: 0 });
+  assert.deepEqual(change(100, 0), { delta: 100, percent: null });
+  assert.deepEqual(change(0, 0), { delta: 0, percent: null });
+});
+
+test("per-category rows join both months, biggest change first", async () => {
+  const { categoryRows } = await import("./stats.ts");
+  const cat = (categoryId, categoryName, total) => ({ categoryId, categoryName, categoryIcon: "", total });
+  const rows = categoryRows(
+    [cat(1, "Ăn uống", 500), cat(2, "Đi lại", 100), cat(4, "Mới", 30)],
+    [cat(1, "Ăn uống", 400), cat(2, "Đi lại", 300), cat(3, "Nhà ở", 50)],
+  );
+  assert.deepEqual(
+    rows.map((r) => [r.name, r.current, r.previous, r.delta, r.percent]),
+    [
+      ["Đi lại", 100, 300, -200, -67],
+      ["Ăn uống", 500, 400, 100, 25],
+      ["Nhà ở", 0, 50, -50, -100],
+      ["Mới", 30, 0, 30, null],
+    ],
+  );
+});
