@@ -24,7 +24,7 @@ use expense_core::reconcile::{self, StatementLine};
 use expense_core::store;
 use expense_core::User;
 use rmcp::handler::server::wrapper::Parameters;
-use rmcp::model::{ServerCapabilities, ServerConfig};
+use rmcp::model::{Implementation, ServerCapabilities, ServerConfig};
 use rmcp::schemars::{self, JsonSchema};
 use rmcp::service::{RequestContext, RoleServer};
 use rmcp::transport::streamable_http_server::session::never::NeverSessionManager;
@@ -324,6 +324,10 @@ impl ExpenseMcp {
 impl ServerHandler for ExpenseMcp {
     fn get_info(&self) -> ServerConfig {
         ServerConfig::new(ServerCapabilities::builder().enable_tools().build())
+            .with_server_info(
+                Implementation::new("expense-tracker", env!("CARGO_PKG_VERSION"))
+                    .with_title("Quản lý chi tiêu"),
+            )
             .with_instructions(INSTRUCTIONS)
     }
 }

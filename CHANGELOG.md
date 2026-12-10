@@ -32,6 +32,10 @@ here.
 - **Fixing the book over MCP.** `add_expense`, `update_expense` (changes only the
   fields given) and `delete_expense` apply the app's own rules and write the change
   log; the admin log marks those rows "trợ lý AI (MCP)".
+- **"Kết nối Claude (MCP)" in Settings.** Create a token with a name, copy it and a
+  ready `claude mcp add --transport http chitieu <server>/mcp --header …` command
+  (shown once), see when each token was last used, and revoke it with a second
+  press.
 - **Range totals.** `GET /api/stats/days/{from}/{to}` (at most 366 days),
   `/api/stats/months/{from}/{to}` and `/api/stats/categories/{from}/{to}` add up
   the account's spending per day, per month and per category over a date range.

@@ -12,6 +12,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { AccountSection, UsersSection } from "./Account";
 import { AuditLogSection } from "./AuditLog";
+import { McpTokensSection } from "./McpTokens";
 import Downloads from "./Downloads";
 import Footer from "./Footer";
 import { Section, SwitchRow } from "./Section";
@@ -395,6 +396,7 @@ export default function Settings({ categories, onCategoriesChanged, user, onLogg
 
         <div className="space-y-4">
           <AccountSection user={user} onLoggedOut={onLoggedOut} announce={announce} report={report} />
+          <McpTokensSection announce={announce} report={report} />
           {user.isAdmin && <UsersSection self={user} announce={announce} report={report} />}
           {user.isAdmin && <AuditLogSection report={report} />}
           {!api.inDesktopApp && (

@@ -203,6 +203,25 @@ export const createUser = async (username: string, password: string, isAdmin: bo
 export const resetUserPassword = (id: number, password: string) =>
   request<void>("POST", apiPath("admin", "users", id, "password"), { password });
 
+/** A personal access token for `/mcp` (server: `AccessToken`); never the secret. */
+export type AccessToken = {
+  id: number;
+  label: string;
+  createdAt: string;
+  lastUsedAt: string | null;
+};
+
+/** A token right after creation: the only time its secret is known. */
+export type NewAccessToken = { id: number; label: string; token: string };
+
+export const listAccessTokens = () => request<AccessToken[]>("GET", apiPath("account", "tokens"));
+
+export const createAccessToken = (label: string) =>
+  request<NewAccessToken>("POST", apiPath("account", "tokens"), { label });
+
+export const revokeAccessToken = (id: number) =>
+  request<void>("DELETE", apiPath("account", "tokens", id));
+
 /** One change-log row (server: `AuditEntry`). */
 export type AuditEntry = {
   id: number;

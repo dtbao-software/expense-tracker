@@ -476,6 +476,8 @@ mod tests {
         assert!(api_path_allowed(
             "/api/stats/categories/2026-11-01/2026-11-30"
         ));
+        assert!(api_path_allowed("/api/account/tokens"));
+        assert!(api_path_allowed("/api/account/tokens/12"));
         for bad in [
             "/downloads/x.exe",
             "api/months",
