@@ -1,6 +1,6 @@
 ---
 title: Progress
-updated: 2026-11-24
+updated: 2026-12-10
 ---
 
 # Progress
@@ -8,6 +8,17 @@ updated: 2026-11-24
 > Current delivery state — what works, what's left, known issues. Update at every checkpoint (feature shipped, milestone, direction change).
 
 ## What works
+
+**On `developing` after v0.5.0 (`0765d43`..`e55555b`, 2026-12-10, unreleased):**
+Stats tab (daily chart over 1/3/6/12 months, monthly over 12; total, average,
+peak; hover/tap/keyboard), month comparison (whole month, same period,
+per category, amount + %), `/mcp` with personal access tokens and tools to read,
+reconcile a bank statement and fix the book (audited as via `mcp`), monthly
+statement reminder (strip + desktop notification). Verified: cargo fmt/clippy/test
+green, `pnpm test` 64/64, `pnpm build`; CDP walks on a local server (token
+lifecycle + curl 401, real `/mcp` reconcile of the sample statement, chart totals
+vs API, comparison vs hand computation, banner focus, delayed-response race).
+🟡 Not seen: the real desktop notification; a real Claude Code client session.
 
 **On `developing` after 0.2.0 (`977cfab`..`d1fb0e1`, 2026-11-24, unreleased):**
 server change log readable by admins (append-only, atomic with every change, CLI

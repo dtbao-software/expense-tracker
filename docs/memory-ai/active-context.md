@@ -1,6 +1,6 @@
 ---
 title: Active Context
-updated: 2026-11-24
+updated: 2026-12-10
 ---
 
 # Active Context
@@ -9,23 +9,32 @@ updated: 2026-11-24
 
 ## Current focus
 
-On `developing` (no feature branch, owner's choice), after the 0.2.0 server split
-was merged: three owner requests delivered in `977cfab`..`d1fb0e1`, committed, not
-pushed — a server change log, frequent-amount suggestions, and an apple-design
-pass over every UI element. Unreleased; listed under `## [Unreleased]` in
-`CHANGELOG.md`.
+On `developing` (owner's choice: no branch), after v0.5.0: four owner requests of
+2026-12-10 delivered in `0765d43`..`e55555b`, committed, not pushed — a Stats tab
+with charts, a month comparison, Claude reconciliation over MCP, and a monthly
+bank statement reminder. Unreleased, under `## [Unreleased]` in `CHANGELOG.md`.
+Session record: [sessions/7f012268cd738a29bc876ae6.md](sessions/7f012268cd738a29bc876ae6.md).
 
-## Recent changes (`977cfab`..`d1fb0e1`)
+## Recent changes (`0765d43`..`e55555b`)
 
-- Append-only change log, schema version 2, `store::atomic`, `audit::` operations,
-  admin routes `/api/admin/audit(/before/{id})`, CLI logged —
-  [data/audit-log.md](data/audit-log.md), [data/sqlite-schema.md](data/sqlite-schema.md).
-- Frequent-amount chips (≥ 3 times / 60 days, max 10), `GET /api/suggestions` —
-  [behavior/frequent-amount-suggestions.md](behavior/frequent-amount-suggestions.md).
-- Admin "Nhật ký thay đổi" card in Settings.
-- Undo after delete — [behavior/day-list-undo.md](behavior/day-list-undo.md).
-- Touch sizing, Settings Enter/Esc and honest controls, Switch press stretch,
-  footer © — [rule/apple-design-audit.md](rule/apple-design-audit.md).
+- `/mcp` (rmcp 3.13, stateless) opened by personal access tokens; schema v3
+  `access_tokens`; read, write and `reconcile_statement` tools —
+  [behavior/mcp-server.md](behavior/mcp-server.md).
+- `GET /api/stats/days|months|categories/{from}/{to}` —
+  [interface/rest-api.md](interface/rest-api.md).
+- "Thống kê" tab: chart over five ranges + month comparison —
+  [behavior/stats-view.md](behavior/stats-view.md).
+- Statement reminder (web strip, desktop notification, Settings) —
+  [behavior/statement-reminder.md](behavior/statement-reminder.md).
+- Fixed `compactVnd` dropping zeros of whole tens of millions.
+- Review fixes: maximum matching in reconcile, stale-response guards in the
+  Stats tab, reminder-day parsing aligned between TS and Rust.
+
+## Earlier: v0.2.0–v0.5.0 (see CHANGELOG)
+
+- Change log, frequent-amount chips, undo, apple-design pass (`977cfab`..`d1fb0e1`);
+  then 0.3–0.5 releases (install commands, `chitieu.local`) — 🟡 not reviewed into
+  memory; the sync baseline is still `d1fb0e1`.
 
 ## Earlier: the server split (`ecff40d`..`e63a586`)
 
@@ -69,23 +78,26 @@ pass over every UI element. Unreleased; listed under `## [Unreleased]` in
 
 ## Open from this round
 
-- Not pushed; `developing` is protected from auto-push (`.claude/gitconfig.yml`).
-- The desktop app was not walked (`tauri dev`) for these changes; it shares the
-  frontend, and the proxy allow-list test covers the new paths.
-- The reminder switch's revert-on-failure was reviewed in code only (desktop-only
-  control).
-- A 0.2.0 server opening a version-2 database ignores `audit_log` (its changes go
-  unlogged); deploy server and app together.
+- Not pushed; `developing` is protected from auto-push.
+- The desktop statement notification was not seen live (`tauri dev` not run);
+  only its pure rule is tested.
+- `/mcp` was exercised with curl and the integration tests, not yet from a real
+  Claude Code session.
+- Schema v3: a 0.5.0 server refuses the upgraded database; deploy server and apps
+  together, no rollback of the server.
+- `/mcp` disables rmcp's Host allow-list on purpose (bearer token required).
 
 ## Next steps
 
-1. Deploy behind the owner's named tunnel and try the web app on a real phone.
-2. Import a copy of the real v0.1.0 `data.db` into a test account.
-3. Merge `feat/server-split` into `developing`; tag `v0.2.0` (owner's call) and
-   check the release assets.
-4. Decide on the opener plugin.
+1. Owner: connect Claude Code with the token command from Settings and reconcile
+   a real statement; run the desktop app to see the monthly notification.
+2. Review the 0.3–0.5 changes into memory, then `sync-mark`.
+3. Push / release when the owner decides.
 
 ## Active decisions
+
+- **Bank reconciliation is Claude's job over MCP**, not an in-app upload; the
+  server never stores a statement. Tokens open `/mcp` only, sessions `/api` only.
 
 - **The server owns the data; clients hold only a session.** The desktop webview
   never talks to the network; Rust proxies `/api` with a bearer token.

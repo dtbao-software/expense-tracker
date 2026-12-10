@@ -7,7 +7,7 @@
 > architecture -> data -> interface -> behavior -> rule (then adr/).
 > Confidence per doc: 🟢 confirmed | 🟡 inferred (verify) | 🔴 gap (needs a human).
 
-_Generated 2026-11-24 - 47 durable doc(s)._
+_Generated 2026-12-10 - 50 durable doc(s)._
 
 ## State (transient)
 
@@ -18,6 +18,17 @@ _Generated 2026-11-24 - 47 durable doc(s)._
 > Current delivery state — what works, what's left, known issues. Update at every checkpoint (feature shipped, milestone, direction change).
 
 ## What works
+
+**On `developing` after v0.5.0 (`0765d43`..`e55555b`, 2026-12-10, unreleased):**
+Stats tab (daily chart over 1/3/6/12 months, monthly over 12; total, average,
+peak; hover/tap/keyboard), month comparison (whole month, same period,
+per category, amount + %), `/mcp` with personal access tokens and tools to read,
+reconcile a bank statement and fix the book (audited as via `mcp`), monthly
+statement reminder (strip + desktop notification). Verified: cargo fmt/clippy/test
+green, `pnpm test` 64/64, `pnpm build`; CDP walks on a local server (token
+lifecycle + curl 401, real `/mcp` reconcile of the sample statement, chart totals
+vs API, comparison vs hand computation, banner focus, delayed-response race).
+🟡 Not seen: the real desktop notification; a real Claude Code client session.
 
 **On `developing` after 0.2.0 (`977cfab`..`d1fb0e1`, 2026-11-24, unreleased):**
 server change log readable by admins (append-only, atomic with every change, CLI
@@ -136,23 +147,32 @@ Standing risks: a Tauri npm/crate minor mismatch passes `tauri dev` and fails at
 
 ## Current focus
 
-On `developing` (no feature branch, owner's choice), after the 0.2.0 server split
-was merged: three owner requests delivered in `977cfab`..`d1fb0e1`, committed, not
-pushed — a server change log, frequent-amount suggestions, and an apple-design
-pass over every UI element. Unreleased; listed under `## [Unreleased]` in
-`CHANGELOG.md`.
+On `developing` (owner's choice: no branch), after v0.5.0: four owner requests of
+2026-12-10 delivered in `0765d43`..`e55555b`, committed, not pushed — a Stats tab
+with charts, a month comparison, Claude reconciliation over MCP, and a monthly
+bank statement reminder. Unreleased, under `## [Unreleased]` in `CHANGELOG.md`.
+Session record: [sessions/7f012268cd738a29bc876ae6.md](sessions/7f012268cd738a29bc876ae6.md).
 
-## Recent changes (`977cfab`..`d1fb0e1`)
+## Recent changes (`0765d43`..`e55555b`)
 
-- Append-only change log, schema version 2, `store::atomic`, `audit::` operations,
-  admin routes `/api/admin/audit(/before/{id})`, CLI logged —
-  [data/audit-log.md](data/audit-log.md), [data/sqlite-schema.md](data/sqlite-schema.md).
-- Frequent-amount chips (≥ 3 times / 60 days, max 10), `GET /api/suggestions` —
-  [behavior/frequent-amount-suggestions.md](behavior/frequent-amount-suggestions.md).
-- Admin "Nhật ký thay đổi" card in Settings.
-- Undo after delete — [behavior/day-list-undo.md](behavior/day-list-undo.md).
-- Touch sizing, Settings Enter/Esc and honest controls, Switch press stretch,
-  footer © — [rule/apple-design-audit.md](rule/apple-design-audit.md).
+- `/mcp` (rmcp 3.13, stateless) opened by personal access tokens; schema v3
+  `access_tokens`; read, write and `reconcile_statement` tools —
+  [behavior/mcp-server.md](behavior/mcp-server.md).
+- `GET /api/stats/days|months|categories/{from}/{to}` —
+  [interface/rest-api.md](interface/rest-api.md).
+- "Thống kê" tab: chart over five ranges + month comparison —
+  [behavior/stats-view.md](behavior/stats-view.md).
+- Statement reminder (web strip, desktop notification, Settings) —
+  [behavior/statement-reminder.md](behavior/statement-reminder.md).
+- Fixed `compactVnd` dropping zeros of whole tens of millions.
+- Review fixes: maximum matching in reconcile, stale-response guards in the
+  Stats tab, reminder-day parsing aligned between TS and Rust.
+
+## Earlier: v0.2.0–v0.5.0 (see CHANGELOG)
+
+- Change log, frequent-amount chips, undo, apple-design pass (`977cfab`..`d1fb0e1`);
+  then 0.3–0.5 releases (install commands, `chitieu.local`) — 🟡 not reviewed into
+  memory; the sync baseline is still `d1fb0e1`.
 
 ## Earlier: the server split (`ecff40d`..`e63a586`)
 
@@ -196,23 +216,26 @@ pass over every UI element. Unreleased; listed under `## [Unreleased]` in
 
 ## Open from this round
 
-- Not pushed; `developing` is protected from auto-push (`.claude/gitconfig.yml`).
-- The desktop app was not walked (`tauri dev`) for these changes; it shares the
-  frontend, and the proxy allow-list test covers the new paths.
-- The reminder switch's revert-on-failure was reviewed in code only (desktop-only
-  control).
-- A 0.2.0 server opening a version-2 database ignores `audit_log` (its changes go
-  unlogged); deploy server and app together.
+- Not pushed; `developing` is protected from auto-push.
+- The desktop statement notification was not seen live (`tauri dev` not run);
+  only its pure rule is tested.
+- `/mcp` was exercised with curl and the integration tests, not yet from a real
+  Claude Code session.
+- Schema v3: a 0.5.0 server refuses the upgraded database; deploy server and apps
+  together, no rollback of the server.
+- `/mcp` disables rmcp's Host allow-list on purpose (bearer token required).
 
 ## Next steps
 
-1. Deploy behind the owner's named tunnel and try the web app on a real phone.
-2. Import a copy of the real v0.1.0 `data.db` into a test account.
-3. Merge `feat/server-split` into `developing`; tag `v0.2.0` (owner's call) and
-   check the release assets.
-4. Decide on the opener plugin.
+1. Owner: connect Claude Code with the token command from Settings and reconcile
+   a real statement; run the desktop app to see the monthly notification.
+2. Review the 0.3–0.5 changes into memory, then `sync-mark`.
+3. Push / release when the owner decides.
 
 ## Active decisions
+
+- **Bank reconciliation is Claude's job over MCP**, not an in-app upload; the
+  server never stores a statement. Tokens open `/mcp` only, sessions `/api` only.
 
 - **The server owns the data; clients hold only a session.** The desktop webview
   never talks to the network; Rust proxies `/api` with a bearer token.
@@ -666,11 +689,11 @@ into *"Không kết nối được máy chủ…"* (see
 - [release-process](../rule/release-process.md)
 
 ### [data] SQLite Schema (Server, Multi-User)  [confirmed]
-*`data/sqlite-schema.md` - Every table, constraint, index and seed row of the server database, how a v0.1.0 file is recognised, and the schema version. - status: active - source: crates/expense-core/src/store.rs, crates/expense-core/src/audit.rs, crates/expense-core/src/model.rs:75-85, crates/expense-core/src/legacy.rs:167-187, crates/expense-server/src/cli.rs:91-100 - keywords: audit_log, users, sessions, categories, expenses, settings, user_id, token_hash, expires_at, amount_vnd, spent_on, idx_expenses_user_day, idx_sessions_user, init_schema, SCHEMA_VERSION, user_version, is_legacy, server.db, SEED_CATEGORIES, COLLATE NOCASE, ON DELETE CASCADE*
+*`data/sqlite-schema.md` - Every table, constraint, index and seed row of the server database, how a v0.1.0 file is recognised, and the schema version. - status: active - source: crates/expense-core/src/store.rs, crates/expense-core/src/audit.rs, crates/expense-core/src/model.rs:75-85, crates/expense-core/src/legacy.rs:167-187, crates/expense-server/src/cli.rs:91-100 - keywords: audit_log, access_tokens, idx_access_tokens_user, users, sessions, categories, expenses, settings, user_id, token_hash, expires_at, amount_vnd, spent_on, idx_expenses_user_day, idx_sessions_user, init_schema, SCHEMA_VERSION, user_version, is_legacy, server.db, SEED_CATEGORIES, COLLATE NOCASE, ON DELETE CASCADE*
 
 # SQLite Schema (Server, Multi-User)
 
-> Five tables in `server.db` — `users`, `sessions`, and per-user `categories`, `expenses`, `settings` — created idempotently on every open, plus the append-only `audit_log` (schema version 2), stamped `PRAGMA user_version = 2`, with WAL journaling.
+> Five tables in `server.db` — `users`, `sessions`, and per-user `categories`, `expenses`, `settings` — created idempotently on every open, plus the append-only `audit_log` (version 2) and `access_tokens` (version 3), stamped `PRAGMA user_version = 3`, with WAL journaling.
 
 ## Where the file lives
 
@@ -725,6 +748,12 @@ Then `PRAGMA user_version = SCHEMA_VERSION` (1). A v0.1.0 file has 0.
 **audit_log** (version 2) — no foreign keys, append-only through two
 `RAISE(ABORT)` triggers; see [audit-log](audit-log.md).
 
+**access_tokens** (version 3) — `id` PK; `user_id` → `users(id)` ON DELETE
+CASCADE; `token_hash` TEXT NOT NULL UNIQUE (SHA-256 of the `qlct_…` secret);
+`label` TEXT NOT NULL; `created_at`; `last_used_at` TEXT NULL. Index
+`idx_access_tokens_user(user_id)`. Deleted with the sessions by
+`set_password_hash`. See [mcp-server](../behavior/mcp-server.md).
+
 ## What the schema does and does not enforce
 
 - **Ownership is enforced in queries, not by the schema.** Nothing stops an
@@ -754,13 +783,15 @@ reading (see [settings-store](settings-store.md)).
 |---|---|---|
 | 1 (0.2.0) | the five tables | — |
 | 2 | `audit_log` + triggers | additive: `init_schema` creates them on open, then stamps 2 |
+| 3 | `access_tokens` | additive, same way; stamps 3. A 0.5.0 server refuses a v3 file |
 
 `open` reads `user_version` and refuses a **newer** file; an older one is upgraded
 by `init_schema`. 🟡 A 0.2.0 server (which never reads the version) will still
 open a version-2 file; it ignores `audit_log`, so changes it makes go unlogged.
 The first non-additive change needs a real step-by-step upgrade. The v0.1.0 →
 0.2.0 move is not a migration of the file in place: it is a one-time import into
-an account. Tested by `a_version_1_file_gains_the_log_and_is_stamped_2`,
+an account. Tested by `a_version_1_file_gains_the_log_and_is_stamped_current`,
+`a_version_2_file_gains_access_tokens_and_keeps_its_rows`,
 `open_refuses_a_file_from_a_newer_server`.
 
 ## History — the v0.1.0 desktop schema
@@ -858,11 +889,11 @@ monthTotal: 0}`) to render before the first fetch resolves.
 - [date-and-money-formats](date-and-money-formats.md)
 
 ### [data] Settings Key/Value Store  [confirmed]
-*`data/settings-store.md` - The per-account keys the server's settings table holds, their formats and read-time defaults, and the reminder marker that moved to the device. - status: active - source: crates/expense-core/src/store.rs:23-25, crates/expense-core/src/store.rs:711-754, crates/expense-core/src/legacy.rs:13-15, src-tauri/src/reminder.rs:22-51, src-tauri/src/client.rs:20-30, src-tauri/src/client.rs:347-351, src/components/Settings.tsx:71-125, src/lib/quick-entry.ts:8, src/components/ExpenseForm.tsx:63-85, src/components/ExpenseForm.tsx:220-232 - keywords: reminder_time, reminder_enabled, reminder_last_fired, last_category_id, LAST_CATEGORY_KEY, reminder_settings, KEY_TIME, KEY_ENABLED, DEFAULT_TIME, put_setting, SETTING_KEY_MAX, SETTING_VALUE_MAX, PUT /api/settings/{key}, DEVICE_SETTINGS*
+*`data/settings-store.md` - The per-account keys the server's settings table holds, their formats and read-time defaults, and the reminder marker that moved to the device. - status: active - source: crates/expense-core/src/store.rs:23-25, crates/expense-core/src/store.rs:711-754, crates/expense-core/src/legacy.rs:13-15, src-tauri/src/reminder.rs:22-51, src-tauri/src/client.rs:20-30, src-tauri/src/client.rs:347-351, src/components/Settings.tsx:71-125, src/lib/quick-entry.ts:8, src/components/ExpenseForm.tsx:63-85, src/components/ExpenseForm.tsx:220-232 - keywords: reminder_time, reminder_enabled, statement_reminder_enabled, statement_reminder_day, statement_reconciled, reminder_last_fired, last_category_id, LAST_CATEGORY_KEY, reminder_settings, KEY_TIME, KEY_ENABLED, DEFAULT_TIME, put_setting, SETTING_KEY_MAX, SETTING_VALUE_MAX, PUT /api/settings/{key}, DEVICE_SETTINGS*
 
 # Settings Key/Value Store
 
-> Each account has an untyped string key/value map on the server; three keys are in use, defaults are applied at read time, and the reminder's "already fired today" marker now lives on each machine instead.
+> Each account has an untyped string key/value map on the server; six keys are in use, defaults are applied at read time, and the reminder's "already fired today" marker now lives on each machine instead.
 
 ## The account keys (server, `settings` table)
 
@@ -871,6 +902,9 @@ monthTotal: 0}`) to render before the first fetch resolves.
 | `reminder_time` | `"HH:MM"` | `"20:00"` (`DEFAULT_TIME`) | Settings screen (desktop only) |
 | `reminder_enabled` | `"1"` / `"0"` | on (anything but `"0"`) | Settings screen (desktop only) |
 | `last_category_id` | decimal category id, e.g. `"4"` | absent → first category | entry form after each successful save |
+| `statement_reminder_enabled` | `"1"` / `"0"` | on | Settings "Đối chiếu sao kê" (web and desktop) |
+| `statement_reminder_day` | `"1"`..`"28"` | 1 (clamped, junk → 1) | same |
+| `statement_reconciled` | `YYYY-MM` | absent | the strip's "Đã đối chiếu" — [statement-reminder](../behavior/statement-reminder.md) |
 
 Written through `PUT /api/settings/{key}` with body `{ "value": "…" }`, read in bulk
 through `GET /api/settings` (a JSON object). See [rest-api](../interface/rest-api.md).
@@ -1022,7 +1056,7 @@ small; the full `formatVnd` figure in the day detail stays correct.
 - [ui-conventions](../rule/ui-conventions.md)
 
 ### [data] Desktop Connection File (client.json)  [confirmed]
-*`data/client-config.md` - The shape, location and life cycle of the desktop app's only persisted state - the server URL, session token, user and reminder marker. - status: active - source: src-tauri/src/client.rs:16-47, src-tauri/src/client.rs:142-194, src-tauri/src/client.rs:364-402, src-tauri/src/client.rs:473-496, src-tauri/src/lib.rs:36-38, docs/scripts/build-run-dev.py:91-100 - keywords: client.json, ClientConfig, serverUrl, token, user, reminderLastFired, config_path, app_config_dir, dirs::config_dir, load_config, save_config, ConnectionInfo, com.dtbao.quanlychitieu*
+*`data/client-config.md` - The shape, location and life cycle of the desktop app's only persisted state - the server URL, session token, user and reminder marker. - status: active - source: src-tauri/src/client.rs:16-47, src-tauri/src/client.rs:142-194, src-tauri/src/client.rs:364-402, src-tauri/src/client.rs:473-496, src-tauri/src/lib.rs:36-38, docs/scripts/build-run-dev.py:91-100 - keywords: client.json, ClientConfig, serverUrl, token, user, reminderLastFired, statementReminderFired, config_path, app_config_dir, dirs::config_dir, load_config, save_config, ConnectionInfo, com.dtbao.quanlychitieu*
 
 # Desktop Connection File (client.json)
 
@@ -1050,6 +1084,7 @@ optional on read:
 | `token` | string \| null | the bearer session secret (64 hex chars); `null` when signed out |
 | `user` | `{ id, username, isAdmin }` \| null | the account the token belongs to |
 | `reminderLastFired` | string | `YYYY-MM-DD` of today's fire on this machine, or `""` |
+| `statementReminderFired` | string | `YYYY-MM` of the last statement month this machine notified about, or `""`; absent in older files (serde default) — [statement-reminder](../behavior/statement-reminder.md) |
 
 🟢 The token is stored in plain text in the user's profile; the server keeps only
 its SHA-256. On Unix the file is written with mode `0600` (and an older, looser file
@@ -1067,6 +1102,7 @@ or the password changes. The webview never sees the token.
 | `server_logout` | `token` and `user` cleared, URL kept so re-sign-in needs only the account |
 | reminder fires | `reminderLastFired` = today |
 | `reset_reminder_today` (reminder time changed) | `reminderLastFired` = `""` |
+| statement notification shown | `statementReminderFired` = the due month |
 
 Every change goes through `Client::update`, which mutates the in-memory copy under
 a mutex and rewrites the whole file pretty-printed (`create_dir_all` first, `write_private`). Errors
@@ -1086,7 +1122,7 @@ Tested by `config_round_trips_and_a_missing_or_broken_file_is_empty`.
 - [ipc-contract](../interface/ipc-contract.md)
 
 ### [data] Audit Log (Nhật ký thay đổi)  [confirmed]
-*`data/audit-log.md` - The append-only change log on the server - its table, what writes it, what it records, how atomicity and append-only are enforced, and who can read it. - status: active - source: crates/expense-core/src/audit.rs, crates/expense-core/src/store.rs, crates/expense-core/src/model.rs, crates/expense-server/src/api.rs, crates/expense-server/src/cli.rs, crates/expense-server/tests/api.rs, src/components/AuditLog.tsx, src/lib/format.ts - keywords: audit_log, audit_log_no_update, audit_log_no_delete, AuditEntry, Actor, VIA_API, VIA_CLI, UNAUDITED_SETTINGS, last_category_id, PAGE_SIZE, store::atomic, SAVEPOINT atomic_unit, audit::record, audit::list, expense.add, expense.delete, category.add, category.update, category.delete, setting.set, password.change, user.create, user.password_reset, import.legacy, AuditLogSection, auditTime, auditWho*
+*`data/audit-log.md` - The append-only change log on the server - its table, what writes it, what it records, how atomicity and append-only are enforced, and who can read it. - status: active - source: crates/expense-core/src/audit.rs, crates/expense-core/src/store.rs, crates/expense-core/src/model.rs, crates/expense-server/src/api.rs, crates/expense-server/src/cli.rs, crates/expense-server/tests/api.rs, src/components/AuditLog.tsx, src/lib/format.ts - keywords: audit_log, audit_log_no_update, audit_log_no_delete, AuditEntry, Actor, VIA_API, VIA_CLI, VIA_MCP, Actor::mcp, token.create, token.revoke, UNAUDITED_SETTINGS, last_category_id, PAGE_SIZE, store::atomic, SAVEPOINT atomic_unit, audit::record, audit::list, expense.add, expense.delete, category.add, category.update, category.delete, setting.set, password.change, user.create, user.password_reset, import.legacy, AuditLogSection, auditTime, auditWho*
 
 # Audit Log (Nhật ký thay đổi)
 
@@ -1131,7 +1167,12 @@ Handlers and CLI commands forward to these, never to the raw store writers.
 | `create_user` | `user.create` | `Tạo tài khoản an[ (quản trị)]` |
 | `import_legacy` | `import.legacy` | counts of expenses / categories / settings brought over |
 
-`Actor::user(&User)` (via `api`) or `Actor::cli()` (`CLI (máy chủ)`, via `cli`).
+| `create_access_token` | `token.create` | `Tạo token MCP "Claude"` |
+| `revoke_access_token` | `token.revoke` | `Thu hồi token MCP "Claude"` |
+
+`Actor::user(&User)` (via `api`), `Actor::mcp(&User)` (the token's owner acting
+through [MCP](../behavior/mcp-server.md), via `mcp`, shown as "trợ lý AI (MCP)")
+or `Actor::cli()` (`CLI (máy chủ)`, via `cli`).
 Not logged: sign-ins, sessions, expired-session cleanup.
 
 ## `store::atomic`
@@ -1193,6 +1234,7 @@ are pure and tested in `src/lib/http.test.js`.
 |---|---|
 | `listMonth(year, month)` | `GET /api/months/{year}/{month}` |
 | `addExpense({ amount, categoryId, spentOn, note? })` → id | `POST /api/expenses` |
+| `updateExpense(id, { amount, categoryId, spentOn, note? })` | `PUT /api/expenses/{id}` |
 | `deleteExpense(id)` | `DELETE /api/expenses/{id}` |
 | `listCategories()` / `addCategory(name, icon?)` → id / `updateCategory(id, name, icon?)` / `deleteCategory(id)` | `/api/categories[/{id}]` |
 | `getSettings()` / `setSetting(key, value)` | `GET /api/settings`, `PUT /api/settings/{key}` |
@@ -1476,7 +1518,7 @@ Neither is read by Rust code — both act on layers underneath it.
 - [build-and-dev-environment](../architecture/build-and-dev-environment.md)
 
 ### [interface] REST API Contract  [confirmed]
-*`interface/rest-api.md` - Every route under /api with method, auth requirement, body, success status and failure statuses, plus the error shape shared by web and desktop. - status: active - source: crates/expense-server/src/api.rs, crates/expense-server/src/error.rs, crates/expense-server/src/auth.rs, crates/expense-server/src/downloads.rs:19-69, crates/expense-core/src/model.rs:7-74, src/lib/api.ts:100-202, crates/expense-server/tests/api.rs, crates/expense-server/tests/hardening.rs - keywords: json_errors, /api/health, /api/auth/login, /api/auth/logout, /api/auth/me, /api/auth/password, /api/months, /api/days, /api/expenses, /api/categories, /api/settings, /api/admin/users, /api/admin/audit, /api/suggestions, /api/downloads, ApiError, from_store, error JSON, client desktop, 401, 403, 404, 409, 429*
+*`interface/rest-api.md` - Every route under /api with method, auth requirement, body, success status and failure statuses, plus the error shape shared by web and desktop. - status: active - source: crates/expense-server/src/api.rs, crates/expense-server/src/error.rs, crates/expense-server/src/auth.rs, crates/expense-server/src/downloads.rs:19-69, crates/expense-core/src/model.rs:7-74, src/lib/api.ts:100-202, crates/expense-server/tests/api.rs, crates/expense-server/tests/hardening.rs - keywords: json_errors, /api/health, /api/auth/login, /api/auth/logout, /api/auth/me, /api/auth/password, /api/months, /api/days, /api/expenses, /api/categories, /api/settings, /api/admin/users, /api/admin/audit, /api/suggestions, /api/stats, /api/account/tokens, /api/downloads, ApiError, from_store, error JSON, client desktop, 401, 403, 404, 409, 429*
 
 # REST API Contract
 
@@ -1504,12 +1546,19 @@ a session, 403 otherwise).
 | `GET /months/{year}/{month}` | user | — | 200 `MonthData` |
 | `GET /days/{date}/total` | user | — | 200 `{ total }` (0 for a day with nothing) |
 | `POST /expenses` | user | `{ amount, categoryId, spentOn, note? }` | 201 `{ id }` |
+| `PUT /expenses/{id}` | user | `{ amount, categoryId, spentOn, note? }` | 204; same checks as `POST`; another user's id → 404 "Không tìm thấy khoản chi cần sửa." |
 | `DELETE /expenses/{id}` | user | — | 204 |
 | `GET /suggestions` | user | — | 200 `[{ amount, categoryId, count }]` — [frequent-amount-suggestions](../behavior/frequent-amount-suggestions.md) |
+| `GET /stats/days/{from}/{to}` | user | — | 200 `[{ period: "YYYY-MM-DD", total }]`, ≤ 366 days, empty days absent — [stats-view](../behavior/stats-view.md) |
+| `GET /stats/months/{from}/{to}` | user | — | 200 `[{ period: "YYYY-MM", total }]` |
+| `GET /stats/categories/{from}/{to}` | user | — | 200 `[{ categoryId, categoryName, categoryIcon, total }]`, largest first; bad/reversed dates → 400 |
 | `GET /categories` | user | — | 200 `Category[]` ordered `sort_order, id` |
 | `POST /categories` | user | `{ name, icon? }` | 201 `{ id }` |
 | `PUT /categories/{id}` | user | `{ name, icon? }` | 204 |
 | `DELETE /categories/{id}` | user | — | 204 |
+| `GET /account/tokens` | user | — | 200 `[{ id, label, createdAt, lastUsedAt }]` newest first — [mcp-server](../behavior/mcp-server.md) |
+| `POST /account/tokens` | user | `{ label }` | 200 `{ id, label, token }` (secret shown once) |
+| `DELETE /account/tokens/{id}` | user | — | 204; another user's id → 404 |
 | `GET /settings` | user | — | 200 `{ [key]: value }` |
 | `PUT /settings/{key}` | user | `{ value }` | 204 (upsert) |
 | `GET /admin/users` | admin | — | 200 `User[]` ordered by id |
@@ -3102,6 +3151,231 @@ Walked 2026-11-24: totals 133k → 92k → 133k with the note kept; the line las
 ## See also
 
 - [expense-entry-form](expense-entry-form.md)
+
+### [behavior] MCP Endpoint and Bank Statement Reconciliation  [confirmed]
+*`behavior/mcp-server.md` - How /mcp lets an AI assistant (Claude) read and fix an account's book with a personal access token, and how reconcile_statement matches a bank statement against it. - status: active - source: crates/expense-server/src/mcp.rs, crates/expense-server/src/auth.rs, crates/expense-server/src/api.rs, crates/expense-server/src/lib.rs, crates/expense-server/tests/mcp.rs, crates/expense-core/src/reconcile.rs, crates/expense-core/src/store.rs, crates/expense-core/src/audit.rs, crates/expense-server/Cargo.toml, src/components/McpTokens.tsx, src/lib/mcp.ts, src/lib/mcp.test.js - keywords: /mcp, rmcp, StreamableHttpService, NeverSessionManager, ExpenseMcp, require_token, McpUser, access_tokens, access_token_user, new_access_token, ACCESS_TOKEN_PREFIX, qlct_, bearer_token, /api/account/tokens, list_categories, list_expenses, daily_totals, monthly_totals, reconcile_statement, add_expense, update_expense, delete_expense, Actor::mcp, VIA_MCP, StatementLine, ReconcileReport, day_window, MAX_DAY_WINDOW, statement_range, expenses_in_range, mcpAddCommand, McpTokensSection*
+
+# MCP Endpoint and Bank Statement Reconciliation
+
+> `POST /mcp` speaks the Model Context Protocol (Streamable HTTP, stateless, JSON
+> responses) for the owner of a personal access token; Claude reads the bank
+> statement file itself and sends its debit lines to `reconcile_statement`.
+
+Asked for by the owner on 2026-12-10 ("AI hỗ trợ so sánh với sao kê" → "dùng MCP";
+HTTP endpoint on the server; full read/add/edit/delete rights; no in-app statement
+upload). Sample statement format (Techcombank-style xlsx): header row
+`NGAY | DIEN GIAI | CHI TIET | NO | CO | SO DU`, dates `dd/mm/yyyy`, amounts as
+`58,250,000` strings; NO = money out. The server never parses or stores it.
+
+## Access tokens
+
+- Table `access_tokens` (schema v3, [sqlite-schema](../data/sqlite-schema.md)):
+  only the SHA-256 of the secret, a label (1–64 chars, trimmed), `created_at`,
+  `last_used_at` (stamped by every successful lookup). No expiry.
+- Secret: `qlct_` + 64 hex (`auth::new_access_token`), shown once by
+  `POST /api/account/tokens {label}` → `{ id, label, token }`.
+  `GET /api/account/tokens` lists without secrets; `DELETE /api/account/tokens/{id}`
+  revokes (another user's id → 404). Create/revoke write `token.create` /
+  `token.revoke` to the [audit log](../data/audit-log.md).
+- `store::set_password_hash` deletes the account's tokens with its sessions, so a
+  password change or reset ends them.
+- **Separation:** sessions and tokens live in different tables. `/api` looks only
+  at `sessions` (`AuthUser`), `/mcp` only at `access_tokens` (`require_token`,
+  Bearer header only, never the cookie). Tested by
+  `mcp_needs_an_access_token_not_a_session`.
+
+## Endpoint
+
+`mcp::router(state)` is merged into the app beside `/api`:
+`route_service("/mcp", StreamableHttpService)` behind the `require_token`
+middleware, which puts `McpUser(User)` into the request extensions; tools read it
+from `RequestContext` → `http::request::Parts`. Missing/unknown token → 401 JSON
+error + `WWW-Authenticate: Bearer`. Config: `NeverSessionManager`,
+`legacy_session_mode(false)`, `json_response(true)`, no SSE keep-alive, and
+`disable_allowed_hosts()` — rmcp's Host allow-list (anti DNS-rebinding for
+unauthenticated local servers) is off because the server is reached as localhost,
+`chitieu.local` and the tunnel hostname, and every request needs a token a
+rebinding page cannot know. Server info: `expense-tracker` / crate version.
+
+## Tools (all JSON text results, the owner's data only)
+
+| Tool | Args | Effect |
+|---|---|---|
+| `list_categories` | — | `Category[]` |
+| `list_expenses` | `from, to` (≤ 366 days) | `Expense[]` oldest first |
+| `daily_totals` / `monthly_totals` | `from, to` | `PeriodTotal[]` (empty periods absent) |
+| `reconcile_statement` | `lines[{date, amount, description?}]`, `day_window` (0–7, default 1) | `ReconcileReport`, read-only |
+| `add_expense` | `amount, category_id, spent_on, note?` | `audit::add_expense`, returns the saved row |
+| `update_expense` | `id` + any of `amount, category_id, spent_on, note` | merges with the stored row, `audit::update_expense` |
+| `delete_expense` | `id` | `audit::remove_expense` |
+
+A store refusal comes back as a tool error (`isError: true`) carrying the store's
+Vietnamese sentence. Writes log with `Actor::mcp(user)` (via `mcp`), shown in the
+admin log as "trợ lý AI (MCP)". The server instructions tell the assistant to send
+only debit lines, normalise dates/amounts, and ask the owner before changing data.
+
+## Reconciliation algorithm (`expense_core::reconcile`, pure)
+
+1. `statement_range` validates (non-empty, ≤ 5000 lines, valid dates,
+   0 < amount ≤ `MAX_AMOUNT`, window 0–7, span ≤ 366 days) and returns the
+   first/last bank day.
+2. The tool loads the owner's expenses for that range widened by `day_window`
+   on both sides (`store::expenses_in_range`, uncapped).
+3. One-to-one match by **equal amount**. Candidates per line come from a
+   `(day, amount)` index in preference order. Greedy: pass 0 = same day; then
+   offsets −1, +1, −2, +2 … up to the window (ledger day before the bank day
+   first: card payments post late), lines visited by date. Then an
+   augmenting-path pass (Kuhn) for lines still unmatched, so the matching is
+   maximum: lines on days 10 and 12 with expenses on 11 and 13 both pair up
+   instead of leaving a false pair (review finding, fixed in `1e39c6f`).
+4. Report: `matched` (line, expense, `dayOffset` = expense day − bank day),
+   `missingInLedger` (bank lines with no expense), `missingInStatement`
+   (unmatched expenses **inside** the statement range: cash, another card, a
+   typo), `dayDiffs` (days in range whose bank and book totals differ,
+   `diff = bank − ledger`), `bankTotal`, `ledgerTotal`.
+
+Day arithmetic uses `day_number` / `date_of` (civil-day algorithm, no chrono).
+
+## UI
+
+Settings → "Kết nối Claude (MCP)" (`McpTokensSection`): create with a label, the
+secret and `claude mcp add --transport http chitieu <origin>/mcp --header
+"Authorization: Bearer …"` (`mcpAddCommand`; origin = page origin, or the desktop
+app's server URL) shown once with copy buttons; list with last use; revoke needs a
+second press ("Bấm lần nữa để thu hồi").
+
+## Verified (2026-12-10)
+
+`cargo test -p expense-server --test mcp` (6 tests) and the reconcile unit tests.
+Against a real local server with curl: `initialize`, `tools/list` (8 tools), 401
+without token; the 31 debit lines of the sample statement reconciled (3 matched,
+one at −1 day; a cash expense reported missing from the statement); after revoking
+in the UI the token got 401. Not yet tried from a real Claude Code client.
+
+## See also
+
+- [rest-api](../interface/rest-api.md), [auth-and-sessions](auth-and-sessions.md)
+- [statement-reminder](statement-reminder.md)
+
+### [behavior] Stats Tab - Spending Chart and Month Comparison  [confirmed]
+*`behavior/stats-view.md` - What the Thống kê tab shows - the five chart ranges and how their dates are computed, the SVG chart's interaction, and the month-over-month comparison. - status: active - source: src/components/StatsView.tsx, src/components/SpendingChart.tsx, src/components/MonthCompare.tsx, src/lib/stats.ts, src/lib/stats.test.js, src/lib/navigation.ts, src/lib/navigation.test.js, src/App.tsx, crates/expense-core/src/store.rs, crates/expense-server/src/api.rs, src/lib/format.ts - keywords: StatsView, SpendingChart, MonthCompare, RangeKind, rangeFor, fillDays, fillMonths, niceMax, summarize, axisLabels, periodLabel, comparisonRanges, change, categoryRows, qlct.stats.range, "#thong-ke", day_totals_between, month_totals_between, category_totals_between, MAX_RANGE_DAYS, /api/stats/days, /api/stats/months, /api/stats/categories, compactVnd*
+
+# Stats Tab - Spending Chart and Month Comparison
+
+> A third tab, "Thống kê" (`#thong-ke`), between "Lịch chi tiêu" and "Cài đặt":
+> a bar chart over one of five ranges ending with the month on screen, its total /
+> average / peak, and a comparison with the previous month.
+
+Asked for by the owner on 2026-12-10: daily over 1, 3, 6, 12 months and monthly
+over a year; compare last month and this month by amount and percent (the
+existing `MonthSummary` badge already did whole months; the owner chose to add
+the same-period and per-category comparison).
+
+## Ranges (`rangeFor(kind, year, month, today)`, pure)
+
+The header keeps the calendar's month navigation; the month on screen anchors
+every range. `from` = first day of the earliest whole month, `to` = today when the
+anchor month holds today, else its last day; `end` = the anchor month's last day.
+
+| Kind | Label | Bars |
+|---|---|---|
+| `1m` | 1 tháng | days of the anchor month |
+| `3m` / `6m` | 3 / 6 tháng | days of 3 / 6 whole months |
+| `12m` | 1 năm | days of 12 whole months (≤ 366, the server cap) |
+| `year` | Theo tháng | 12 months |
+
+Data: `GET /api/stats/days|months/{from}/{to}` (SQL `GROUP BY substr(spent_on,…)`,
+empty periods absent). The chart is filled to `end` with zeros (`fillDays` /
+`fillMonths`) so the running month draws at full width; total, average (per bar,
+zeros included) and peak count only bars up to `to`. The picked kind is kept in
+`localStorage` `qlct.stats.range`. Reloads on window focus; the tab unmounts when
+hidden, so opening it always fetches fresh. A response for a range no longer on
+screen is dropped (`latest` ref vs the range key), so fast switching on a slow
+link cannot draw old data.
+
+## Chart (`SpendingChart`)
+
+SVG sized by a `ResizeObserver` to the real width (text never stretches); plot 200
+px + 10 px top pad; y axis `niceMax` (1/2/2.5/5 × 10ⁿ) with two dashed grid lines
+labelled by `compactVnd`; x labels weekly (`8/11`) for ≤ 31 bars, else per month
+(`T11`), every other month past six. Bar gaps shrink to 0 for a year of days.
+Mouse hover, touch tap, or the arrow keys / Home / End (SVG is focusable) pick a
+bar: the others dim, a tooltip shows `periodLabel` + amount ("Không chi" for 0).
+The stats column is `grid-cols-[minmax(0,1fr)]` so the fixed-width SVG can shrink
+(it once forced a horizontal scrollbar).
+
+## Month comparison (`MonthCompare`)
+
+Figures are stored with the `ComparisonRanges` they answer and shown only while
+those ranges are current: a month change never renders last month's numbers (it
+once crashed reading the missing same-period range). `comparisonRanges`: current = anchor month to today (or whole); previous = the
+month before, whole; `previousSame` (running month only) = previous month day 1
+to the same day number, capped at its last day. Three `categoryTotals` calls;
+lines "Cùng kỳ" and "Tháng này tới hôm nay / Cả tháng N" with `change(now,
+before)` = delta + rounded percent (null when before = 0 → badge "Mới"). The
+category list (`categoryRows`) uses the same-period basis while the month runs,
+biggest absolute change first. Badges say "Tăng"/"Giảm" plus red/green — never
+colour alone.
+
+## Verified (2026-12-10)
+
+`pnpm test` (stats, navigation). On a local server with a seeded year: each of
+the five ranges' totals equalled the sum of `/api/stats/...`, bar counts equalled
+non-empty periods; the same-period figures equalled a hand computation
+(−415.000 ₫, −65 %). Screenshots dark desktop and light 390 px phone.
+
+## See also
+
+- [frontend-app-shell](frontend-app-shell.md), [rest-api](../interface/rest-api.md)
+- [date-and-money-formats](../data/date-and-money-formats.md) (`compactVnd`: whole
+  tens of millions keep their zeros since 2026-12-10)
+
+### [behavior] Monthly Bank Statement Reminder  [confirmed]
+*`behavior/statement-reminder.md` - When the app asks to reconcile last month's bank statement - the shared rule, the in-app strip and the desktop notification. - status: active - source: src/lib/statement-reminder.ts, src/lib/statement-reminder.test.js, src/components/StatementBanner.tsx, src/components/Settings.tsx, src/App.tsx, src-tauri/src/reminder.rs, src-tauri/src/client.rs - keywords: statementDue, reminderDay, statement_due, statement_notification, statement_reminder_enabled, statement_reminder_day, statement_reconciled, statementReminderFired, statement_reminder_fired, StatementBanner, KEY_STATEMENT_ENABLED, KEY_STATEMENT_DAY, KEY_STATEMENT_RECONCILED*
+
+# Monthly Bank Statement Reminder
+
+> From a chosen day of each month, last month's statement is "due" until the
+> owner marks it reconciled; the app shows a quiet strip, and the desktop app
+> raises one notification per month per PC.
+
+Asked for by the owner on 2026-12-10 ("nhắc lấy sao kê ngân hàng rồi so sánh");
+chosen: monthly, day selectable. Reconciliation itself happens in Claude over
+[MCP](mcp-server.md).
+
+## Rule (same in TS and Rust)
+
+Settings per account ([settings-store](../data/settings-store.md)):
+`statement_reminder_enabled` ("0" = off, default on), `statement_reminder_day`
+(clamped 1–28, junk → 1), `statement_reconciled` (`YYYY-MM`). Due month =
+the month before today, when today's day ≥ the reminder day and
+`statement_reconciled < due` (string compare); else none. January → December of
+the year before. `statementDue` (TS) and `statement_due` (Rust) implement it;
+both are unit-tested with the same cases.
+
+## Web and desktop strip (`StatementBanner`)
+
+Rendered by the app shell under the header on every view; reads `/api/settings`
+on mount, on each view change (`refreshKey`) and on window focus. Text: "Đến lúc
+đối chiếu sao kê tháng M/YYYY" + how (statement → Claude, Settings → Kết nối
+Claude). "Đã đối chiếu" stores the due month in `statement_reconciled`; "Để sau"
+hides it until the next launch. It takes no focus (the amount field keeps it) —
+see [fast-entry-goal](../rule/fast-entry-goal.md).
+
+Settings → "Đối chiếu sao kê" (web and desktop): a switch and the day (number
+field, saved on blur/Enter only if changed, clamped; 35 → 28).
+
+## Desktop notification
+
+`reminder::tick`, after reading settings: `statement_notification(settings,
+today, client.json statementReminderFired)` → a due month not yet notified on
+this machine → store it in `client.json`, show a system notification; no window,
+no input form. 🟡 The real notification was not observed (`tauri dev` not run);
+only the pure functions are tested.
+
+## See also
+
+- [reminder-scheduler](reminder-scheduler.md), [client-config](../data/client-config.md)
 
 ### [rule] Fast, Clean Expense Entry  [confirmed]
 *`rule/fast-entry-goal.md` - The product goal every change is judged against - logging an expense must be fast, keyboard-only and uncluttered. - status: active - source: conversation, src/components/ExpenseForm.tsx, src/lib/quick-entry.ts, src-tauri/src/lib.rs:6-31, src-tauri/src/lib.rs:65-74, src-tauri/src/reminder.rs:208-216 - keywords: product goal, input time, fast entry, keyboard-first, quick capture, clean UI, Ctrl+Alt+N*
