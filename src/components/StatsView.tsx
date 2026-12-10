@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import * as api from "@/lib/api";
 import type { PeriodTotal } from "@/lib/api";
 import { formatVnd, shortDate } from "@/lib/format";
@@ -97,17 +97,22 @@ export default function StatsView({ year, month, today, children }: Props) {
   const range = useMemo(() => rangeFor(kind, year, month, today), [kind, year, month, today]);
   const key = `${range.by}:${range.from}:${range.to}`;
 
+  /** The range on screen now; an answer for any other range arrived too late. */
+  const latest = useRef(key);
+  latest.current = key;
+
   const load = useCallback(async () => {
     try {
       const rows =
         range.by === "day"
           ? await api.dayTotals(range.from, range.to)
           : await api.monthTotals(range.from, range.to);
+      if (latest.current !== key) return;
       setTotals(rows);
       setLoaded(key);
       setError("");
     } catch (e) {
-      setError(api.errorText(e));
+      if (latest.current === key) setError(api.errorText(e));
     }
   }, [range, key]);
 

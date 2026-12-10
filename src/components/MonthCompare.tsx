@@ -1,9 +1,9 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { TrendingDown, TrendingUp } from "lucide-react";
 import * as api from "@/lib/api";
 import type { CategoryTotal } from "@/lib/api";
 import { categoryHue, formatVnd } from "@/lib/format";
-import { categoryRows, change, comparisonRanges, type DayRange } from "@/lib/stats";
+import { categoryRows, change, comparisonRanges, type ComparisonRanges, type DayRange } from "@/lib/stats";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 
@@ -50,7 +50,13 @@ function Line({ label, now, before, beforeLabel }: { label: string; now: number;
   );
 }
 
-type Totals = { current: CategoryTotal[]; previous: CategoryTotal[]; previousSame: CategoryTotal[] | null };
+type Totals = {
+  /** The ranges these figures answer; figures for other ranges are never shown. */
+  for: ComparisonRanges;
+  current: CategoryTotal[];
+  previous: CategoryTotal[];
+  previousSame: CategoryTotal[] | null;
+};
 
 /**
  * This month against last month, in amount and percent: the whole months, and
@@ -59,8 +65,14 @@ type Totals = { current: CategoryTotal[]; previous: CategoryTotal[]; previousSam
  */
 export default function MonthCompare({ year, month, today }: { year: number; month: number; today: string }) {
   const ranges = useMemo(() => comparisonRanges(year, month, today), [year, month, today]);
-  const [totals, setTotals] = useState<Totals | null>(null);
+  const [loadedTotals, setTotals] = useState<Totals | null>(null);
+  // Figures of another month are hidden from the first render after a change.
+  const totals = loadedTotals?.for === ranges ? loadedTotals : null;
   const [error, setError] = useState("");
+
+  /** The ranges on screen now; an answer for older ones arrived too late. */
+  const latest = useRef(ranges);
+  latest.current = ranges;
 
   const load = useCallback(async () => {
     try {
@@ -70,10 +82,11 @@ export default function MonthCompare({ year, month, today }: { year: number; mon
         api.categoryTotals(previous.from, previous.to),
         previousSame ? api.categoryTotals(previousSame.from, previousSame.to) : Promise.resolve(null),
       ]);
-      setTotals({ current: cur, previous: prev, previousSame: same });
+      if (latest.current !== ranges) return;
+      setTotals({ for: ranges, current: cur, previous: prev, previousSame: same });
       setError("");
     } catch (e) {
-      setError(api.errorText(e));
+      if (latest.current === ranges) setError(api.errorText(e));
     }
   }, [ranges]);
 
