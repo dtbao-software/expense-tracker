@@ -68,7 +68,7 @@ pub struct AuditEntry {
     pub action: String,
     /// One Vietnamese line saying what changed.
     pub summary: String,
-    /// `api` or `cli`.
+    /// `api`, `cli` or `mcp`.
     pub via: String,
 }
 

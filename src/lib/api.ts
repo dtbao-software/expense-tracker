@@ -212,7 +212,7 @@ export type AuditEntry = {
   ownerName: string | null;
   action: string;
   summary: string;
-  via: "api" | "cli";
+  via: "api" | "cli" | "mcp";
 };
 
 /** Rows per page of the change log (server: `audit::PAGE_SIZE`). */

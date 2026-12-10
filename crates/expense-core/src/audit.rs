@@ -18,6 +18,8 @@ use std::path::Path;
 pub const VIA_API: &str = "api";
 /// The change came from the server's command line.
 pub const VIA_CLI: &str = "cli";
+/// The change came from an AI assistant through `/mcp`, on the account's token.
+pub const VIA_MCP: &str = "mcp";
 
 /// Settings that change on every save as a convenience, not as a decision of the
 /// user; logging them would bury the real changes.
@@ -56,6 +58,14 @@ impl Actor {
             id: Some(user.id),
             name: user.username.clone(),
             via: VIA_API,
+        }
+    }
+
+    /// A signed-in account acting through an AI assistant on `/mcp`.
+    pub fn mcp(user: &User) -> Self {
+        Self {
+            via: VIA_MCP,
+            ..Self::user(user)
         }
     }
 

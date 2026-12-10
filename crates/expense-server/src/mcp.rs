@@ -19,6 +19,7 @@ use axum::http::HeaderValue;
 use axum::middleware::{from_fn_with_state, Next};
 use axum::response::{IntoResponse, Response};
 use axum::Router;
+use expense_core::audit::{self, Actor};
 use expense_core::reconcile::{self, StatementLine};
 use expense_core::store;
 use expense_core::User;
@@ -76,6 +77,39 @@ struct ReconcileArgs {
 
 fn default_window() -> i64 {
     1
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+struct NewExpense {
+    /// Whole VND, greater than 0.
+    amount: i64,
+    /// A category id from list_categories.
+    category_id: i64,
+    /// YYYY-MM-DD.
+    spent_on: String,
+    /// Optional note.
+    #[serde(default)]
+    note: String,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+struct ExpenseEdit {
+    /// The expense to change.
+    id: i64,
+    /// New amount (whole VND); omit to keep.
+    amount: Option<i64>,
+    /// New category id; omit to keep.
+    category_id: Option<i64>,
+    /// New day, YYYY-MM-DD; omit to keep.
+    spent_on: Option<String>,
+    /// New note; omit to keep, "" to clear.
+    note: Option<String>,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+struct ExpenseId {
+    /// The expense to delete.
+    id: i64,
 }
 
 #[derive(Clone)]
@@ -208,6 +242,81 @@ impl ExpenseMcp {
             .db(move |c| store::expenses_in_range(c, u, &wide_from, &wide_to))
             .await?;
         json(&reconcile::reconcile(&lines, &expenses, window)?)
+    }
+
+    #[tool(
+        description = "Thêm một khoản chi (ghi vào nhật ký thay đổi). Trả về id và khoản chi đã lưu."
+    )]
+    async fn add_expense(
+        &self,
+        Parameters(e): Parameters<NewExpense>,
+        ctx: RequestContext<RoleServer>,
+    ) -> Result<String, String> {
+        let user = Self::user(&ctx)?;
+        let (u, actor) = (user.id, Actor::mcp(&user));
+        let saved = self
+            .db(move |c| {
+                let id = audit::add_expense(
+                    c,
+                    &actor,
+                    u,
+                    e.amount,
+                    e.category_id,
+                    e.spent_on.trim(),
+                    e.note.trim(),
+                )?;
+                store::expense_by_id(c, u, id)
+            })
+            .await?;
+        json(&saved)
+    }
+
+    #[tool(
+        description = "Sửa một khoản chi theo id; chỉ đổi các trường được gửi (ghi vào nhật ký \
+                       thay đổi). Trả về khoản chi sau khi sửa."
+    )]
+    async fn update_expense(
+        &self,
+        Parameters(edit): Parameters<ExpenseEdit>,
+        ctx: RequestContext<RoleServer>,
+    ) -> Result<String, String> {
+        let user = Self::user(&ctx)?;
+        let (u, actor) = (user.id, Actor::mcp(&user));
+        let saved = self
+            .db(move |c| {
+                store::atomic(c, |c| {
+                    let before = store::expense_by_id(c, u, edit.id)?
+                        .ok_or_else(|| store::MISSING_EDIT.to_string())?;
+                    let spent_on = edit.spent_on.as_deref().map(str::trim);
+                    let note = edit.note.as_deref().map(str::trim);
+                    audit::update_expense(
+                        c,
+                        &actor,
+                        u,
+                        edit.id,
+                        edit.amount.unwrap_or(before.amount),
+                        edit.category_id.unwrap_or(before.category_id),
+                        spent_on.unwrap_or(&before.spent_on),
+                        note.unwrap_or(&before.note),
+                    )?;
+                    store::expense_by_id(c, u, edit.id)
+                })
+            })
+            .await?;
+        json(&saved)
+    }
+
+    #[tool(description = "Xóa một khoản chi theo id (ghi vào nhật ký thay đổi).")]
+    async fn delete_expense(
+        &self,
+        Parameters(ExpenseId { id }): Parameters<ExpenseId>,
+        ctx: RequestContext<RoleServer>,
+    ) -> Result<String, String> {
+        let user = Self::user(&ctx)?;
+        let (u, actor) = (user.id, Actor::mcp(&user));
+        self.db(move |c| audit::remove_expense(c, &actor, u, id))
+            .await?;
+        json(&serde_json::json!({ "deleted": id }))
     }
 }
 

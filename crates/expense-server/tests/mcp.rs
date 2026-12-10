@@ -24,13 +24,15 @@ struct Reply {
 }
 
 impl Harness {
-    /// A server with two normal users, `an` and `binh`, both with password PW.
+    /// A server with two normal users, `an` and `binh`, and an administrator
+    /// `admin`, all with password PW.
     fn new() -> Self {
         let conn = rusqlite::Connection::open_in_memory().unwrap();
         store::init_schema(&conn).unwrap();
         let hashing = PasswordHashing::fast_for_tests();
         store::create_user(&conn, "an", &hashing.hash(PW).unwrap(), false).unwrap();
         store::create_user(&conn, "binh", &hashing.hash(PW).unwrap(), false).unwrap();
+        store::create_user(&conn, "admin", &hashing.hash(PW).unwrap(), true).unwrap();
         let state = AppState::new(
             conn,
             Config {
@@ -405,4 +407,157 @@ async fn reconcile_statement_reports_what_the_book_and_the_bank_disagree_on() {
     assert_eq!(report["missingInLedger"][0]["amount"], 120_000);
     assert_eq!(report["missingInStatement"][0]["id"], cash);
     assert_eq!(report["missingInStatement"].as_array().unwrap().len(), 1);
+}
+
+/// The text of a tool call that failed as a tool error (`isError`).
+async fn tool_error(h: &Harness, token: &str, name: &str, args: Value) -> String {
+    let r = h
+        .mcp(
+            Some(token),
+            "tools/call",
+            json!({ "name": name, "arguments": args }),
+        )
+        .await;
+    assert_eq!(r.json["result"]["isError"], true, "{name}: {:?}", r.json);
+    r.json["result"]["content"][0]["text"]
+        .as_str()
+        .unwrap()
+        .to_string()
+}
+
+#[tokio::test]
+async fn write_tools_add_edit_and_delete_through_the_change_log() {
+    let h = Harness::new();
+    let an = h.session("an").await;
+    let binh = h.session("binh").await;
+    let admin = h.session("admin").await;
+    let (_, token) = h.access_token(&an, "Claude").await;
+    let cats = h.send(Method::GET, "/api/categories", &an, None).await.json;
+    let food = cats[0]["id"].as_i64().unwrap();
+    let travel = cats[1]["id"].as_i64().unwrap();
+
+    // Add: visible in the app's month view.
+    let added = h
+        .tool(
+            &token,
+            "add_expense",
+            json!({ "amount": 120_000, "category_id": food, "spent_on": "2026-11-25",
+                    "note": "Từ sao kê" }),
+        )
+        .await;
+    let id = added["id"].as_i64().unwrap();
+    let month = h
+        .send(Method::GET, "/api/months/2026/11", &an, None)
+        .await
+        .json;
+    assert_eq!(month["monthTotal"], 120_000);
+    assert_eq!(month["expenses"][0]["note"], "Từ sao kê");
+
+    // Edit only what is given; the rest stays.
+    h.tool(
+        &token,
+        "update_expense",
+        json!({ "id": id, "amount": 125_000, "spent_on": "2026-11-24" }),
+    )
+    .await;
+    let month = h
+        .send(Method::GET, "/api/months/2026/11", &an, None)
+        .await
+        .json;
+    let e = &month["expenses"][0];
+    assert_eq!(
+        (e["amount"].as_i64(), e["spentOn"].as_str()),
+        (Some(125_000), Some("2026-11-24"))
+    );
+    assert_eq!(
+        (e["categoryId"].as_i64(), e["note"].as_str()),
+        (Some(food), Some("Từ sao kê"))
+    );
+    h.tool(
+        &token,
+        "update_expense",
+        json!({ "id": id, "category_id": travel }),
+    )
+    .await;
+
+    // The same rules as the app.
+    let msg = tool_error(
+        &h,
+        &token,
+        "add_expense",
+        json!({ "amount": 0, "category_id": food, "spent_on": "2026-11-25" }),
+    )
+    .await;
+    assert!(msg.contains("lớn hơn 0"), "{msg}");
+    let msg = tool_error(
+        &h,
+        &token,
+        "add_expense",
+        json!({ "amount": 1, "category_id": food, "spent_on": "2026-02-30" }),
+    )
+    .await;
+    assert!(msg.contains("không hợp lệ"), "{msg}");
+    let binh_cat = h
+        .send(Method::GET, "/api/categories", &binh, None)
+        .await
+        .json[0]["id"]
+        .as_i64()
+        .unwrap();
+    let msg = tool_error(
+        &h,
+        &token,
+        "add_expense",
+        json!({ "amount": 1, "category_id": binh_cat, "spent_on": "2026-11-25" }),
+    )
+    .await;
+    assert!(msg.contains("không tồn tại"), "{msg}");
+
+    // Another account's expense is not found, for edit and delete alike.
+    let theirs = add(&h, &binh, 9_000, "2026-11-25").await;
+    let msg = tool_error(&h, &token, "delete_expense", json!({ "id": theirs })).await;
+    assert!(msg.contains("Không tìm thấy"), "{msg}");
+    let msg = tool_error(
+        &h,
+        &token,
+        "update_expense",
+        json!({ "id": theirs, "amount": 1 }),
+    )
+    .await;
+    assert!(msg.contains("Không tìm thấy"), "{msg}");
+
+    // Delete.
+    h.tool(&token, "delete_expense", json!({ "id": id })).await;
+    let month = h
+        .send(Method::GET, "/api/months/2026/11", &an, None)
+        .await
+        .json;
+    assert_eq!(month["monthTotal"], 0);
+
+    // Every change is logged as made by `an` through MCP.
+    let log = h
+        .send(Method::GET, "/api/admin/audit", &admin, None)
+        .await
+        .json;
+    let mcp_rows: Vec<&str> = log
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|r| r["via"] == "mcp")
+        .map(|r| r["action"].as_str().unwrap())
+        .collect();
+    assert_eq!(
+        mcp_rows,
+        [
+            "expense.delete",
+            "expense.update",
+            "expense.update",
+            "expense.add"
+        ]
+    );
+    assert!(log
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|r| r["via"] == "mcp")
+        .all(|r| r["actorName"] == "an" && r["ownerName"] == "an"));
 }

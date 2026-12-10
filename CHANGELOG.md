@@ -29,6 +29,9 @@ here.
   statement (cash, another card, a typo) and each day whose totals differ. The
   statement is not stored. Claude reads the statement file itself, so any bank's
   format works.
+- **Fixing the book over MCP.** `add_expense`, `update_expense` (changes only the
+  fields given) and `delete_expense` apply the app's own rules and write the change
+  log; the admin log marks those rows "trợ lý AI (MCP)".
 - **Range totals.** `GET /api/stats/days/{from}/{to}` (at most 366 days),
   `/api/stats/months/{from}/{to}` and `/api/stats/categories/{from}/{to}` add up
   the account's spending per day, per month and per category over a date range.
