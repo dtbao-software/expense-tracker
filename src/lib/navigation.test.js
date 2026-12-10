@@ -3,20 +3,22 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { firstMissing, hashForView, neighbourIndex, viewFromHash } from "./navigation.ts";
 
-test("the settings view has its own hash so Back can return from it", () => {
+test("settings and stats have their own hash so Back can return from them", () => {
   assert.equal(hashForView("settings"), "#cai-dat");
+  assert.equal(hashForView("stats"), "#thong-ke");
   assert.equal(hashForView("calendar"), "");
 });
 
 test("a hash maps back to its view, anything else is the calendar", () => {
   assert.equal(viewFromHash("#cai-dat"), "settings");
+  assert.equal(viewFromHash("#thong-ke"), "stats");
   assert.equal(viewFromHash(""), "calendar");
   assert.equal(viewFromHash("#"), "calendar");
   assert.equal(viewFromHash("#something-else"), "calendar");
 });
 
 test("view and hash round-trip", () => {
-  for (const view of ["calendar", "settings"]) assert.equal(viewFromHash(hashForView(view)), view);
+  for (const view of ["calendar", "stats", "settings"]) assert.equal(viewFromHash(hashForView(view)), view);
 });
 
 test("the first missing field is the first one in form order", () => {

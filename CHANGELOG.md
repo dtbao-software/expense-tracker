@@ -13,6 +13,11 @@ here.
 
 ### Added
 
+- **"Thống kê" tab** (`#thong-ke`): spending as a bar chart over five ranges ending
+  with the month on screen: per day over 1, 3, 6 or 12 months, and per month over
+  12 months. Total, average and the biggest day or month above the chart; point at
+  or tap a bar, or walk them with the arrow keys, to read its day and amount. The
+  last range picked is remembered.
 - **`/mcp`: the expense book for AI assistants.** The server now answers the Model
   Context Protocol (Streamable HTTP, stateless) at `/mcp`, so Claude Code or Claude
   Desktop can read the account's data. It is opened by a **personal access token**
