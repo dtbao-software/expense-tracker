@@ -9,8 +9,9 @@ export function formatVnd(amount: number): string {
 export function compactVnd(amount: number): string {
   if (amount >= 1_000_000) {
     const millions = amount / 1_000_000;
-    const text = millions >= 10 ? millions.toFixed(0) : millions.toFixed(2);
-    return `${text.replace(".", ",").replace(/,?0+$/, "")}tr`;
+    // Only decimals lose their trailing zeros: 10tr must not become 1tr.
+    const text = millions >= 10 ? millions.toFixed(0) : millions.toFixed(2).replace(/\.?0+$/, "");
+    return `${text.replace(".", ",")}tr`;
   }
   if (amount >= 1_000) {
     const thousands = amount / 1_000;

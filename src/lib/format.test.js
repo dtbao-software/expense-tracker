@@ -46,3 +46,17 @@ test("arrow keys in the date picker move by days across month and year ends", as
   assert.equal(shiftDay("2026-03-01", -1), "2026-02-28");
   assert.equal(shiftDay("2028-03-01", -1), "2028-02-29");
 });
+
+test("compact amounts keep the zeros of whole tens of millions", async () => {
+  const { compactVnd } = await import("./format.ts");
+  assert.equal(compactVnd(10_000_000), "10tr");
+  assert.equal(compactVnd(20_000_000), "20tr");
+  assert.equal(compactVnd(100_000_000), "100tr");
+  assert.equal(compactVnd(12_000_000), "12tr");
+  assert.equal(compactVnd(1_000_000), "1tr");
+  assert.equal(compactVnd(1_250_000), "1,25tr");
+  assert.equal(compactVnd(2_500_000), "2,5tr");
+  assert.equal(compactVnd(50_000), "50k");
+  assert.equal(compactVnd(100_000), "100k");
+  assert.equal(compactVnd(1_500), "1,5k");
+});

@@ -40,6 +40,11 @@ here.
   `/api/stats/months/{from}/{to}` and `/api/stats/categories/{from}/{to}` add up
   the account's spending per day, per month and per category over a date range.
 
+### Fixed
+
+- **Whole tens of millions lost a zero in compact amounts**: 10.000.000 ₫ read
+  "1tr" (and 20.000.000 ₫ "2tr") in the calendar cells; now "10tr", "20tr".
+
 ### Changed
 
 - **Database schema version 3** adds the `access_tokens` table. An older database
