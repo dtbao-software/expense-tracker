@@ -11,6 +11,8 @@ here.
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-10
+
 ### Added
 
 - **"Thống kê" tab** (`#thong-ke`): spending as a bar chart over five ranges ending
