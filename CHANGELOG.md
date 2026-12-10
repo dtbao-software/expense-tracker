@@ -46,7 +46,9 @@ here.
   ("Đối chiếu sao kê", 1-28, default the 1st, on by default), a quiet strip above
   the calendar and the Stats tab asks to get last month's bank statement and have
   Claude compare it with the book. "Đã đối chiếu" ends it for that month; "Để sau"
-  hides it until the app is opened again. It never takes the focus.
+  hides it until the app is opened again. It never takes the focus. The desktop
+  app also raises one system notification per month on each PC, without opening
+  its window.
 - **"Kết nối Claude (MCP)" in Settings.** Create a token with a name, copy it and a
   ready `claude mcp add --transport http chitieu <server>/mcp --header …` command
   (shown once), see when each token was last used, and revoke it with a second
