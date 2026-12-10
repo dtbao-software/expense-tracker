@@ -90,10 +90,18 @@ pub fn statement_due(settings: &Value, today: NaiveDate) -> Option<String> {
     if get(KEY_STATEMENT_ENABLED) == Some("0") {
         return None;
     }
-    let day = get(KEY_STATEMENT_DAY)
-        .and_then(|d| d.trim().parse::<u32>().ok())
-        .unwrap_or(1)
-        .clamp(1, 28);
+    // Leading digits, saturating, like the web's parseInt + clamp.
+    let digits: String = get(KEY_STATEMENT_DAY)
+        .unwrap_or("")
+        .trim()
+        .chars()
+        .take_while(char::is_ascii_digit)
+        .collect();
+    let day = if digits.is_empty() {
+        1
+    } else {
+        digits.parse::<u64>().unwrap_or(u64::MAX).clamp(1, 28) as u32
+    };
     if today.day() < day {
         return None;
     }
@@ -390,6 +398,15 @@ mod tests {
         assert_eq!(
             statement_due(&late, day("2027-02-28")),
             Some("2027-01".into())
+        );
+        // Parsed like the web (leading digits, saturating) so both agree.
+        let digits = serde_json::json!({ "statement_reminder_day": "5abc" });
+        assert_eq!(statement_due(&digits, day("2026-12-04")), None);
+        let huge = serde_json::json!({ "statement_reminder_day": "99999999999" });
+        assert_eq!(statement_due(&huge, day("2026-12-27")), None);
+        assert_eq!(
+            statement_due(&huge, day("2026-12-28")),
+            Some("2026-11".into())
         );
         let junk = serde_json::json!({ "statement_reminder_day": "x" });
         assert_eq!(
