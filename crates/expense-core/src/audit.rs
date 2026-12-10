@@ -37,6 +37,8 @@ pub const PASSWORD_CHANGE: &str = "password.change";
 pub const USER_CREATE: &str = "user.create";
 pub const USER_PASSWORD_RESET: &str = "user.password_reset";
 pub const IMPORT_LEGACY: &str = "import.legacy";
+pub const TOKEN_CREATE: &str = "token.create";
+pub const TOKEN_REVOKE: &str = "token.revoke";
 
 /// Who made a change. The name is copied into the row, so the log still reads
 /// right if the account is renamed or removed later.
@@ -360,6 +362,49 @@ pub fn reset_password(
             Some(user_id),
             USER_PASSWORD_RESET,
             &format!("Đặt lại mật khẩu cho {name}"),
+        )?;
+        Ok(())
+    })
+}
+
+/// A user creating a personal access token for the `/mcp` endpoint.
+pub fn create_access_token(
+    conn: &Connection,
+    actor: &Actor,
+    user_id: i64,
+    token_hash: &str,
+    label: &str,
+) -> Result<i64, String> {
+    store::atomic(conn, |c| {
+        let id = store::insert_access_token(c, user_id, token_hash, label)?;
+        record(
+            c,
+            actor,
+            Some(user_id),
+            TOKEN_CREATE,
+            &format!("Tạo token MCP \"{}\"", label.trim()),
+        )?;
+        Ok(id)
+    })
+}
+
+/// A user revoking one of their access tokens.
+pub fn revoke_access_token(
+    conn: &Connection,
+    actor: &Actor,
+    user_id: i64,
+    id: i64,
+) -> Result<(), String> {
+    store::atomic(conn, |c| {
+        let token = store::access_token_by_id(c, user_id, id)?
+            .ok_or_else(|| "Không tìm thấy token cần thu hồi.".to_string())?;
+        store::delete_access_token(c, user_id, id)?;
+        record(
+            c,
+            actor,
+            Some(user_id),
+            TOKEN_REVOKE,
+            &format!("Thu hồi token MCP \"{}\"", token.label),
         )?;
         Ok(())
     })

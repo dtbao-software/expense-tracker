@@ -11,6 +11,23 @@ here.
 
 ## [Unreleased]
 
+### Added
+
+- **`/mcp`: the expense book for AI assistants.** The server now answers the Model
+  Context Protocol (Streamable HTTP, stateless) at `/mcp`, so Claude Code or Claude
+  Desktop can read the account's data. It is opened by a **personal access token**
+  (`Authorization: Bearer qlct_…`), created, listed and revoked at
+  `/api/account/tokens`. A token opens `/mcp` only, never `/api`; a login session
+  never opens `/mcp`. Only the token's SHA-256 is stored; a token does not expire,
+  and a password change or reset ends every token of the account. Creating and
+  revoking tokens is written to the change log. First tool: `list_categories`.
+
+### Changed
+
+- **Database schema version 3** adds the `access_tokens` table. An older database
+  is upgraded in place on start. A 0.5.0 server refuses a version-3 file, so the
+  server cannot be rolled back to 0.5.0 once this one has opened the database.
+
 ## [0.5.0] - 2026-11-25
 
 ### Added

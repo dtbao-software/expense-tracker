@@ -1,0 +1,282 @@
+//! End-to-end tests of the `/mcp` endpoint and the personal access tokens that open
+//! it: the real router and store (in memory), JSON-RPC posted the way an MCP client
+//! such as Claude Code posts it over Streamable HTTP.
+
+use axum::body::Body;
+use axum::http::{header, Method, Request, StatusCode};
+use axum::Router;
+use expense_core::store;
+use expense_server::auth::PasswordHashing;
+use expense_server::state::{AppState, Config};
+use http_body_util::BodyExt;
+use serde_json::{json, Value};
+use tower::ServiceExt;
+
+const PW: &str = "mat-khau-dung";
+
+struct Harness {
+    app: Router,
+}
+
+struct Reply {
+    status: StatusCode,
+    json: Value,
+}
+
+impl Harness {
+    /// A server with two normal users, `an` and `binh`, both with password PW.
+    fn new() -> Self {
+        let conn = rusqlite::Connection::open_in_memory().unwrap();
+        store::init_schema(&conn).unwrap();
+        let hashing = PasswordHashing::fast_for_tests();
+        store::create_user(&conn, "an", &hashing.hash(PW).unwrap(), false).unwrap();
+        store::create_user(&conn, "binh", &hashing.hash(PW).unwrap(), false).unwrap();
+        let state = AppState::new(
+            conn,
+            Config {
+                downloads_dir: std::env::temp_dir().join("expense-server-test-no-downloads"),
+                secure_cookie: false,
+            },
+            hashing,
+        );
+        Self {
+            app: expense_server::app(state),
+        }
+    }
+
+    async fn raw(&self, req: Request<Body>) -> Reply {
+        let res = self.app.clone().oneshot(req).await.unwrap();
+        let status = res.status();
+        let bytes = res.into_body().collect().await.unwrap().to_bytes();
+        let text = String::from_utf8_lossy(&bytes).to_string();
+        // A JSON body, or an SSE body whose `data:` line carries the JSON.
+        let json = serde_json::from_str(&text).unwrap_or_else(|_| {
+            text.lines()
+                .rev()
+                .filter_map(|l| l.strip_prefix("data:"))
+                .find_map(|d| serde_json::from_str(d.trim()).ok())
+                .unwrap_or(Value::Null)
+        });
+        Reply { status, json }
+    }
+
+    async fn send(&self, method: Method, uri: &str, bearer: &str, body: Option<Value>) -> Reply {
+        let req = Request::builder()
+            .method(method)
+            .uri(uri)
+            .header(header::AUTHORIZATION, format!("Bearer {bearer}"));
+        let req = match body {
+            Some(b) => req
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(Body::from(b.to_string())),
+            None => req.body(Body::empty()),
+        }
+        .unwrap();
+        self.raw(req).await
+    }
+
+    /// Desktop-style login; returns the session token.
+    async fn session(&self, username: &str) -> String {
+        let r = self
+            .raw(
+                Request::builder()
+                    .method(Method::POST)
+                    .uri("/api/auth/login")
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .body(Body::from(
+                        json!({ "username": username, "password": PW, "client": "desktop" })
+                            .to_string(),
+                    ))
+                    .unwrap(),
+            )
+            .await;
+        assert_eq!(r.status, StatusCode::OK, "login {username}: {:?}", r.json);
+        r.json["token"].as_str().unwrap().to_string()
+    }
+
+    /// Create an access token through the REST API; returns `(id, secret)`.
+    async fn access_token(&self, session: &str, label: &str) -> (i64, String) {
+        let r = self
+            .send(
+                Method::POST,
+                "/api/account/tokens",
+                session,
+                Some(json!({ "label": label })),
+            )
+            .await;
+        assert_eq!(r.status, StatusCode::OK, "{:?}", r.json);
+        (
+            r.json["id"].as_i64().unwrap(),
+            r.json["token"].as_str().unwrap().to_string(),
+        )
+    }
+
+    /// One JSON-RPC request to `/mcp`. `bearer` None sends no Authorization header.
+    async fn mcp(&self, bearer: Option<&str>, method: &str, params: Value) -> Reply {
+        let mut req = Request::builder()
+            .method(Method::POST)
+            .uri("/mcp")
+            .header(header::HOST, "localhost")
+            .header(header::CONTENT_TYPE, "application/json")
+            .header(header::ACCEPT, "application/json, text/event-stream")
+            .header("mcp-protocol-version", "2025-06-18");
+        if let Some(t) = bearer {
+            req = req.header(header::AUTHORIZATION, format!("Bearer {t}"));
+        }
+        let body = json!({ "jsonrpc": "2.0", "id": 1, "method": method, "params": params });
+        self.raw(req.body(Body::from(body.to_string())).unwrap())
+            .await
+    }
+
+    /// Call a tool; returns the JSON its text content carries, or panics with the
+    /// whole reply.
+    async fn tool(&self, bearer: &str, name: &str, args: Value) -> Value {
+        let r = self
+            .mcp(
+                Some(bearer),
+                "tools/call",
+                json!({ "name": name, "arguments": args }),
+            )
+            .await;
+        assert_eq!(r.status, StatusCode::OK, "{name}: {:?}", r.json);
+        let result = &r.json["result"];
+        assert_ne!(result["isError"], true, "{name}: {result:?}");
+        let text = result["content"][0]["text"].as_str().unwrap_or_else(|| {
+            panic!("{name}: no text content in {:?}", r.json);
+        });
+        serde_json::from_str(text).unwrap_or(Value::String(text.to_string()))
+    }
+}
+
+#[tokio::test]
+async fn mcp_needs_an_access_token_not_a_session() {
+    let h = Harness::new();
+    let session = h.session("an").await;
+
+    let r = h.mcp(None, "tools/list", json!({})).await;
+    assert_eq!(r.status, StatusCode::UNAUTHORIZED);
+    let r = h.mcp(Some("forged"), "tools/list", json!({})).await;
+    assert_eq!(r.status, StatusCode::UNAUTHORIZED);
+    // A login session opens /api, never /mcp.
+    let r = h.mcp(Some(&session), "tools/list", json!({})).await;
+    assert_eq!(r.status, StatusCode::UNAUTHORIZED);
+
+    // And an access token opens /mcp, never /api.
+    let (_, token) = h.access_token(&session, "Claude Code").await;
+    let r = h.send(Method::GET, "/api/categories", &token, None).await;
+    assert_eq!(r.status, StatusCode::UNAUTHORIZED);
+    let r = h.mcp(Some(&token), "tools/list", json!({})).await;
+    assert_eq!(r.status, StatusCode::OK, "{:?}", r.json);
+    let names: Vec<&str> = r.json["result"]["tools"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|t| t["name"].as_str())
+        .collect();
+    assert!(names.contains(&"list_categories"), "{names:?}");
+}
+
+#[tokio::test]
+async fn a_token_reads_only_its_owners_categories() {
+    let h = Harness::new();
+    let an = h.session("an").await;
+    let binh = h.session("binh").await;
+    let r = h
+        .send(
+            Method::POST,
+            "/api/categories",
+            &binh,
+            Some(json!({ "name": "Chỉ của Bình", "icon": "" })),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::CREATED, "{:?}", r.json);
+
+    let (_, token) = h.access_token(&an, "Claude").await;
+    let cats = h.tool(&token, "list_categories", json!({})).await;
+    let names: Vec<&str> = cats
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|c| c["name"].as_str())
+        .collect();
+    assert!(names.contains(&"Ăn uống"), "{names:?}");
+    assert!(!names.contains(&"Chỉ của Bình"), "{names:?}");
+}
+
+#[tokio::test]
+async fn tokens_are_listed_revoked_only_by_their_owner_and_die_with_the_password() {
+    let h = Harness::new();
+    let an = h.session("an").await;
+    let binh = h.session("binh").await;
+    let (id, token) = h.access_token(&an, "Laptop").await;
+    assert!(token.starts_with("qlct_"), "{token}");
+
+    // Listed without the secret.
+    let r = h.send(Method::GET, "/api/account/tokens", &an, None).await;
+    assert_eq!(r.status, StatusCode::OK);
+    assert_eq!(r.json.as_array().unwrap().len(), 1);
+    assert_eq!(r.json[0]["label"], "Laptop");
+    assert!(r.json[0].get("token").is_none());
+    let r = h
+        .send(Method::GET, "/api/account/tokens", &binh, None)
+        .await;
+    assert_eq!(r.json.as_array().unwrap().len(), 0);
+
+    // Someone else's token is not found.
+    let r = h
+        .send(
+            Method::DELETE,
+            &format!("/api/account/tokens/{id}"),
+            &binh,
+            None,
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::NOT_FOUND);
+    assert_eq!(
+        h.mcp(Some(&token), "tools/list", json!({})).await.status,
+        StatusCode::OK
+    );
+
+    // A password change ends it.
+    let r = h
+        .send(
+            Method::POST,
+            "/api/auth/password",
+            &an,
+            Some(json!({ "current": PW, "new": "mat-khau-moi-9" })),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::NO_CONTENT, "{:?}", r.json);
+    assert_eq!(
+        h.mcp(Some(&token), "tools/list", json!({})).await.status,
+        StatusCode::UNAUTHORIZED
+    );
+
+    // Revoking ends it too.
+    let (id, token) = h.access_token(&an, "Again").await;
+    let r = h
+        .send(
+            Method::DELETE,
+            &format!("/api/account/tokens/{id}"),
+            &an,
+            None,
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::NO_CONTENT);
+    assert_eq!(
+        h.mcp(Some(&token), "tools/list", json!({})).await.status,
+        StatusCode::UNAUTHORIZED
+    );
+
+    // A blank label is refused in Vietnamese.
+    let r = h
+        .send(
+            Method::POST,
+            "/api/account/tokens",
+            &an,
+            Some(json!({ "label": "  " })),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::BAD_REQUEST);
+    assert!(r.json["error"].as_str().unwrap().contains("Tên token"));
+}

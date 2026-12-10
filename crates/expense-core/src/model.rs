@@ -72,6 +72,22 @@ pub struct AuditEntry {
     pub via: String,
 }
 
+/// A personal access token as its owner sees it. The secret itself is shown once,
+/// at creation, and never stored: the database keeps only its SHA-256.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct AccessToken {
+    pub id: i64,
+    pub label: String,
+    /// Server local time, `YYYY-MM-DD HH:MM:SS`.
+    pub created_at: String,
+    /// Last request that used it; absent until it is used.
+    pub last_used_at: Option<String>,
+}
+
+/// Longest label of an access token.
+pub const TOKEN_LABEL_MAX: usize = 64;
+
 /// Default categories, seeded once for every new account.
 pub const SEED_CATEGORIES: [(&str, &str); 8] = [
     ("Ăn uống", "🍜"),

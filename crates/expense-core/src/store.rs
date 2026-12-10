@@ -6,8 +6,8 @@
 //! same contract the v0.1.0 desktop commands had.
 
 use crate::model::{
-    normalize_username, valid_date, Category, Expense, FrequentAmount, MonthData, User, MAX_AMOUNT,
-    SEED_CATEGORIES,
+    normalize_username, valid_date, AccessToken, Category, Expense, FrequentAmount, MonthData,
+    User, MAX_AMOUNT, SEED_CATEGORIES, TOKEN_LABEL_MAX,
 };
 use rusqlite::{params, Connection, OptionalExtension};
 use std::collections::BTreeMap;
@@ -18,7 +18,9 @@ use std::path::Path;
 /// - 1 (0.2.0): users, sessions, categories, expenses, settings.
 /// - 2: `audit_log`, the append-only change log. Purely additive: a version-1 file
 ///   is upgraded by `init_schema` creating the table.
-pub const SCHEMA_VERSION: i64 = 2;
+/// - 3: `access_tokens`, personal tokens for the `/mcp` endpoint. Purely additive,
+///   the same way.
+pub const SCHEMA_VERSION: i64 = 3;
 
 /// Longest settings key / value the API accepts; settings are small preferences.
 pub const SETTING_KEY_MAX: usize = 64;
@@ -100,6 +102,15 @@ pub fn init_schema(conn: &Connection) -> rusqlite::Result<()> {
              created_at TEXT    NOT NULL DEFAULT (datetime('now','localtime'))
          );
          CREATE INDEX IF NOT EXISTS idx_sessions_user ON sessions(user_id);
+         CREATE TABLE IF NOT EXISTS access_tokens (
+             id           INTEGER PRIMARY KEY AUTOINCREMENT,
+             user_id      INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+             token_hash   TEXT    NOT NULL UNIQUE,
+             label        TEXT    NOT NULL,
+             created_at   TEXT    NOT NULL DEFAULT (datetime('now','localtime')),
+             last_used_at TEXT
+         );
+         CREATE INDEX IF NOT EXISTS idx_access_tokens_user ON access_tokens(user_id);
          CREATE TABLE IF NOT EXISTS categories (
              id         INTEGER PRIMARY KEY AUTOINCREMENT,
              user_id    INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
@@ -269,8 +280,8 @@ pub fn count_users(conn: &Connection) -> Result<i64, String> {
         .map_err(sql_err)
 }
 
-/// Replace the password hash and end every session of that user, so a changed or
-/// reset password locks out whoever held the old one.
+/// Replace the password hash and end every session and access token of that user,
+/// so a changed or reset password locks out whoever held the old one.
 pub fn set_password_hash(
     conn: &Connection,
     user_id: i64,
@@ -288,6 +299,11 @@ pub fn set_password_hash(
         }
         tx.execute("DELETE FROM sessions WHERE user_id = ?1", params![user_id])
             .map_err(sql_err)?;
+        tx.execute(
+            "DELETE FROM access_tokens WHERE user_id = ?1",
+            params![user_id],
+        )
+        .map_err(sql_err)?;
         Ok(())
     })
 }
@@ -353,6 +369,107 @@ pub fn delete_session(conn: &Connection, token_hash: &str) -> Result<(), String>
 pub fn delete_expired_sessions(conn: &Connection, now: i64) -> Result<usize, String> {
     conn.execute("DELETE FROM sessions WHERE expires_at <= ?1", params![now])
         .map_err(sql_err)
+}
+
+// --- access tokens -----------------------------------------------------------
+
+/// Store a personal access token. Like a session, only the digest is written.
+/// Returns the new token's id.
+pub fn insert_access_token(
+    conn: &Connection,
+    user_id: i64,
+    token_hash: &str,
+    label: &str,
+) -> Result<i64, String> {
+    let label = label.trim();
+    if label.is_empty() {
+        return Err("Tên token không được để trống.".to_string());
+    }
+    if label.chars().count() > TOKEN_LABEL_MAX {
+        return Err(format!("Tên token dài quá {TOKEN_LABEL_MAX} ký tự."));
+    }
+    conn.execute(
+        "INSERT INTO access_tokens (user_id, token_hash, label) VALUES (?1, ?2, ?3)",
+        params![user_id, token_hash, label],
+    )
+    .map_err(sql_err)?;
+    Ok(conn.last_insert_rowid())
+}
+
+/// One token of `user_id`; another user's token is "not found".
+pub fn access_token_by_id(
+    conn: &Connection,
+    user_id: i64,
+    id: i64,
+) -> Result<Option<AccessToken>, String> {
+    conn.query_row(
+        "SELECT id, label, created_at, last_used_at FROM access_tokens
+         WHERE id = ?1 AND user_id = ?2",
+        params![id, user_id],
+        access_token_from_row,
+    )
+    .optional()
+    .map_err(sql_err)
+}
+
+fn access_token_from_row(r: &rusqlite::Row<'_>) -> rusqlite::Result<AccessToken> {
+    Ok(AccessToken {
+        id: r.get(0)?,
+        label: r.get(1)?,
+        created_at: r.get(2)?,
+        last_used_at: r.get(3)?,
+    })
+}
+
+/// The tokens of `user_id`, newest first.
+pub fn list_access_tokens(conn: &Connection, user_id: i64) -> Result<Vec<AccessToken>, String> {
+    let mut stmt = conn
+        .prepare(
+            "SELECT id, label, created_at, last_used_at FROM access_tokens
+             WHERE user_id = ?1 ORDER BY id DESC",
+        )
+        .map_err(sql_err)?;
+    let rows = stmt
+        .query_map(params![user_id], access_token_from_row)
+        .map_err(sql_err)?;
+    rows.collect::<rusqlite::Result<Vec<_>>>().map_err(sql_err)
+}
+
+/// Revoke one token of `user_id`.
+pub fn delete_access_token(conn: &Connection, user_id: i64, id: i64) -> Result<(), String> {
+    let n = conn
+        .execute(
+            "DELETE FROM access_tokens WHERE id = ?1 AND user_id = ?2",
+            params![id, user_id],
+        )
+        .map_err(sql_err)?;
+    if n == 0 {
+        return Err("Không tìm thấy token cần thu hồi.".to_string());
+    }
+    Ok(())
+}
+
+/// The user an access token belongs to, stamping its last use. Tokens do not
+/// expire; they end when revoked or when the account's password changes.
+pub fn access_token_user(conn: &Connection, token_hash: &str) -> Result<Option<User>, String> {
+    let user_id: Option<i64> = conn
+        .query_row(
+            "SELECT user_id FROM access_tokens WHERE token_hash = ?1",
+            params![token_hash],
+            |r| r.get(0),
+        )
+        .optional()
+        .map_err(sql_err)?;
+    let Some(user_id) = user_id else {
+        return Ok(None);
+    };
+    conn.execute(
+        "UPDATE access_tokens SET last_used_at = datetime('now','localtime')
+         WHERE token_hash = ?1",
+        params![token_hash],
+    )
+    .map_err(sql_err)?;
+    Ok(user_by_id(conn, user_id)?.map(|rec| rec.user))
 }
 
 // --- expenses ---------------------------------------------------------------
@@ -1045,6 +1162,51 @@ pub(crate) mod tests {
         assert_eq!(user_by_id(&conn, u).unwrap().unwrap().password_hash, "new");
     }
 
+    #[test]
+    fn access_tokens_belong_to_one_user_and_die_with_a_password_change() {
+        let conn = mem();
+        let a = user(&conn, "a");
+        let b = user(&conn, "b");
+        let id = insert_access_token(&conn, a, "hash-a", "  Claude Code  ").unwrap();
+        insert_access_token(&conn, b, "hash-b", "b").unwrap();
+
+        // Label trimmed; never used yet.
+        let list = list_access_tokens(&conn, a).unwrap();
+        assert_eq!(list.len(), 1);
+        assert_eq!(list[0].label, "Claude Code");
+        assert_eq!(list[0].last_used_at, None);
+
+        // Lookup finds the owner and stamps the use.
+        assert_eq!(access_token_user(&conn, "hash-a").unwrap().unwrap().id, a);
+        assert!(list_access_tokens(&conn, a).unwrap()[0]
+            .last_used_at
+            .is_some());
+        assert_eq!(access_token_user(&conn, "nope").unwrap(), None);
+
+        // A token is not a session, and the other way round.
+        assert_eq!(session_user(&conn, "hash-a", 0, 1).unwrap(), None);
+
+        // Another user's token is not found.
+        assert!(delete_access_token(&conn, b, id)
+            .unwrap_err()
+            .contains("Không tìm thấy"));
+        assert!(access_token_by_id(&conn, b, id).unwrap().is_none());
+
+        // Bad labels.
+        assert!(insert_access_token(&conn, a, "h2", "   ").is_err());
+        assert!(insert_access_token(&conn, a, "h3", &"x".repeat(65)).is_err());
+
+        // A new password ends every token of that user only.
+        set_password_hash(&conn, a, "new").unwrap();
+        assert_eq!(access_token_user(&conn, "hash-a").unwrap(), None);
+        assert!(access_token_user(&conn, "hash-b").unwrap().is_some());
+
+        // Revoke.
+        let id = insert_access_token(&conn, a, "hash-a2", "again").unwrap();
+        delete_access_token(&conn, a, id).unwrap();
+        assert_eq!(access_token_user(&conn, "hash-a2").unwrap(), None);
+    }
+
     fn add(conn: &Connection, u: i64, amount: i64, category: i64, day: &str, times: usize) {
         for _ in 0..times {
             insert_expense(conn, u, amount, category, day, "").unwrap();
@@ -1132,7 +1294,7 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn a_version_1_file_gains_the_log_and_is_stamped_2() {
+    fn a_version_1_file_gains_the_log_and_is_stamped_current() {
         let path = temp_db("v1");
         {
             let conn = open(&path).unwrap();
@@ -1149,12 +1311,36 @@ pub(crate) mod tests {
             .query_row("PRAGMA user_version", [], |r| r.get(0))
             .unwrap();
         assert_eq!(version, SCHEMA_VERSION);
-        assert_eq!(SCHEMA_VERSION, 2);
         let rows: i64 = conn
             .query_row("SELECT COUNT(*) FROM audit_log", [], |r| r.get(0))
             .unwrap();
         assert_eq!(rows, 0);
         assert_eq!(count_users(&conn).unwrap(), 1);
+        drop(conn);
+        let _ = std::fs::remove_file(&path);
+    }
+
+    #[test]
+    fn a_version_2_file_gains_access_tokens_and_keeps_its_rows() {
+        let path = temp_db("v2");
+        {
+            let conn = open(&path).unwrap();
+            let u = user(&conn, "an");
+            let food = category_id(&conn, u, "Ăn uống");
+            insert_expense(&conn, u, 50_000, food, "2026-11-24", "").unwrap();
+            // What a 0.5.0 server left behind: no token table, version 2.
+            conn.execute_batch("DROP TABLE access_tokens; PRAGMA user_version = 2;")
+                .unwrap();
+        }
+        let conn = open(&path).unwrap();
+        let version: i64 = conn
+            .query_row("PRAGMA user_version", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(version, 3);
+        assert_eq!(SCHEMA_VERSION, 3);
+        let u = user_by_name(&conn, "an").unwrap().unwrap().user.id;
+        assert_eq!(count_expenses(&conn, u).unwrap(), 1);
+        assert!(list_access_tokens(&conn, u).unwrap().is_empty());
         drop(conn);
         let _ = std::fs::remove_file(&path);
     }

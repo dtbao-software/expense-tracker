@@ -2,6 +2,7 @@
 //!
 //! Owns the multi-user SQLite store and serves, from one origin:
 //! - `/api/...`: the REST API ([`api`]);
+//! - `/mcp`: the MCP endpoint for AI assistants, opened by an access token ([`mcp`]);
 //! - `/downloads/<file>`: the desktop installers ([`downloads`]);
 //! - everything else: the React web app, embedded at build time ([`web`]).
 //!
@@ -14,6 +15,7 @@ pub mod downloads;
 pub mod error;
 pub mod install;
 pub mod lan;
+pub mod mcp;
 pub mod state;
 pub mod web;
 
@@ -78,6 +80,7 @@ pub fn app(state: AppState) -> Router {
             "/api",
             api::router().layer(from_fn_with_state(state.clone(), renew_session_cookie)),
         )
+        .merge(mcp::router(state.clone()))
         .route("/downloads/{name}", get(downloads::file))
         .fallback(web::serve)
         .layer(map_response(security_headers))
