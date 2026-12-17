@@ -4,7 +4,7 @@ category: behavior
 order: 16
 purpose: How deleting an expense from the day list works - one click, no dialog - and the five-second undo line that replaces the row.
 status: active
-updated: 2026-11-24
+updated: 2026-12-17
 source: src/components/DayDetail.tsx, src/App.tsx, src/index.css
 confidence: confirmed
 verified_at: 2026-11-24
@@ -18,6 +18,8 @@ keywords: DayDetail, Removed, UNDO_MS, undoRemove, removeExpense, viaKeyboard, r
 Added on 2026-11-24 from the apple-design audit (forgiveness: easy undo instead of
 confirmation dialogs, which [fast-entry-goal](../rule/fast-entry-goal.md) forbids
 on the entry path). See [apple-design-audit](../rule/apple-design-audit.md).
+
+The list holds expenses and incomes; both delete and undo the same way.
 
 ## Delete
 

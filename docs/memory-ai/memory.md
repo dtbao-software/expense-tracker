@@ -7,7 +7,7 @@
 > architecture -> data -> interface -> behavior -> rule (then adr/).
 > Confidence per doc: 🟢 confirmed | 🟡 inferred (verify) | 🔴 gap (needs a human).
 
-_Generated 2026-12-10 - 50 durable doc(s)._
+_Generated 2026-12-17 - 51 durable doc(s)._
 
 ## State (transient)
 
@@ -18,6 +18,13 @@ _Generated 2026-12-10 - 50 durable doc(s)._
 > Current delivery state — what works, what's left, known issues. Update at every checkpoint (feature shipped, milestone, direction change).
 
 ## What works
+
+**On `developing` after v0.6.0 (`d7fd28a`..`b248944`, 2026-12-17, unreleased):** income
+beside spending — entry form, calendar, day list, stats, Settings, REST and MCP; schema 4
+with an automatic backup before the upgrade. Verified: fmt, clippy, all cargo tests,
+`pnpm test` 67/67, `pnpm build`; a 0.6.0-made database read identically after the
+upgrade and after a rollback; browser and isolated desktop walks. See
+[data/income-side.md](data/income-side.md).
 
 **On `developing` after v0.5.0 (`0765d43`..`e55555b`, 2026-12-10, unreleased):**
 Stats tab (daily chart over 1/3/6/12 months, monthly over 12; total, average,
@@ -113,9 +120,7 @@ desktop 10); `pnpm test` 25/25.
 - Decide whether to remove the now-unused opener plugin (crate, npm package,
   `opener:default`).
 - Tests: `compactVnd`, React components, the desktop network path, an end-to-end run.
-- Schema upgrades: `user_version` is written but not yet read.
-- No editing of an existing expense; no reporting beyond the month view; no account
-  deletion/rename; no self-service password reset.
+- No account deletion/rename; no self-service password reset.
 - No code signing (Windows SmartScreen warns).
 
 ## Known issues
@@ -147,13 +152,17 @@ Standing risks: a Tauri npm/crate minor mismatch passes `tauri dev` and fails at
 
 ## Current focus
 
-On `developing` (owner's choice: no branch), after v0.5.0: four owner requests of
-2026-12-10 delivered in `0765d43`..`e55555b`, committed, not pushed — a Stats tab
-with charts, a month comparison, Claude reconciliation over MCP, and a monthly
-bank statement reminder. Unreleased, under `## [Unreleased]` in `CHANGELOG.md`.
-Session record: [sessions/7f012268cd738a29bc876ae6.md](sessions/7f012268cd738a29bc876ae6.md).
+On `developing` (owner's choice: no branch), after v0.6.0: the income side (Thu / Chi)
+asked for on 2026-12-17, delivered in `d7fd28a`..`b248944`, committed, not pushed,
+under `## [Unreleased]` in `CHANGELOG.md`. Start at
+[data/income-side.md](data/income-side.md).
 
-## Recent changes (`0765d43`..`e55555b`)
+Open from it: not run on a copy of the owner's live database; `Ctrl+Alt+N` not pressed
+with the new build (the installed app held the chord; that code is unchanged). Schema 4:
+a 0.6.0 server refuses the upgraded file, so deploy server and apps together and keep
+the `.bak.db`.
+
+## Earlier: released in 0.6.0 (`0765d43`..`e55555b`)
 
 - `/mcp` (rmcp 3.13, stateless) opened by personal access tokens; schema v3
   `access_tokens`; read, write and `reconcile_statement` tools —
@@ -214,26 +223,27 @@ Session record: [sessions/7f012268cd738a29bc876ae6.md](sessions/7f012268cd738a29
 - The web app and the desktop app were walked against a real local server; see
   [progress.md](progress.md).
 
-## Open from this round
+## Open from the 0.6.0 round
 
-- Not pushed; `developing` is protected from auto-push.
 - The desktop statement notification was not seen live (`tauri dev` not run);
   only its pure rule is tested.
 - `/mcp` was exercised with curl and the integration tests, not yet from a real
   Claude Code session.
-- Schema v3: a 0.5.0 server refuses the upgraded database; deploy server and apps
-  together, no rollback of the server.
 - `/mcp` disables rmcp's Host allow-list on purpose (bearer token required).
 
 ## Next steps
 
 1. Owner: connect Claude Code with the token command from Settings and reconcile
    a real statement; run the desktop app to see the monthly notification.
-2. Review the 0.3–0.5 changes into memory, then `sync-mark`.
-3. Push / release when the owner decides.
+2. Owner: try the upgrade on a copy of the live `server.db`, then move any expense
+   category that really holds income with "Chuyển sang Thu".
+3. Review the 0.3–0.6 changes into memory, then `sync-mark`.
+4. Push / release when the owner decides.
 
 ## Active decisions
 
+- **The side belongs to the category, not the record**; every field, route and tool
+  from before income keeps meaning spending only — [data/income-side.md](data/income-side.md).
 - **Bank reconciliation is Claude's job over MCP**, not an in-app upload; the
   server never stores a statement. Tokens open `/mcp` only, sessions `/api` only.
 
@@ -689,11 +699,11 @@ into *"Không kết nối được máy chủ…"* (see
 - [release-process](../rule/release-process.md)
 
 ### [data] SQLite Schema (Server, Multi-User)  [confirmed]
-*`data/sqlite-schema.md` - Every table, constraint, index and seed row of the server database, how a v0.1.0 file is recognised, and the schema version. - status: active - source: crates/expense-core/src/store.rs, crates/expense-core/src/audit.rs, crates/expense-core/src/model.rs:75-85, crates/expense-core/src/legacy.rs:167-187, crates/expense-server/src/cli.rs:91-100 - keywords: audit_log, access_tokens, idx_access_tokens_user, users, sessions, categories, expenses, settings, user_id, token_hash, expires_at, amount_vnd, spent_on, idx_expenses_user_day, idx_sessions_user, init_schema, SCHEMA_VERSION, user_version, is_legacy, server.db, SEED_CATEGORIES, COLLATE NOCASE, ON DELETE CASCADE*
+*`data/sqlite-schema.md` - Every table, constraint, index and seed row of the server database, how a v0.1.0 file is recognised, and the schema version. - status: active - source: crates/expense-core/src/store.rs, crates/expense-core/src/audit.rs, crates/expense-core/src/model.rs:75-85, crates/expense-core/src/legacy.rs:167-187, crates/expense-server/src/cli.rs:91-100 - keywords: audit_log, access_tokens, idx_access_tokens_user, users, sessions, categories, expenses, settings, user_id, token_hash, expires_at, amount_vnd, spent_on, idx_expenses_user_day, idx_sessions_user, init_schema, SCHEMA_VERSION, user_version, is_legacy, server.db, SEED_CATEGORIES, COLLATE NOCASE, ON DELETE CASCADE, kind, SEED_INCOME_CATEGORIES, add_income_side, back_up*
 
 # SQLite Schema (Server, Multi-User)
 
-> Five tables in `server.db` — `users`, `sessions`, and per-user `categories`, `expenses`, `settings` — created idempotently on every open, plus the append-only `audit_log` (version 2) and `access_tokens` (version 3), stamped `PRAGMA user_version = 3`, with WAL journaling.
+> Five tables in `server.db` — `users`, `sessions`, and per-user `categories`, `expenses`, `settings` — created idempotently on every open, plus the append-only `audit_log` (version 2) and `access_tokens` (version 3), with `categories.kind` (version 4), stamped `PRAGMA user_version = 4`, with WAL journaling.
 
 ## Where the file lives
 
@@ -712,7 +722,9 @@ app has no database since 0.2.0.
    mới hơn của máy chủ …"*) — a newer server may have changed tables this one
    would misread;
 4. sets `journal_mode = WAL` (readers proceed during a write);
-5. runs `init_schema`.
+5. copies an older file to `server-v<old>-<stamp>.bak.db` beside it, and stops if
+   that fails — see [income-side](income-side.md);
+6. runs `init_schema`, all or nothing in one transaction.
 
 `is_legacy(conn)` is true when a `categories` table exists **without** a `user_id`
 column. An empty file or a server file is not legacy.
@@ -732,7 +744,8 @@ INTEGER NOT NULL (Unix seconds); `created_at`. Index `idx_sessions_user(user_id)
 
 **categories** — `id` PK AUTOINCREMENT; `user_id` → `users(id)` ON DELETE CASCADE;
 `name` TEXT NOT NULL; `icon` TEXT NOT NULL DEFAULT `''`; `sort_order` INTEGER NOT
-NULL DEFAULT 0; **UNIQUE (`user_id`, `name`)** — the same name is fine across users.
+NULL DEFAULT 0; `kind` TEXT NOT NULL DEFAULT `'expense'` CHECK (`expense` or
+`income`), the side of every record in it; **UNIQUE (`user_id`, `name`)** — the same name is fine across users.
 
 **expenses** — `id` PK AUTOINCREMENT; `user_id` → `users(id)` ON DELETE CASCADE;
 `amount_vnd` INTEGER NOT NULL CHECK (> 0); `category_id` → `categories(id)` (no ON
@@ -743,7 +756,7 @@ every read filters by owner and date.
 **settings** — `user_id` → `users(id)` ON DELETE CASCADE; `key` TEXT; `value` TEXT
 NOT NULL; PRIMARY KEY (`user_id`, `key`). Keys in use: [settings-store](settings-store.md).
 
-Then `PRAGMA user_version = SCHEMA_VERSION` (1). A v0.1.0 file has 0.
+Then `PRAGMA user_version = SCHEMA_VERSION` (4). A v0.1.0 file has 0.
 
 **audit_log** (version 2) — no foreign keys, append-only through two
 `RAISE(ABORT)` triggers; see [audit-log](audit-log.md).
@@ -774,7 +787,8 @@ CASCADE; `token_hash` TEXT NOT NULL UNIQUE (SHA-256 of the `qlct_…` secret);
 Per **account**, not per database: `create_user` inserts the user and the eight
 `SEED_CATEGORIES` (`model.rs`) in one transaction, `sort_order` = index:
 Ăn uống 🍜 · Đi lại 🛵 · Nhà ở 🏠 · Hóa đơn 🧾 · Sức khỏe 💊 · Mua sắm 🛍️ ·
-Giải trí 🎬 · Khác 📦. No settings are seeded; the reminder defaults are applied when
+Giải trí 🎬 · Khác 📦, then the four `SEED_INCOME_CATEGORIES`: Lương 💰 · Thưởng 🎁 ·
+Làm thêm 💼 · Thu khác 💵. No settings are seeded; the reminder defaults are applied when
 reading (see [settings-store](settings-store.md)).
 
 ## Migrations
@@ -784,6 +798,7 @@ reading (see [settings-store](settings-store.md)).
 | 1 (0.2.0) | the five tables | — |
 | 2 | `audit_log` + triggers | additive: `init_schema` creates them on open, then stamps 2 |
 | 3 | `access_tokens` | additive, same way; stamps 3. A 0.5.0 server refuses a v3 file |
+| 4 | `categories.kind`, income categories for every account | `ALTER TABLE … ADD COLUMN` with a default, after a backup copy; stamps 4. A 0.6.0 server refuses a v4 file |
 
 `open` reads `user_version` and refuses a **newer** file; an older one is upgraded
 by `init_schema`. 🟡 A 0.2.0 server (which never reads the version) will still
@@ -809,7 +824,7 @@ the importer's job — [legacy-import](../behavior/legacy-import.md).
 - [auth-and-sessions](../behavior/auth-and-sessions.md)
 
 ### [data] Domain Types on the Wire  [confirmed]
-*`data/domain-types.md` - The JSON payload shapes the REST API exchanges (Category, Expense, MonthData, User, DownloadEntry), and where camelCase comes from. - status: active - source: crates/expense-core/src/model.rs, crates/expense-core/src/store.rs, crates/expense-server/src/downloads.rs:19-23, src-tauri/src/client.rs, src/lib/api.ts:5-35, src/App.tsx:17 - keywords: User, isAdmin, DownloadEntry, Category, Expense, MonthData, sortOrder, categoryId, spentOn, dayTotals, monthTotal, camelCase, serde rename_all, BTreeMap*
+*`data/domain-types.md` - The JSON payload shapes the REST API exchanges (Category, Expense, MonthData, User, DownloadEntry), and where camelCase comes from. - status: active - source: crates/expense-core/src/model.rs, crates/expense-core/src/store.rs, crates/expense-server/src/downloads.rs:19-23, src-tauri/src/client.rs, src/lib/api.ts:5-35, src/App.tsx:17 - keywords: User, isAdmin, DownloadEntry, Category, Expense, MonthData, sortOrder, categoryId, spentOn, dayTotals, monthTotal, camelCase, serde rename_all, BTreeMap, Kind, incomes, incomeDayTotals, incomeTotal, Categories*
 
 # Domain Types on the Wire
 
@@ -835,6 +850,7 @@ password hash (the store keeps it in a separate `UserRecord`). The desktop
 | `name` | `name` | String |
 | `icon` | `icon` | String (emoji, may be empty) |
 | `sort_order` | `sortOrder` | i64 → number |
+| `kind` | `kind` | `Kind` → `"expense" \| "income"` — [income-side](income-side.md) |
 
 **Expense**
 
@@ -847,6 +863,7 @@ password hash (the store keeps it in a separate `UserRecord`). The desktop
 | `category_icon` (`c.icon`) | `categoryIcon` | string — denormalised |
 | `spent_on` | `spentOn` | string `YYYY-MM-DD` |
 | `note` | `note` | string |
+| `kind` (`c.kind`) | `kind` | the category's side — denormalised |
 
 The field is `amount`, not `amount_vnd` — the `_vnd` suffix exists only as the SQL
 column name. `categoryName` / `categoryIcon` ride on every row so the UI never looks
@@ -859,6 +876,7 @@ a category up while rendering a list.
 | `expenses` | `expenses` | `Vec<Expense>` → `Expense[]` |
 | `day_totals` | `dayTotals` | `BTreeMap<String, i64>` → `Record<"YYYY-MM-DD", number>` |
 | `month_total` | `monthTotal` | i64 → number |
+| `incomes`, `income_day_totals`, `income_total` | `incomes`, `incomeDayTotals`, `incomeTotal` | the same three for income; the first three rows are spending only |
 
 `dayTotals` and `monthTotal` are accumulated in the store's `month_data` in the same pass that
 builds `expenses` (rows ordered `spent_on DESC, id DESC`), so the calendar renders
@@ -879,8 +897,8 @@ them from the Rust structs — so **a renamed Rust field is a silent break** unt
 something reads `undefined`. Same for route paths and body keys; see
 [rest-api](../interface/rest-api.md).
 
-`App.tsx` keeps an `EMPTY: MonthData` sentinel (`{expenses: [], dayTotals: {},
-monthTotal: 0}`) to render before the first fetch resolves.
+`App.tsx` keeps an `EMPTY: MonthData` sentinel (empty lists and maps, zero
+totals, for both sides) to render before the first fetch resolves.
 
 ## See also
 
@@ -889,11 +907,11 @@ monthTotal: 0}`) to render before the first fetch resolves.
 - [date-and-money-formats](date-and-money-formats.md)
 
 ### [data] Settings Key/Value Store  [confirmed]
-*`data/settings-store.md` - The per-account keys the server's settings table holds, their formats and read-time defaults, and the reminder marker that moved to the device. - status: active - source: crates/expense-core/src/store.rs:23-25, crates/expense-core/src/store.rs:711-754, crates/expense-core/src/legacy.rs:13-15, src-tauri/src/reminder.rs:22-51, src-tauri/src/client.rs:20-30, src-tauri/src/client.rs:347-351, src/components/Settings.tsx:71-125, src/lib/quick-entry.ts:8, src/components/ExpenseForm.tsx:63-85, src/components/ExpenseForm.tsx:220-232 - keywords: reminder_time, reminder_enabled, statement_reminder_enabled, statement_reminder_day, statement_reconciled, reminder_last_fired, last_category_id, LAST_CATEGORY_KEY, reminder_settings, KEY_TIME, KEY_ENABLED, DEFAULT_TIME, put_setting, SETTING_KEY_MAX, SETTING_VALUE_MAX, PUT /api/settings/{key}, DEVICE_SETTINGS*
+*`data/settings-store.md` - The per-account keys the server's settings table holds, their formats and read-time defaults, and the reminder marker that moved to the device. - status: active - source: crates/expense-core/src/store.rs:23-25, crates/expense-core/src/store.rs:711-754, crates/expense-core/src/legacy.rs:13-15, src-tauri/src/reminder.rs:22-51, src-tauri/src/client.rs:20-30, src-tauri/src/client.rs:347-351, src/components/Settings.tsx:71-125, src/lib/quick-entry.ts:8, src/components/ExpenseForm.tsx:63-85, src/components/ExpenseForm.tsx:220-232 - keywords: reminder_time, reminder_enabled, statement_reminder_enabled, statement_reminder_day, statement_reconciled, reminder_last_fired, last_category_id, LAST_CATEGORY_KEY, reminder_settings, KEY_TIME, KEY_ENABLED, DEFAULT_TIME, put_setting, SETTING_KEY_MAX, SETTING_VALUE_MAX, PUT /api/settings/{key}, DEVICE_SETTINGS, last_income_category_id, LAST_INCOME_CATEGORY_KEY*
 
 # Settings Key/Value Store
 
-> Each account has an untyped string key/value map on the server; six keys are in use, defaults are applied at read time, and the reminder's "already fired today" marker now lives on each machine instead.
+> Each account has an untyped string key/value map on the server; seven keys are in use, defaults are applied at read time, and the reminder's "already fired today" marker now lives on each machine instead.
 
 ## The account keys (server, `settings` table)
 
@@ -902,6 +920,7 @@ monthTotal: 0}`) to render before the first fetch resolves.
 | `reminder_time` | `"HH:MM"` | `"20:00"` (`DEFAULT_TIME`) | Settings screen (desktop only) |
 | `reminder_enabled` | `"1"` / `"0"` | on (anything but `"0"`) | Settings screen (desktop only) |
 | `last_category_id` | decimal category id, e.g. `"4"` | absent → first category | entry form after each successful save |
+| `last_income_category_id` | same | absent → first income category | entry form after saving an income |
 | `statement_reminder_enabled` | `"1"` / `"0"` | on | Settings "Đối chiếu sao kê" (web and desktop) |
 | `statement_reminder_day` | `"1"`..`"28"` | 1 (clamped, junk → 1) | same |
 | `statement_reconciled` | `YYYY-MM` | absent | the strip's "Đã đối chiếu" — [statement-reminder](../behavior/statement-reminder.md) |
@@ -945,6 +964,9 @@ each PC reminds once a day on its own. Consequences:
   `reset_reminder_today` instead of writing `""` to the server.
 
 ## `last_category_id`
+
+`last_income_category_id` (`LAST_INCOME_CATEGORY_KEY`) works the same for the Thu side,
+kept apart so a salary never changes what the next expense defaults to.
 
 Frontend-only: the constant is `LAST_CATEGORY_KEY` in `src/lib/quick-entry.ts`.
 The entry form writes the saved expense's category id after every successful save
@@ -1122,7 +1144,7 @@ Tested by `config_round_trips_and_a_missing_or_broken_file_is_empty`.
 - [ipc-contract](../interface/ipc-contract.md)
 
 ### [data] Audit Log (Nhật ký thay đổi)  [confirmed]
-*`data/audit-log.md` - The append-only change log on the server - its table, what writes it, what it records, how atomicity and append-only are enforced, and who can read it. - status: active - source: crates/expense-core/src/audit.rs, crates/expense-core/src/store.rs, crates/expense-core/src/model.rs, crates/expense-server/src/api.rs, crates/expense-server/src/cli.rs, crates/expense-server/tests/api.rs, src/components/AuditLog.tsx, src/lib/format.ts - keywords: audit_log, audit_log_no_update, audit_log_no_delete, AuditEntry, Actor, VIA_API, VIA_CLI, VIA_MCP, Actor::mcp, token.create, token.revoke, UNAUDITED_SETTINGS, last_category_id, PAGE_SIZE, store::atomic, SAVEPOINT atomic_unit, audit::record, audit::list, expense.add, expense.delete, category.add, category.update, category.delete, setting.set, password.change, user.create, user.password_reset, import.legacy, AuditLogSection, auditTime, auditWho*
+*`data/audit-log.md` - The append-only change log on the server - its table, what writes it, what it records, how atomicity and append-only are enforced, and who can read it. - status: active - source: crates/expense-core/src/audit.rs, crates/expense-core/src/store.rs, crates/expense-core/src/model.rs, crates/expense-server/src/api.rs, crates/expense-server/src/cli.rs, crates/expense-server/tests/api.rs, src/components/AuditLog.tsx, src/lib/format.ts - keywords: audit_log, audit_log_no_update, audit_log_no_delete, AuditEntry, Actor, VIA_API, VIA_CLI, VIA_MCP, Actor::mcp, token.create, token.revoke, UNAUDITED_SETTINGS, last_category_id, PAGE_SIZE, store::atomic, SAVEPOINT atomic_unit, audit::record, audit::list, expense.add, expense.delete, category.add, category.update, category.delete, setting.set, password.change, user.create, user.password_reset, import.legacy, AuditLogSection, auditTime, auditWho, update_category, khoản thu, last_income_category_id*
 
 # Audit Log (Nhật ký thay đổi)
 
@@ -1159,9 +1181,9 @@ Handlers and CLI commands forward to these, never to the raw store writers.
 | `add_expense` | `expense.add` | `Thêm khoản chi 23.000 ₫ · 🍜 Ăn uống · 24/11/2026[ · note]` |
 | `remove_expense` | `expense.delete` | `Xóa khoản chi …` (pre-image read first) |
 | `add_category` | `category.add` | `Thêm loại ☕ Cà phê` (trimmed, read back) |
-| `rename_category` | `category.update` | `Sửa loại ☕ Cà phê → ☕ Cafe sáng` |
+| `update_category` | `category.update` | `Sửa loại ☕ Cà phê → ☕ Cafe sáng`; a move to the other side has its own row: `Chuyển loại 🤑 Lương từ Chi sang Thu (12 khoản)` |
 | `remove_category` | `category.delete` | `Xóa loại ☕ Cafe sáng` |
-| `put_setting` | `setting.set` | `Đặt reminder_time = 21:30`; **skipped** for `UNAUDITED_SETTINGS` (`last_category_id`, changed on every save) |
+| `put_setting` | `setting.set` | `Đặt reminder_time = 21:30`; **skipped** for `UNAUDITED_SETTINGS` (`last_category_id`, `last_income_category_id`, changed on every save) |
 | `change_password` | `password.change` | `Đổi mật khẩu` (the API re-adds the caller's session in the same unit) |
 | `reset_password` | `user.password_reset` | `Đặt lại mật khẩu cho an` |
 | `create_user` | `user.create` | `Tạo tài khoản an[ (quản trị)]` |
@@ -1169,6 +1191,9 @@ Handlers and CLI commands forward to these, never to the raw store writers.
 
 | `create_access_token` | `token.create` | `Tạo token MCP "Claude"` |
 | `revoke_access_token` | `token.revoke` | `Thu hồi token MCP "Claude"` |
+
+A record in an income category reads "khoản thu" instead of "khoản chi", and a new
+income category `Thêm loại thu …`; the `action` values are the same for both sides.
 
 `Actor::user(&User)` (via `api`), `Actor::mcp(&User)` (the token's owner acting
 through [MCP](../behavior/mcp-server.md), via `mcp`, shown as "trợ lý AI (MCP)")
@@ -1199,6 +1224,71 @@ a page comes back short.
 - [sqlite-schema](sqlite-schema.md)
 - [core-store-api](../interface/core-store-api.md)
 - [settings-screen](../behavior/settings-screen.md)
+
+### [data] Income Side (Thu and Chi)  [confirmed]
+*`data/income-side.md` - How income and spending are told apart, why old data is unaffected, and which surfaces stay spending-only. - status: active - source: crates/expense-core/src/model.rs, crates/expense-core/src/store.rs, crates/expense-core/src/audit.rs, crates/expense-core/src/legacy.rs, crates/expense-server/src/api.rs, crates/expense-server/src/mcp.rs, crates/expense-server/tests/api.rs, crates/expense-server/tests/mcp.rs, src/components/SideSwitch.tsx, src/components/Settings.tsx, src/lib/api.ts, docs/deploy/server.md - keywords: income, expense, Thu, Chi, Kind, kind, SEED_INCOME_CATEGORIES, add_income_side, back_up, bak.db, SideSwitch, sideForKey, set_category_kind, incomes, incomeTotal, incomeDayTotals, last_income_category_id, Chuyển sang Thu, schema version 4*
+
+# Income Side (Thu and Chi)
+
+> A **category** is on one side, `expense` or `income`; a record is on the side of its category. Nothing on the `expenses` table says which side a row is on, so the two can never disagree.
+
+Asked for by the owner on 2026-12-17 (record income, classify Thu / Chi, do not
+affect old data). Delivered in `d7fd28a`..`b248944`.
+
+## Rules
+
+- `categories.kind TEXT NOT NULL DEFAULT 'expense'` (schema version 4). The
+  `expenses` table keeps its name and holds both sides; amounts stay positive.
+- **Everything that existed before means spending only**: the old REST fields and
+  routes, the MCP lists and totals, `day_total` (the reminder's question),
+  `frequent_amounts`, and `reconcile_statement`. Income travels in new fields
+  and routes, so an older desktop app shows the same figures as before.
+- A store read that sums or lists takes a `Kind`; a new one must too, or a salary
+  lands in a spending total.
+- Moving a category (`PUT /api/categories/{id}` with `kind`, Settings "Chuyển sang
+  Thu" / "Chuyển sang Chi") moves all its records at once without touching one row
+  of `expenses`; moving it back restores the same totals.
+
+## Upgrade of an existing database
+
+`store::open` on an older file first writes `server-v<old>-<YYYYMMDD-HHMMSS>.bak.db`
+beside it (`back_up`, `VACUUM INTO`) and refuses to upgrade when that fails. Then, in
+one immediate transaction, the column is added (every old category becomes
+`expense`) and each account gets Lương 💰, Thưởng 🎁, Làm thêm 💼, Thu khác 💵. A name
+the account already uses is skipped, so an existing "Lương" stays an expense
+category until the owner moves it. The seeding runs only when the column was just
+added: a deleted income category does not come back.
+
+A 0.6.0 server refuses a version-4 file. Rolling back means putting the `.bak.db`
+in place, which loses what was logged since (`docs/deploy/server.md`).
+
+## Where each side shows
+
+| Surface | Doc |
+|---|---|
+| Entry form: `Chi / Thu` switch, `+` / `-` | [expense-entry-form](../behavior/expense-entry-form.md) |
+| Calendar chip, "Tổng thu", "Còn lại" | [calendar-month-view](../behavior/calendar-month-view.md) |
+| Stats switch | [stats-view](../behavior/stats-view.md) |
+| Settings: categories per side, moving one | [settings-screen](../behavior/settings-screen.md) |
+| MCP `list_incomes` | [mcp-server](../behavior/mcp-server.md) |
+
+Not in scope (stated in the accepted plan): a running balance across months,
+budgets, account balances, matching bank credits with income.
+
+## Verified (2026-12-17)
+
+A database made by the real 0.6.0 server (2 accounts, 240 records) was opened by the
+final build: `users`, `expenses`, `settings`, `audit_log`, the old categories and
+every old REST reply were identical apart from added fields. Restoring the `.bak.db`
+under the 0.6.0 server gave the same replies again. Walked in a browser and in an
+isolated `tauri dev` window (`--config` with another `identifier`): `50k` Enter saves
+an expense, `+15tr` Enter an income, and deleting both gives back the old month.
+🟡 Not run on a copy of the owner's live database.
+
+## See also
+
+- [sqlite-schema](sqlite-schema.md), [rest-api](../interface/rest-api.md)
+- [core-store-api](../interface/core-store-api.md)
 
 ### [interface] Frontend Data Boundary and Tauri Commands  [confirmed]
 *`interface/ipc-contract.md` - How src/lib/api.ts reaches the server on web and desktop, and every Tauri command the desktop webview may invoke, with arguments, returns and errors. - status: active - source: src/lib/api.ts, src/lib/http.ts, src-tauri/src/lib.rs:83-93, src-tauri/src/client.rs, src-tauri/src/reminder.rs:199-237 - keywords: api.ts, request, http, invoke, inDesktopApp, isTauri, apiPath, errorFromResponse, NETWORK_ERROR, onAuthRequired, generate_handler, api_request, server_login, server_logout, connection_info, reset_reminder_today, take_pending_input, hide_window, is_autostart, set_autostart, onOpenInput, errorText, currentUser*
@@ -1390,7 +1480,7 @@ commands on others, so the flag must be atomic — it is (`AtomicBool`,
 - [ipc-contract](ipc-contract.md)
 
 ### [interface] expense-core API (Model and Store)  [confirmed]
-*`interface/core-store-api.md` - The public functions and types of the shared core crate - input rules in model.rs and the user-scoped SQLite store in store.rs - and the split that keeps them testable. - status: active - source: crates/expense-core/src/lib.rs, crates/expense-core/src/model.rs:7-139, crates/expense-core/src/store.rs:16-754, crates/expense-core/Cargo.toml, crates/expense-server/src/state.rs - keywords: expense_core, MAX_AMOUNT, model, store, legacy, sqlite feature, valid_date, normalize_username, check_password_strength, USERNAME_MAX, PASSWORD_MIN, SEED_CATEGORIES, open, is_legacy, init_schema, create_user, user_by_name, user_by_id, list_users, count_users, set_password_hash, insert_session, session_user, delete_session, delete_expired_sessions, insert_expense, remove_expense, month_data, day_total, count_expenses, all_categories, insert_category, rename_category, remove_category, unique_or_sql_err, all_settings, setting, put_setting, UserRecord, sql_err*
+*`interface/core-store-api.md` - The public functions and types of the shared core crate - input rules in model.rs and the user-scoped SQLite store in store.rs - and the split that keeps them testable. - status: active - source: crates/expense-core/src/lib.rs, crates/expense-core/src/model.rs:7-139, crates/expense-core/src/store.rs:16-754, crates/expense-core/Cargo.toml, crates/expense-server/src/state.rs - keywords: expense_core, MAX_AMOUNT, model, store, legacy, sqlite feature, valid_date, normalize_username, check_password_strength, USERNAME_MAX, PASSWORD_MIN, SEED_CATEGORIES, open, is_legacy, init_schema, create_user, user_by_name, user_by_id, list_users, count_users, set_password_hash, insert_session, session_user, delete_session, delete_expired_sessions, insert_expense, remove_expense, month_data, day_total, count_expenses, insert_category, rename_category, remove_category, unique_or_sql_err, all_settings, setting, put_setting, UserRecord, sql_err, categories, Kind, set_category_kind, expenses_between, SEED_INCOME_CATEGORIES*
 
 # expense-core API (Model and Store)
 
@@ -1423,8 +1513,8 @@ Errors are Vietnamese; `sql_err` wraps driver errors as *"Lỗi cơ sở dữ li
 
 | Signature (as text) | Notes |
 |---|---|
-| `SCHEMA_VERSION = 2`, `SETTING_KEY_MAX = 64`, `SETTING_VALUE_MAX = 1024` | |
-| `open(path) -> Result<Connection, String>` | refuses a v0.1.0 file and a newer-version file, WAL, `init_schema` |
+| `SCHEMA_VERSION = 4`, `SETTING_KEY_MAX = 64`, `SETTING_VALUE_MAX = 1024` | |
+| `open(path) -> Result<Connection, String>` | refuses a v0.1.0 file and a newer-version file, WAL, backup copy of an older file, `init_schema` |
 | `atomic(conn, f) -> Result<T, String>` | `SAVEPOINT`-based all-or-nothing unit that nests; drop guard rolls back on error/panic — see [audit-log](../data/audit-log.md) |
 | `is_legacy(conn) -> rusqlite::Result<bool>` | `categories` without `user_id` |
 | `init_schema(conn)` | idempotent DDL + `user_version` — see [sqlite-schema](../data/sqlite-schema.md) |
@@ -1439,15 +1529,17 @@ Errors are Vietnamese; `sql_err` wraps driver errors as *"Lỗi cơ sở dữ li
 | `remove_expense(conn, user_id, id)` | 0 rows → "Không tìm thấy khoản chi cần xóa." |
 | `expense_by_id(conn, user_id, id)`, `category_by_id(conn, user_id, id)` | `Option`; another user's id reads as absent (pre-images for log summaries) |
 | `frequent_amounts(conn, user_id, today)`, `frequent_amounts_now(conn, user_id)` | `Vec<FrequentAmount>` — see [frequent-amount-suggestions](../behavior/frequent-amount-suggestions.md) |
-| `month_data(conn, user_id, year, month) -> MonthData` | month 1..=12; joins categories; `spent_on DESC, id DESC`; totals in one pass |
+| `month_data(conn, user_id, year, month) -> MonthData` | month 1..=12; joins categories; `spent_on DESC, id DESC`; both sides split and summed in one pass |
 | `day_total(conn, user_id, spent_on) -> i64` | validates the date; `COALESCE(SUM, 0)` — the reminder's question |
 | `count_expenses(conn, user_id)` | used by the importer's "account must be empty" guard |
-| `all_categories(conn, user_id)` | `ORDER BY sort_order, id` |
+| `categories(conn, user_id, kind)` | one side, `ORDER BY sort_order, id` |
+| `expenses_between`, `expenses_in_range`, `day_totals_between`, `month_totals_between`, `category_totals_between` | take a `Kind`: one side per call; `day_total` and `frequent_amounts` are spending only — [income-side](../data/income-side.md) |
+| `set_category_kind(conn, user_id, id, kind) -> i64` | moves the category; returns how many records went with it |
 | `insert_category`, `rename_category`, `remove_category` | see [expense-and-category-rules](../behavior/expense-and-category-rules.md) |
 | `all_settings(conn, user_id) -> BTreeMap`, `setting(conn, user_id, key)`, `put_setting(conn, user_id, key, value)` | size-checked upsert — see [settings-store](../data/settings-store.md) |
 
 **Writers go through `audit.rs`.** The server and CLI call `audit::add_expense`,
-`remove_expense`, `add_category`, `rename_category`, `remove_category`,
+`remove_expense`, `add_category`, `update_category`, `remove_category`,
 `put_setting`, `change_password`, `reset_password`, `create_user`,
 `import_legacy` (each `atomic(store change + audit::record)`), not the raw writers
 above — see [audit-log](../data/audit-log.md).
@@ -1518,7 +1610,7 @@ Neither is read by Rust code — both act on layers underneath it.
 - [build-and-dev-environment](../architecture/build-and-dev-environment.md)
 
 ### [interface] REST API Contract  [confirmed]
-*`interface/rest-api.md` - Every route under /api with method, auth requirement, body, success status and failure statuses, plus the error shape shared by web and desktop. - status: active - source: crates/expense-server/src/api.rs, crates/expense-server/src/error.rs, crates/expense-server/src/auth.rs, crates/expense-server/src/downloads.rs:19-69, crates/expense-core/src/model.rs:7-74, src/lib/api.ts:100-202, crates/expense-server/tests/api.rs, crates/expense-server/tests/hardening.rs - keywords: json_errors, /api/health, /api/auth/login, /api/auth/logout, /api/auth/me, /api/auth/password, /api/months, /api/days, /api/expenses, /api/categories, /api/settings, /api/admin/users, /api/admin/audit, /api/suggestions, /api/stats, /api/account/tokens, /api/downloads, ApiError, from_store, error JSON, client desktop, 401, 403, 404, 409, 429*
+*`interface/rest-api.md` - Every route under /api with method, auth requirement, body, success status and failure statuses, plus the error shape shared by web and desktop. - status: active - source: crates/expense-server/src/api.rs, crates/expense-server/src/error.rs, crates/expense-server/src/auth.rs, crates/expense-server/src/downloads.rs:19-69, crates/expense-core/src/model.rs:7-74, src/lib/api.ts:100-202, crates/expense-server/tests/api.rs, crates/expense-server/tests/hardening.rs - keywords: json_errors, /api/health, /api/auth/login, /api/auth/logout, /api/auth/me, /api/auth/password, /api/months, /api/days, /api/expenses, /api/categories, /api/settings, /api/admin/users, /api/admin/audit, /api/suggestions, /api/stats, /api/account/tokens, /api/downloads, ApiError, from_store, error JSON, client desktop, 401, 403, 404, 409, 429, /api/categories/income, /api/stats/income, kind*
 
 # REST API Contract
 
@@ -1543,7 +1635,7 @@ a session, 403 otherwise).
 | `POST /auth/logout` | user | — | 204, clears the cookie, deletes this session |
 | `GET /auth/me` | user | — | 200 `User` |
 | `POST /auth/password` | user | `{ current, new }` | 204; ends the user's other sessions |
-| `GET /months/{year}/{month}` | user | — | 200 `MonthData` |
+| `GET /months/{year}/{month}` | user | — | 200 `MonthData`: spending in the old fields, income in `incomes`, `incomeDayTotals`, `incomeTotal` |
 | `GET /days/{date}/total` | user | — | 200 `{ total }` (0 for a day with nothing) |
 | `POST /expenses` | user | `{ amount, categoryId, spentOn, note? }` | 201 `{ id }` |
 | `PUT /expenses/{id}` | user | `{ amount, categoryId, spentOn, note? }` | 204; same checks as `POST`; another user's id → 404 "Không tìm thấy khoản chi cần sửa." |
@@ -1552,9 +1644,11 @@ a session, 403 otherwise).
 | `GET /stats/days/{from}/{to}` | user | — | 200 `[{ period: "YYYY-MM-DD", total }]`, ≤ 366 days, empty days absent — [stats-view](../behavior/stats-view.md) |
 | `GET /stats/months/{from}/{to}` | user | — | 200 `[{ period: "YYYY-MM", total }]` |
 | `GET /stats/categories/{from}/{to}` | user | — | 200 `[{ categoryId, categoryName, categoryIcon, total }]`, largest first; bad/reversed dates → 400 |
-| `GET /categories` | user | — | 200 `Category[]` ordered `sort_order, id` |
-| `POST /categories` | user | `{ name, icon? }` | 201 `{ id }` |
-| `PUT /categories/{id}` | user | `{ name, icon? }` | 204 |
+| `GET /stats/income/{days,months,categories}/{from}/{to}` | user | — | the three routes above for income; those three are spending only |
+| `GET /categories` | user | — | 200 expense `Category[]` ordered `sort_order, id` |
+| `GET /categories/income` | user | — | 200 income `Category[]`, same order |
+| `POST /categories` | user | `{ name, icon?, kind? }` | 201 `{ id }`; no `kind` = `expense` |
+| `PUT /categories/{id}` | user | `{ name, icon?, kind? }` | 204; another `kind` moves the category and all its records, none keeps it |
 | `DELETE /categories/{id}` | user | — | 204 |
 | `GET /account/tokens` | user | — | 200 `[{ id, label, createdAt, lastUsedAt }]` newest first — [mcp-server](../behavior/mcp-server.md) |
 | `POST /account/tokens` | user | `{ label }` | 200 `{ id, label, token }` (secret shown once) |
@@ -1632,8 +1726,11 @@ atomic unit as the change; a 4xx leaves no row. No route edits or deletes the lo
 
 ## Ownership
 
+The `/expenses` routes write both sides: the category decides, see
+[income-side](../data/income-side.md).
+
 Every user route acts on `auth.user.id` only. An id belonging to another account
-behaves exactly like a missing id (404 *"Không tìm thấy…"*, or 400 *"Loại chi tiêu
+behaves exactly like a missing id (404 *"Không tìm thấy…"*, or 400 *"Loại
 không tồn tại."* for an expense on someone else's category) — tested by
 `another_users_rows_are_not_found`.
 
@@ -1988,7 +2085,7 @@ change. See [app-icon-regeneration](../rule/app-icon-regeneration.md).
 - [renderer-events](../interface/renderer-events.md)
 
 ### [behavior] Expense and Category Rules  [confirmed]
-*`behavior/expense-and-category-rules.md` - What the write paths validate, refuse, and how they detect a duplicate, per account. - status: active - source: crates/expense-core/src/store.rs, crates/expense-core/src/model.rs, crates/expense-server/src/api.rs, crates/expense-server/src/error.rs, crates/expense-server/tests/hardening.rs - keywords: insert_expense, remove_expense, insert_category, rename_category, remove_category, category_belongs, unique_or_sql_err, SQLITE_CONSTRAINT_UNIQUE, extended_code, sort_order, MAX_AMOUNT, user_id*
+*`behavior/expense-and-category-rules.md` - What the write paths validate, refuse, and how they detect a duplicate, per account. - status: active - source: crates/expense-core/src/store.rs, crates/expense-core/src/model.rs, crates/expense-server/src/api.rs, crates/expense-server/src/error.rs, crates/expense-server/tests/hardening.rs - keywords: insert_expense, remove_expense, insert_category, rename_category, remove_category, category_belongs, unique_or_sql_err, SQLITE_CONSTRAINT_UNIQUE, extended_code, sort_order, MAX_AMOUNT, user_id, kind, category_name_err, set_category_kind*
 
 # Expense and Category Rules
 
@@ -2010,9 +2107,10 @@ Since 0.2.0 the rules run on the server; the HTTP status each message maps to is
    — rejects impossible days such as `2026-02-31` (see
    [date-and-money-formats](../data/date-and-money-formats.md));
 4. the category exists **and belongs to this user** (`category_belongs`) → else
-   *"Loại chi tiêu không tồn tại."* — another account's category id reads as missing.
+   *"Loại không tồn tại."* — another account's category id reads as missing.
 
-The note is trimmed; a missing `note` in the JSON body becomes `""` in the handler.
+The same checks serve income: the category's `kind` makes the record an income, see
+[income-side](../data/income-side.md). The note is trimmed; a missing `note` in the JSON body becomes `""` in the handler.
 A non-integer `amount` fails JSON deserialisation (422, turned into *"Dữ liệu gửi
 lên thiếu hoặc sai trường."* by `json_errors`). Returns the new row id (201 `{ id }`).
 
@@ -2021,19 +2119,20 @@ lên thiếu hoặc sai trường."* by `json_errors`). Returns the new row id (
 `remove_expense` deletes `WHERE id = ? AND user_id = ?`; zero rows → *"Không tìm thấy
 khoản chi cần xóa."*
 
-`remove_category` first checks ownership (*"Không tìm thấy loại chi tiêu cần xóa."*),
+`remove_category` first checks ownership (*"Không tìm thấy loại cần xóa."*),
 then **counts referencing expenses** and refuses while any remain: *"Không thể xóa:
-còn {n} khoản chi thuộc loại này. Hãy xóa hoặc đổi loại cho các khoản đó trước."*
+còn {n} khoản chi (or khoản thu) thuộc loại này. Hãy xóa hoặc đổi loại cho các khoản đó trước."*
 The FK (`NO ACTION`, `foreign_keys = ON`) would refuse too, but with a raw driver
 error. The Settings screen states the rule as a hint.
 
 ## Category names
 
 `insert_category` and `rename_category` trim name and icon and reject an empty name
-(*"Tên loại chi tiêu không được để trống."*). A new category gets
+(*"Tên loại không được để trống."*). A new category gets
 `sort_order = COALESCE(MAX(sort_order), -1) + 1` within the account. Renaming an id
-that is not this account's → *"Không tìm thấy loại chi tiêu cần sửa."* Names are
-unique per account only; two accounts may both have "Cà phê".
+that is not this account's → *"Không tìm thấy loại cần sửa."* Names are
+unique per account **across both sides**, so the duplicate message names the side that
+has it (*"Loại thu "…" đã tồn tại."*); two accounts may both have "Cà phê".
 
 ## Duplicate detection
 
@@ -2195,7 +2294,7 @@ sets `justAddedId`, so the row exists before it is asked to animate.
 - [vietnamese-error-strings](../rule/vietnamese-error-strings.md)
 
 ### [behavior] Calendar and Month Summary  🟡 [inferred - verify]
-*`behavior/calendar-month-view.md` - How the month grid is laid out, shaded and animated, and what the summary at the top of the calendar card computes. - status: active - source: src/components/Calendar.tsx, src/components/MonthSummary.tsx, src/App.tsx, src/lib/format.ts, src/index.css - keywords: Calendar, MonthSummary, MonthNav, leadingBlanks, compactVnd, heat, intensity, direction, enter-month, goToMonth, Badge*
+*`behavior/calendar-month-view.md` - How the month grid is laid out, shaded and animated, and what the summary at the top of the calendar card computes. - status: active - source: src/components/Calendar.tsx, src/components/MonthSummary.tsx, src/App.tsx, src/lib/format.ts, src/index.css - keywords: Calendar, MonthSummary, MonthNav, leadingBlanks, compactVnd, heat, intensity, direction, enter-month, goToMonth, Badge, incomeDayTotals, incomeTotal, Còn lại*
 
 # Calendar and Month Summary
 
@@ -2243,6 +2342,10 @@ calendar click into another month all slide the right way. Entering a view
 Verified in the browser on 2026-11-24: prev → `-16px`, next → `16px`, Settings and
 back → no animation, "Hôm nay" from December → `-16px`.
 
+**Income.** A day with income has a small green `+15tr` chip by its number
+(`incomeDayTotals`), on its own surface so it stays legible over the tint. The tint
+still means spending only. See [income-side](../data/income-side.md).
+
 ## Month navigation
 
 `MonthNav` (inline in `App.tsx`, in the header row) shows the `monthLabel` heading
@@ -2253,7 +2356,7 @@ shows "Cài đặt" instead.
 ## MonthSummary
 
 ```
-MonthSummary({ monthTotal, previousTotal, daysWithSpending })
+MonthSummary({ monthTotal, incomeTotal, previousTotal, daysWithSpending })
 ```
 
 Sits at the top of the calendar card: "Tổng chi tháng" and the total in
@@ -2266,9 +2369,13 @@ line. It computes:
 | `percent` | `previousTotal > 0 ? round(delta / previousTotal * 100) : null` |
 | `average` | `daysWithSpending > 0 ? round(monthTotal / daysWithSpending) : 0` |
 
+"Tổng thu" and "Còn lại" (income − spending of the month, a minus sign when negative)
+stand beside the total **only once the month has income**, so a book without income
+looks as it did.
+
 The summary line reads *"{n} ngày có chi tiêu · trung bình {formatVnd(average)}/ngày"*,
 or a zero-state sentence. The badge renders **only when `previousTotal > 0`**:
-`up` (red, `TrendingUp` icon) when spending rose, `down` (green, `TrendingDown`)
+`bad` (red, `TrendingUp` icon) when spending rose, `good` (green, `TrendingDown`)
 when it fell, each with the absolute delta, the percentage when it can be computed
 and "so với tháng trước"; an unchanged total shows a neutral "Bằng tháng trước"
 (before 2026-11-24 it showed a green down glyph with 0 ₫).
@@ -2285,16 +2392,28 @@ deliberate choice — no comment in the code states the intent.
 - [date-and-money-formats](../data/date-and-money-formats.md)
 
 ### [behavior] Expense Entry Form and Day Detail  [confirmed]
-*`behavior/expense-entry-form.md` - How an expense is entered and validated in the UI, and how the selected day is listed. - status: active - source: src/components/ExpenseForm.tsx, src/components/DayDetail.tsx, src/App.tsx, src/lib/quick-entry.ts, src/lib/format.ts, src/lib/api.ts:213-214, src/lib/api.ts:233-238, src-tauri/src/reminder.rs:208-216, src/index.css - keywords: ExpenseForm, DayDetail, dayLabel, amountSize, justAddedId, enter-row, scroll-fade, QUICK_AMOUNTS, groupDigits, scaleAmount, MAX_AMOUNT, defaultCategoryId, categoryAtShortcut, LAST_CATEGORY_KEY, last_category_id, SAVED_MS, hideWindow, requestSubmit, aria-keyshortcuts, focusTick, radiogroup, onDelete*
+*`behavior/expense-entry-form.md` - How an expense is entered and validated in the UI, and how the selected day is listed. - status: active - source: src/components/ExpenseForm.tsx, src/components/DayDetail.tsx, src/App.tsx, src/lib/quick-entry.ts, src/lib/format.ts, src/lib/api.ts:213-214, src/lib/api.ts:233-238, src-tauri/src/reminder.rs:208-216, src/index.css, src/components/SideSwitch.tsx - keywords: ExpenseForm, DayDetail, dayLabel, amountSize, justAddedId, enter-row, scroll-fade, QUICK_AMOUNTS, groupDigits, scaleAmount, MAX_AMOUNT, defaultCategoryId, categoryAtShortcut, LAST_CATEGORY_KEY, last_category_id, SAVED_MS, hideWindow, requestSubmit, aria-keyshortcuts, focusTick, radiogroup, onDelete, SideSwitch, sideForKey, Categories, Thu, income*
 
 # Expense Entry Form and Day Detail
 
 > A keyboard-first form: the caret starts in the amount field, `k`/`tr` scale the amount, Enter saves with the remembered category, Esc clears or hides the window; the day list re-sums its own total rather than trusting the month aggregate.
 
+## Chi and Thu
+
+A `SideSwitch` leads the form. In the amount field `+` switches to Thu and `-` to Chi
+(`sideForKey`); neither is part of an amount. Each side keeps its own picked category,
+quick amounts and remembered category (`last_income_category_id`), and `Alt+1…9` acts on
+the side shown. The form returns to Chi after every save, Esc, Ctrl+N and the global
+shortcut, so an expense takes the same keys as before and is never saved as income by
+a switch left over from last time. `categories` is `Categories` (both sides). The day
+list shows both, income with `+` in green, with the day's Thu and Chi when it has
+income. Phone keyboards may not send `+` as a key: the switch is the way there
+(inferred). See [income-side](../data/income-side.md).
+
 ## ExpenseForm
 
 ```
-ExpenseForm({ categories: Category[], spentOn: string,
+ExpenseForm({ categories: Categories, spentOn: string,
               onSpentOnChange: (key: string) => void,
               onSubmit: (args: { amount: number; categoryId: number;
                                  spentOn: string; note: string }) => Promise<void>,
@@ -2446,7 +2565,7 @@ displayed total always matches the visible rows even mid-refetch.
 - [date-and-money-formats](../data/date-and-money-formats.md)
 
 ### [behavior] Settings Screen  🟡 [inferred - verify]
-*`behavior/settings-screen.md` - The Settings view - categories, account, users, downloads, reminder and autostart - and which sections appear on the web versus the desktop. - status: active - source: src/components/Settings.tsx, src/components/Account.tsx, src/components/AuditLog.tsx, src/components/Downloads.tsx, src/components/Section.tsx, src/components/Footer.tsx, src-tauri/src/reminder.rs:218-237, src-tauri/src/client.rs, src/lib/api.ts:204-218 - keywords: Settings, Section, SwitchRow, AccountSection, UsersSection, Downloads, reminder_time, reminder_enabled, resetReminderToday, isAutostart, setAutostart, SYSTEM_NAME, inDesktopApp, announce, report*
+*`behavior/settings-screen.md` - The Settings view - categories, account, users, downloads, reminder and autostart - and which sections appear on the web versus the desktop. - status: active - source: src/components/Settings.tsx, src/components/Account.tsx, src/components/AuditLog.tsx, src/components/Downloads.tsx, src/components/Section.tsx, src/components/Footer.tsx, src-tauri/src/reminder.rs:218-237, src-tauri/src/client.rs, src/lib/api.ts:204-218 - keywords: Settings, Section, SwitchRow, AccountSection, UsersSection, Downloads, reminder_time, reminder_enabled, resetReminderToday, isAutostart, setAutostart, SYSTEM_NAME, inDesktopApp, announce, report, SideSwitch, moveSide, Chuyển sang Thu*
 
 # Settings Screen
 
@@ -2469,12 +2588,20 @@ those sections (`api.inDesktopApp`) and does not call `isAutostart`.
 
 ## Categories
 
+A `SideSwitch` (Chi / Thu) shows one side's list at a time; adding goes to the side
+shown, and the undo line after a delete stays on its own side. The editor's second line
+has "Chuyển sang Thu" / "Chuyển sang Chi": it saves the name and icon with the other
+`kind` at once, then the list follows the category there, with the focus on its "Sửa"
+button. No dialog, because the same button moves it back. See
+[income-side](../data/income-side.md).
+
 Add (name required: "Thêm" stays disabled while the name is blank; icon optional,
 `maxLength=4`), inline edit of name + icon, delete. The editor is a real form:
 the name field takes the focus, Enter saves (Lưu disabled while blank), Esc
 cancels, and on close the focus returns to that row's "Sửa" button. The hint says a category with
 expenses cannot be deleted; the server enforces it and its sentence arrives through
-`api.errorText`. Changes call `onCategoriesChanged` so the shell reloads the list.
+`api.errorText`. Changes call `onCategoriesChanged` so the shell reloads both
+lists and the month (its records carry the category's name and side).
 See [expense-and-category-rules](expense-and-category-rules.md).
 
 ## Reminder (desktop)
@@ -2819,7 +2946,7 @@ first.
 - [sign-in-and-accounts-ui](sign-in-and-accounts-ui.md) — the Downloads list in the UI
 
 ### [behavior] Importing a v0.1.0 data.db  [confirmed]
-*`behavior/legacy-import.md` - How a single-user v0.1.0 desktop database is copied into one server account, what is matched, skipped and refused. - status: active - source: crates/expense-core/src/legacy.rs, crates/expense-core/src/store.rs, crates/expense-server/src/cli.rs:71-80, crates/expense-server/src/cli.rs:167-177, docs/deploy/server.md - keywords: import-db, import_legacy, ImportReport, is_legacy, DEVICE_SETTINGS, reminder_last_fired, categories_matched, categories_added, SQLITE_OPEN_READ_ONLY, v0.1.0, data.db*
+*`behavior/legacy-import.md` - How a single-user v0.1.0 desktop database is copied into one server account, what is matched, skipped and refused. - status: active - source: crates/expense-core/src/legacy.rs, crates/expense-core/src/store.rs, crates/expense-server/src/cli.rs:71-80, crates/expense-server/src/cli.rs:167-177, docs/deploy/server.md - keywords: import-db, import_legacy, ImportReport, is_legacy, DEVICE_SETTINGS, reminder_last_fired, categories_matched, categories_added, SQLITE_OPEN_READ_ONLY, v0.1.0, data.db, income category name clash*
 
 # Importing a v0.1.0 data.db
 
@@ -2846,6 +2973,9 @@ file, pointing here.
 4. Read all categories (`sort_order, id`), expenses (by id, including
    `created_at`) and settings; close the source.
 5. In one transaction on the server DB:
+   - a still-empty default **income** category with the name of one in the file
+     ("Lương") first becomes an expense category: a v0.1.0 file holds spending only,
+     and matching it as it was would turn that spending into income;
    - **categories by name**: a name the account already has (the seeded defaults
      have the same names) maps to that category (`categories_matched`); any other
      name is inserted at the end of the account's order (`categories_added`);
@@ -3120,6 +3250,8 @@ Added on 2026-11-24 from the apple-design audit (forgiveness: easy undo instead 
 confirmation dialogs, which [fast-entry-goal](../rule/fast-entry-goal.md) forbids
 on the entry path). See [apple-design-audit](../rule/apple-design-audit.md).
 
+The list holds expenses and incomes; both delete and undo the same way.
+
 ## Delete
 
 The row's destructive icon button calls `onDelete({ expense, index, viaKeyboard })`;
@@ -3153,7 +3285,7 @@ Walked 2026-11-24: totals 133k → 92k → 133k with the note kept; the line las
 - [expense-entry-form](expense-entry-form.md)
 
 ### [behavior] MCP Endpoint and Bank Statement Reconciliation  [confirmed]
-*`behavior/mcp-server.md` - How /mcp lets an AI assistant (Claude) read and fix an account's book with a personal access token, and how reconcile_statement matches a bank statement against it. - status: active - source: crates/expense-server/src/mcp.rs, crates/expense-server/src/auth.rs, crates/expense-server/src/api.rs, crates/expense-server/src/lib.rs, crates/expense-server/tests/mcp.rs, crates/expense-core/src/reconcile.rs, crates/expense-core/src/store.rs, crates/expense-core/src/audit.rs, crates/expense-server/Cargo.toml, src/components/McpTokens.tsx, src/lib/mcp.ts, src/lib/mcp.test.js - keywords: /mcp, rmcp, StreamableHttpService, NeverSessionManager, ExpenseMcp, require_token, McpUser, access_tokens, access_token_user, new_access_token, ACCESS_TOKEN_PREFIX, qlct_, bearer_token, /api/account/tokens, list_categories, list_expenses, daily_totals, monthly_totals, reconcile_statement, add_expense, update_expense, delete_expense, Actor::mcp, VIA_MCP, StatementLine, ReconcileReport, day_window, MAX_DAY_WINDOW, statement_range, expenses_in_range, mcpAddCommand, McpTokensSection*
+*`behavior/mcp-server.md` - How /mcp lets an AI assistant (Claude) read and fix an account's book with a personal access token, and how reconcile_statement matches a bank statement against it. - status: active - source: crates/expense-server/src/mcp.rs, crates/expense-server/src/auth.rs, crates/expense-server/src/api.rs, crates/expense-server/src/lib.rs, crates/expense-server/tests/mcp.rs, crates/expense-core/src/reconcile.rs, crates/expense-core/src/store.rs, crates/expense-core/src/audit.rs, crates/expense-server/Cargo.toml, src/components/McpTokens.tsx, src/lib/mcp.ts, src/lib/mcp.test.js - keywords: /mcp, rmcp, StreamableHttpService, NeverSessionManager, ExpenseMcp, require_token, McpUser, access_tokens, access_token_user, new_access_token, ACCESS_TOKEN_PREFIX, qlct_, bearer_token, /api/account/tokens, list_categories, list_expenses, daily_totals, monthly_totals, reconcile_statement, add_expense, update_expense, delete_expense, Actor::mcp, VIA_MCP, StatementLine, ReconcileReport, day_window, MAX_DAY_WINDOW, statement_range, expenses_in_range, mcpAddCommand, McpTokensSection, list_incomes, kind*
 
 # MCP Endpoint and Bank Statement Reconciliation
 
@@ -3201,13 +3333,19 @@ rebinding page cannot know. Server info: `expense-tracker` / crate version.
 
 | Tool | Args | Effect |
 |---|---|---|
-| `list_categories` | — | `Category[]` |
-| `list_expenses` | `from, to` (≤ 366 days) | `Expense[]` oldest first |
+| `list_categories` | — | `Category[]` of both sides, expense ones first, each with `kind` |
+| `list_expenses` | `from, to` (≤ 366 days) | `Expense[]` oldest first, spending only |
+| `list_incomes` | same | the same for income |
 | `daily_totals` / `monthly_totals` | `from, to` | `PeriodTotal[]` (empty periods absent) |
 | `reconcile_statement` | `lines[{date, amount, description?}]`, `day_window` (0–7, default 1) | `ReconcileReport`, read-only |
 | `add_expense` | `amount, category_id, spent_on, note?` | `audit::add_expense`, returns the saved row |
 | `update_expense` | `id` + any of `amount, category_id, spent_on, note` | merges with the stored row, `audit::update_expense` |
 | `delete_expense` | `id` | `audit::remove_expense` |
+
+The three write tools work on both sides: the category decides
+([income-side](../data/income-side.md)). Totals and `reconcile_statement` read spending
+only, so an income equal to a bank debit in amount and day is never matched with it
+(`an_income_never_matches_a_bank_debit`).
 
 A store refusal comes back as a tool error (`isError: true`) carrying the store's
 Vietnamese sentence. Writes log with `Actor::mcp(user)` (via `mcp`), shown in the
@@ -3258,7 +3396,7 @@ in the UI the token got 401. Not yet tried from a real Claude Code client.
 - [statement-reminder](statement-reminder.md)
 
 ### [behavior] Stats Tab - Spending Chart and Month Comparison  [confirmed]
-*`behavior/stats-view.md` - What the Thống kê tab shows - the five chart ranges and how their dates are computed, the SVG chart's interaction, and the month-over-month comparison. - status: active - source: src/components/StatsView.tsx, src/components/SpendingChart.tsx, src/components/MonthCompare.tsx, src/lib/stats.ts, src/lib/stats.test.js, src/lib/navigation.ts, src/lib/navigation.test.js, src/App.tsx, crates/expense-core/src/store.rs, crates/expense-server/src/api.rs, src/lib/format.ts - keywords: StatsView, SpendingChart, MonthCompare, RangeKind, rangeFor, fillDays, fillMonths, niceMax, summarize, axisLabels, periodLabel, comparisonRanges, change, categoryRows, qlct.stats.range, "#thong-ke", day_totals_between, month_totals_between, category_totals_between, MAX_RANGE_DAYS, /api/stats/days, /api/stats/months, /api/stats/categories, compactVnd*
+*`behavior/stats-view.md` - What the Thống kê tab shows - the five chart ranges and how their dates are computed, the SVG chart's interaction, and the month-over-month comparison. - status: active - source: src/components/StatsView.tsx, src/components/SpendingChart.tsx, src/components/MonthCompare.tsx, src/lib/stats.ts, src/lib/stats.test.js, src/lib/navigation.ts, src/lib/navigation.test.js, src/App.tsx, crates/expense-core/src/store.rs, crates/expense-server/src/api.rs, src/lib/format.ts, src/components/SideSwitch.tsx, src/components/ui/badge.tsx - keywords: StatsView, SpendingChart, MonthCompare, RangeKind, rangeFor, fillDays, fillMonths, niceMax, summarize, axisLabels, periodLabel, comparisonRanges, change, categoryRows, qlct.stats.range, "#thong-ke", day_totals_between, month_totals_between, category_totals_between, MAX_RANGE_DAYS, /api/stats/days, /api/stats/months, /api/stats/categories, compactVnd, changeTone, rangeDescription, statsSide, SideSwitch, /api/stats/income, good, bad*
 
 # Stats Tab - Spending Chart and Month Comparison
 
@@ -3270,6 +3408,16 @@ Asked for by the owner on 2026-12-10: daily over 1, 3, 6, 12 months and monthly
 over a year; compare last month and this month by amount and percent (the
 existing `MonthSummary` badge already did whole months; the owner chose to add
 the same-period and per-category comparison).
+
+## Chi and Thu
+
+A `SideSwitch` beside the range picker turns the chart, its figures and the month
+comparison to spending or income together (`statsSide` in `App`, back to Chi on a
+reload). Income bars are green (`--accent`), spending blue. `changeTone(side, delta)`
+names a change `good` or `bad` (the kit `Badge` variants, formerly `down` / `up`): more
+income is good, more spending is bad. The side is part of the stale-response key, and
+until the new side answers the figures read "…" rather than the other side's numbers.
+See [income-side](../data/income-side.md).
 
 ## Ranges (`rangeFor(kind, year, month, today)`, pure)
 
@@ -3300,14 +3448,15 @@ px + 10 px top pad; y axis `niceMax` (1/2/2.5/5 × 10ⁿ) with two dashed grid l
 labelled by `compactVnd`; x labels weekly (`8/11`) for ≤ 31 bars, else per month
 (`T11`), every other month past six. Bar gaps shrink to 0 for a year of days.
 Mouse hover, touch tap, or the arrow keys / Home / End (SVG is focusable) pick a
-bar: the others dim, a tooltip shows `periodLabel` + amount ("Không chi" for 0).
+bar: the others dim, a tooltip shows `periodLabel` + amount ("Không chi" /
+"Không thu" for 0).
 The stats column is `grid-cols-[minmax(0,1fr)]` so the fixed-width SVG can shrink
 (it once forced a horizontal scrollbar).
 
 ## Month comparison (`MonthCompare`)
 
-Figures are stored with the `ComparisonRanges` they answer and shown only while
-those ranges are current: a month change never renders last month's numbers (it
+Figures are stored with the `Question` (side + `ComparisonRanges`) they answer and
+shown only while it is current: a month change never renders last month's numbers (it
 once crashed reading the missing same-period range). `comparisonRanges`: current = anchor month to today (or whole); previous = the
 month before, whole; `previousSame` (running month only) = previous month day 1
 to the same day number, capped at its last day. Three `categoryTotals` calls;

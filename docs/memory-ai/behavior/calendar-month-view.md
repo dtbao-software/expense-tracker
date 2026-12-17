@@ -4,11 +4,11 @@ category: behavior
 order: 6
 purpose: How the month grid is laid out, shaded and animated, and what the summary at the top of the calendar card computes.
 status: active
-updated: 2026-11-24
+updated: 2026-12-17
 source: src/components/Calendar.tsx, src/components/MonthSummary.tsx, src/App.tsx, src/lib/format.ts, src/index.css
 confidence: inferred
 verified_at: 2026-11-24
-keywords: Calendar, MonthSummary, MonthNav, leadingBlanks, compactVnd, heat, intensity, direction, enter-month, goToMonth, Badge
+keywords: Calendar, MonthSummary, MonthNav, leadingBlanks, compactVnd, heat, intensity, direction, enter-month, goToMonth, Badge, incomeDayTotals, incomeTotal, Còn lại
 ---
 
 # Calendar and Month Summary
@@ -57,6 +57,10 @@ calendar click into another month all slide the right way. Entering a view
 Verified in the browser on 2026-11-24: prev → `-16px`, next → `16px`, Settings and
 back → no animation, "Hôm nay" from December → `-16px`.
 
+**Income.** A day with income has a small green `+15tr` chip by its number
+(`incomeDayTotals`), on its own surface so it stays legible over the tint. The tint
+still means spending only. See [income-side](../data/income-side.md).
+
 ## Month navigation
 
 `MonthNav` (inline in `App.tsx`, in the header row) shows the `monthLabel` heading
@@ -67,7 +71,7 @@ shows "Cài đặt" instead.
 ## MonthSummary
 
 ```
-MonthSummary({ monthTotal, previousTotal, daysWithSpending })
+MonthSummary({ monthTotal, incomeTotal, previousTotal, daysWithSpending })
 ```
 
 Sits at the top of the calendar card: "Tổng chi tháng" and the total in
@@ -80,9 +84,13 @@ line. It computes:
 | `percent` | `previousTotal > 0 ? round(delta / previousTotal * 100) : null` |
 | `average` | `daysWithSpending > 0 ? round(monthTotal / daysWithSpending) : 0` |
 
+"Tổng thu" and "Còn lại" (income − spending of the month, a minus sign when negative)
+stand beside the total **only once the month has income**, so a book without income
+looks as it did.
+
 The summary line reads *"{n} ngày có chi tiêu · trung bình {formatVnd(average)}/ngày"*,
 or a zero-state sentence. The badge renders **only when `previousTotal > 0`**:
-`up` (red, `TrendingUp` icon) when spending rose, `down` (green, `TrendingDown`)
+`bad` (red, `TrendingUp` icon) when spending rose, `good` (green, `TrendingDown`)
 when it fell, each with the absolute delta, the percentage when it can be computed
 and "so với tháng trước"; an unchanged total shows a neutral "Bằng tháng trước"
 (before 2026-11-24 it showed a green down glyph with 0 ₫).

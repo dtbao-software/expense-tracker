@@ -4,11 +4,11 @@ category: data
 order: 6
 purpose: The append-only change log on the server - its table, what writes it, what it records, how atomicity and append-only are enforced, and who can read it.
 status: active
-updated: 2026-12-10
+updated: 2026-12-17
 source: crates/expense-core/src/audit.rs, crates/expense-core/src/store.rs, crates/expense-core/src/model.rs, crates/expense-server/src/api.rs, crates/expense-server/src/cli.rs, crates/expense-server/tests/api.rs, src/components/AuditLog.tsx, src/lib/format.ts
 confidence: confirmed
 verified_at: 2026-11-24
-keywords: audit_log, audit_log_no_update, audit_log_no_delete, AuditEntry, Actor, VIA_API, VIA_CLI, VIA_MCP, Actor::mcp, token.create, token.revoke, UNAUDITED_SETTINGS, last_category_id, PAGE_SIZE, store::atomic, SAVEPOINT atomic_unit, audit::record, audit::list, expense.add, expense.delete, category.add, category.update, category.delete, setting.set, password.change, user.create, user.password_reset, import.legacy, AuditLogSection, auditTime, auditWho
+keywords: audit_log, audit_log_no_update, audit_log_no_delete, AuditEntry, Actor, VIA_API, VIA_CLI, VIA_MCP, Actor::mcp, token.create, token.revoke, UNAUDITED_SETTINGS, last_category_id, PAGE_SIZE, store::atomic, SAVEPOINT atomic_unit, audit::record, audit::list, expense.add, expense.delete, category.add, category.update, category.delete, setting.set, password.change, user.create, user.password_reset, import.legacy, AuditLogSection, auditTime, auditWho, update_category, khoản thu, last_income_category_id
 ---
 
 # Audit Log (Nhật ký thay đổi)
@@ -46,9 +46,9 @@ Handlers and CLI commands forward to these, never to the raw store writers.
 | `add_expense` | `expense.add` | `Thêm khoản chi 23.000 ₫ · 🍜 Ăn uống · 24/11/2026[ · note]` |
 | `remove_expense` | `expense.delete` | `Xóa khoản chi …` (pre-image read first) |
 | `add_category` | `category.add` | `Thêm loại ☕ Cà phê` (trimmed, read back) |
-| `rename_category` | `category.update` | `Sửa loại ☕ Cà phê → ☕ Cafe sáng` |
+| `update_category` | `category.update` | `Sửa loại ☕ Cà phê → ☕ Cafe sáng`; a move to the other side has its own row: `Chuyển loại 🤑 Lương từ Chi sang Thu (12 khoản)` |
 | `remove_category` | `category.delete` | `Xóa loại ☕ Cafe sáng` |
-| `put_setting` | `setting.set` | `Đặt reminder_time = 21:30`; **skipped** for `UNAUDITED_SETTINGS` (`last_category_id`, changed on every save) |
+| `put_setting` | `setting.set` | `Đặt reminder_time = 21:30`; **skipped** for `UNAUDITED_SETTINGS` (`last_category_id`, `last_income_category_id`, changed on every save) |
 | `change_password` | `password.change` | `Đổi mật khẩu` (the API re-adds the caller's session in the same unit) |
 | `reset_password` | `user.password_reset` | `Đặt lại mật khẩu cho an` |
 | `create_user` | `user.create` | `Tạo tài khoản an[ (quản trị)]` |
@@ -56,6 +56,9 @@ Handlers and CLI commands forward to these, never to the raw store writers.
 
 | `create_access_token` | `token.create` | `Tạo token MCP "Claude"` |
 | `revoke_access_token` | `token.revoke` | `Thu hồi token MCP "Claude"` |
+
+A record in an income category reads "khoản thu" instead of "khoản chi", and a new
+income category `Thêm loại thu …`; the `action` values are the same for both sides.
 
 `Actor::user(&User)` (via `api`), `Actor::mcp(&User)` (the token's owner acting
 through [MCP](../behavior/mcp-server.md), via `mcp`, shown as "trợ lý AI (MCP)")

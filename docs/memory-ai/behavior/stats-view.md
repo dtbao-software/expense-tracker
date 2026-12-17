@@ -4,11 +4,11 @@ category: behavior
 order: 20
 purpose: What the Thống kê tab shows - the five chart ranges and how their dates are computed, the SVG chart's interaction, and the month-over-month comparison.
 status: active
-updated: 2026-12-10
-source: src/components/StatsView.tsx, src/components/SpendingChart.tsx, src/components/MonthCompare.tsx, src/lib/stats.ts, src/lib/stats.test.js, src/lib/navigation.ts, src/lib/navigation.test.js, src/App.tsx, crates/expense-core/src/store.rs, crates/expense-server/src/api.rs, src/lib/format.ts
+updated: 2026-12-17
+source: src/components/StatsView.tsx, src/components/SpendingChart.tsx, src/components/MonthCompare.tsx, src/lib/stats.ts, src/lib/stats.test.js, src/lib/navigation.ts, src/lib/navigation.test.js, src/App.tsx, crates/expense-core/src/store.rs, crates/expense-server/src/api.rs, src/lib/format.ts, src/components/SideSwitch.tsx, src/components/ui/badge.tsx
 confidence: confirmed
 verified_at: 2026-12-10
-keywords: StatsView, SpendingChart, MonthCompare, RangeKind, rangeFor, fillDays, fillMonths, niceMax, summarize, axisLabels, periodLabel, comparisonRanges, change, categoryRows, qlct.stats.range, "#thong-ke", day_totals_between, month_totals_between, category_totals_between, MAX_RANGE_DAYS, /api/stats/days, /api/stats/months, /api/stats/categories, compactVnd
+keywords: StatsView, SpendingChart, MonthCompare, RangeKind, rangeFor, fillDays, fillMonths, niceMax, summarize, axisLabels, periodLabel, comparisonRanges, change, categoryRows, qlct.stats.range, "#thong-ke", day_totals_between, month_totals_between, category_totals_between, MAX_RANGE_DAYS, /api/stats/days, /api/stats/months, /api/stats/categories, compactVnd, changeTone, rangeDescription, statsSide, SideSwitch, /api/stats/income, good, bad
 ---
 
 # Stats Tab - Spending Chart and Month Comparison
@@ -21,6 +21,16 @@ Asked for by the owner on 2026-12-10: daily over 1, 3, 6, 12 months and monthly
 over a year; compare last month and this month by amount and percent (the
 existing `MonthSummary` badge already did whole months; the owner chose to add
 the same-period and per-category comparison).
+
+## Chi and Thu
+
+A `SideSwitch` beside the range picker turns the chart, its figures and the month
+comparison to spending or income together (`statsSide` in `App`, back to Chi on a
+reload). Income bars are green (`--accent`), spending blue. `changeTone(side, delta)`
+names a change `good` or `bad` (the kit `Badge` variants, formerly `down` / `up`): more
+income is good, more spending is bad. The side is part of the stale-response key, and
+until the new side answers the figures read "…" rather than the other side's numbers.
+See [income-side](../data/income-side.md).
 
 ## Ranges (`rangeFor(kind, year, month, today)`, pure)
 
@@ -51,14 +61,15 @@ px + 10 px top pad; y axis `niceMax` (1/2/2.5/5 × 10ⁿ) with two dashed grid l
 labelled by `compactVnd`; x labels weekly (`8/11`) for ≤ 31 bars, else per month
 (`T11`), every other month past six. Bar gaps shrink to 0 for a year of days.
 Mouse hover, touch tap, or the arrow keys / Home / End (SVG is focusable) pick a
-bar: the others dim, a tooltip shows `periodLabel` + amount ("Không chi" for 0).
+bar: the others dim, a tooltip shows `periodLabel` + amount ("Không chi" /
+"Không thu" for 0).
 The stats column is `grid-cols-[minmax(0,1fr)]` so the fixed-width SVG can shrink
 (it once forced a horizontal scrollbar).
 
 ## Month comparison (`MonthCompare`)
 
-Figures are stored with the `ComparisonRanges` they answer and shown only while
-those ranges are current: a month change never renders last month's numbers (it
+Figures are stored with the `Question` (side + `ComparisonRanges`) they answer and
+shown only while it is current: a month change never renders last month's numbers (it
 once crashed reading the missing same-period range). `comparisonRanges`: current = anchor month to today (or whole); previous = the
 month before, whole; `previousSame` (running month only) = previous month day 1
 to the same day number, capped at its last day. Three `categoryTotals` calls;

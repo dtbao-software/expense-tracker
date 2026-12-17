@@ -4,11 +4,11 @@ category: behavior
 order: 19
 purpose: How /mcp lets an AI assistant (Claude) read and fix an account's book with a personal access token, and how reconcile_statement matches a bank statement against it.
 status: active
-updated: 2026-12-10
+updated: 2026-12-17
 source: crates/expense-server/src/mcp.rs, crates/expense-server/src/auth.rs, crates/expense-server/src/api.rs, crates/expense-server/src/lib.rs, crates/expense-server/tests/mcp.rs, crates/expense-core/src/reconcile.rs, crates/expense-core/src/store.rs, crates/expense-core/src/audit.rs, crates/expense-server/Cargo.toml, src/components/McpTokens.tsx, src/lib/mcp.ts, src/lib/mcp.test.js
 confidence: confirmed
 verified_at: 2026-12-10
-keywords: /mcp, rmcp, StreamableHttpService, NeverSessionManager, ExpenseMcp, require_token, McpUser, access_tokens, access_token_user, new_access_token, ACCESS_TOKEN_PREFIX, qlct_, bearer_token, /api/account/tokens, list_categories, list_expenses, daily_totals, monthly_totals, reconcile_statement, add_expense, update_expense, delete_expense, Actor::mcp, VIA_MCP, StatementLine, ReconcileReport, day_window, MAX_DAY_WINDOW, statement_range, expenses_in_range, mcpAddCommand, McpTokensSection
+keywords: /mcp, rmcp, StreamableHttpService, NeverSessionManager, ExpenseMcp, require_token, McpUser, access_tokens, access_token_user, new_access_token, ACCESS_TOKEN_PREFIX, qlct_, bearer_token, /api/account/tokens, list_categories, list_expenses, daily_totals, monthly_totals, reconcile_statement, add_expense, update_expense, delete_expense, Actor::mcp, VIA_MCP, StatementLine, ReconcileReport, day_window, MAX_DAY_WINDOW, statement_range, expenses_in_range, mcpAddCommand, McpTokensSection, list_incomes, kind
 ---
 
 # MCP Endpoint and Bank Statement Reconciliation
@@ -57,13 +57,19 @@ rebinding page cannot know. Server info: `expense-tracker` / crate version.
 
 | Tool | Args | Effect |
 |---|---|---|
-| `list_categories` | — | `Category[]` |
-| `list_expenses` | `from, to` (≤ 366 days) | `Expense[]` oldest first |
+| `list_categories` | — | `Category[]` of both sides, expense ones first, each with `kind` |
+| `list_expenses` | `from, to` (≤ 366 days) | `Expense[]` oldest first, spending only |
+| `list_incomes` | same | the same for income |
 | `daily_totals` / `monthly_totals` | `from, to` | `PeriodTotal[]` (empty periods absent) |
 | `reconcile_statement` | `lines[{date, amount, description?}]`, `day_window` (0–7, default 1) | `ReconcileReport`, read-only |
 | `add_expense` | `amount, category_id, spent_on, note?` | `audit::add_expense`, returns the saved row |
 | `update_expense` | `id` + any of `amount, category_id, spent_on, note` | merges with the stored row, `audit::update_expense` |
 | `delete_expense` | `id` | `audit::remove_expense` |
+
+The three write tools work on both sides: the category decides
+([income-side](../data/income-side.md)). Totals and `reconcile_statement` read spending
+only, so an income equal to a bank debit in amount and day is never matched with it
+(`an_income_never_matches_a_bank_debit`).
 
 A store refusal comes back as a tool error (`isError: true`) carrying the store's
 Vietnamese sentence. Writes log with `Actor::mcp(user)` (via `mcp`), shown in the

@@ -1,6 +1,6 @@
 ---
 title: Active Context
-updated: 2026-12-10
+updated: 2026-12-17
 ---
 
 # Active Context
@@ -9,13 +9,17 @@ updated: 2026-12-10
 
 ## Current focus
 
-On `developing` (owner's choice: no branch), after v0.5.0: four owner requests of
-2026-12-10 delivered in `0765d43`..`e55555b`, committed, not pushed — a Stats tab
-with charts, a month comparison, Claude reconciliation over MCP, and a monthly
-bank statement reminder. Unreleased, under `## [Unreleased]` in `CHANGELOG.md`.
-Session record: [sessions/7f012268cd738a29bc876ae6.md](sessions/7f012268cd738a29bc876ae6.md).
+On `developing` (owner's choice: no branch), after v0.6.0: the income side (Thu / Chi)
+asked for on 2026-12-17, delivered in `d7fd28a`..`b248944`, committed, not pushed,
+under `## [Unreleased]` in `CHANGELOG.md`. Start at
+[data/income-side.md](data/income-side.md).
 
-## Recent changes (`0765d43`..`e55555b`)
+Open from it: not run on a copy of the owner's live database; `Ctrl+Alt+N` not pressed
+with the new build (the installed app held the chord; that code is unchanged). Schema 4:
+a 0.6.0 server refuses the upgraded file, so deploy server and apps together and keep
+the `.bak.db`.
+
+## Earlier: released in 0.6.0 (`0765d43`..`e55555b`)
 
 - `/mcp` (rmcp 3.13, stateless) opened by personal access tokens; schema v3
   `access_tokens`; read, write and `reconcile_statement` tools —
@@ -76,26 +80,27 @@ Session record: [sessions/7f012268cd738a29bc876ae6.md](sessions/7f012268cd738a29
 - The web app and the desktop app were walked against a real local server; see
   [progress.md](progress.md).
 
-## Open from this round
+## Open from the 0.6.0 round
 
-- Not pushed; `developing` is protected from auto-push.
 - The desktop statement notification was not seen live (`tauri dev` not run);
   only its pure rule is tested.
 - `/mcp` was exercised with curl and the integration tests, not yet from a real
   Claude Code session.
-- Schema v3: a 0.5.0 server refuses the upgraded database; deploy server and apps
-  together, no rollback of the server.
 - `/mcp` disables rmcp's Host allow-list on purpose (bearer token required).
 
 ## Next steps
 
 1. Owner: connect Claude Code with the token command from Settings and reconcile
    a real statement; run the desktop app to see the monthly notification.
-2. Review the 0.3–0.5 changes into memory, then `sync-mark`.
-3. Push / release when the owner decides.
+2. Owner: try the upgrade on a copy of the live `server.db`, then move any expense
+   category that really holds income with "Chuyển sang Thu".
+3. Review the 0.3–0.6 changes into memory, then `sync-mark`.
+4. Push / release when the owner decides.
 
 ## Active decisions
 
+- **The side belongs to the category, not the record**; every field, route and tool
+  from before income keeps meaning spending only — [data/income-side.md](data/income-side.md).
 - **Bank reconciliation is Claude's job over MCP**, not an in-app upload; the
   server never stores a statement. Tokens open `/mcp` only, sessions `/api` only.
 

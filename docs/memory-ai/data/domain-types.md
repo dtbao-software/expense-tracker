@@ -4,11 +4,11 @@ category: data
 order: 2
 purpose: The JSON payload shapes the REST API exchanges (Category, Expense, MonthData, User, DownloadEntry), and where camelCase comes from.
 status: active
-updated: 2026-11-24
+updated: 2026-12-17
 source: crates/expense-core/src/model.rs, crates/expense-core/src/store.rs, crates/expense-server/src/downloads.rs:19-23, src-tauri/src/client.rs, src/lib/api.ts:5-35, src/App.tsx:17
 confidence: confirmed
 verified_at: 2026-11-24
-keywords: User, isAdmin, DownloadEntry, Category, Expense, MonthData, sortOrder, categoryId, spentOn, dayTotals, monthTotal, camelCase, serde rename_all, BTreeMap
+keywords: User, isAdmin, DownloadEntry, Category, Expense, MonthData, sortOrder, categoryId, spentOn, dayTotals, monthTotal, camelCase, serde rename_all, BTreeMap, Kind, incomes, incomeDayTotals, incomeTotal, Categories
 ---
 
 # Domain Types on the Wire
@@ -35,6 +35,7 @@ password hash (the store keeps it in a separate `UserRecord`). The desktop
 | `name` | `name` | String |
 | `icon` | `icon` | String (emoji, may be empty) |
 | `sort_order` | `sortOrder` | i64 → number |
+| `kind` | `kind` | `Kind` → `"expense" \| "income"` — [income-side](income-side.md) |
 
 **Expense**
 
@@ -47,6 +48,7 @@ password hash (the store keeps it in a separate `UserRecord`). The desktop
 | `category_icon` (`c.icon`) | `categoryIcon` | string — denormalised |
 | `spent_on` | `spentOn` | string `YYYY-MM-DD` |
 | `note` | `note` | string |
+| `kind` (`c.kind`) | `kind` | the category's side — denormalised |
 
 The field is `amount`, not `amount_vnd` — the `_vnd` suffix exists only as the SQL
 column name. `categoryName` / `categoryIcon` ride on every row so the UI never looks
@@ -59,6 +61,7 @@ a category up while rendering a list.
 | `expenses` | `expenses` | `Vec<Expense>` → `Expense[]` |
 | `day_totals` | `dayTotals` | `BTreeMap<String, i64>` → `Record<"YYYY-MM-DD", number>` |
 | `month_total` | `monthTotal` | i64 → number |
+| `incomes`, `income_day_totals`, `income_total` | `incomes`, `incomeDayTotals`, `incomeTotal` | the same three for income; the first three rows are spending only |
 
 `dayTotals` and `monthTotal` are accumulated in the store's `month_data` in the same pass that
 builds `expenses` (rows ordered `spent_on DESC, id DESC`), so the calendar renders
@@ -79,8 +82,8 @@ them from the Rust structs — so **a renamed Rust field is a silent break** unt
 something reads `undefined`. Same for route paths and body keys; see
 [rest-api](../interface/rest-api.md).
 
-`App.tsx` keeps an `EMPTY: MonthData` sentinel (`{expenses: [], dayTotals: {},
-monthTotal: 0}`) to render before the first fetch resolves.
+`App.tsx` keeps an `EMPTY: MonthData` sentinel (empty lists and maps, zero
+totals, for both sides) to render before the first fetch resolves.
 
 ## See also
 
