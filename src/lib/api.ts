@@ -165,11 +165,12 @@ export async function listCategories(): Promise<Categories> {
   return { expense, income };
 }
 
-export const addCategory = async (name: string, icon?: string) =>
-  (await request<{ id: number }>("POST", apiPath("categories"), { name, icon })).id;
+export const addCategory = async (name: string, icon: string, kind: Kind) =>
+  (await request<{ id: number }>("POST", apiPath("categories"), { name, icon, kind })).id;
 
-export const updateCategory = (id: number, name: string, icon?: string) =>
-  request<void>("PUT", apiPath("categories", id), { name, icon });
+/** With `kind`, also puts the category, and every record in it, on that side. */
+export const updateCategory = (id: number, name: string, icon: string, kind?: Kind) =>
+  request<void>("PUT", apiPath("categories", id), { name, icon, kind });
 
 export const deleteCategory = (id: number) => request<void>("DELETE", apiPath("categories", id));
 

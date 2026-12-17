@@ -31,6 +31,11 @@ here.
   minus spending, with a minus sign when negative) stand beside "Tổng chi tháng", and
   a day with income shows a small green `+15tr` by its number. The cell tint still
   means spending only. On a phone the calendar's amounts are no longer cut short.
+- **Income categories in Settings.** A `Chi | Thu` switch over the category list shows
+  one side at a time; adding, renaming, deleting and undo work on both. While editing
+  a category, "Chuyển sang Thu" (or "Chuyển sang Chi") moves it with everything logged
+  in it to the other side, for income that was logged as an expense category until
+  now; the same button there brings it back.
 
 ### Changed
 

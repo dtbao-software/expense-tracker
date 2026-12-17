@@ -126,10 +126,6 @@ function Shell({ user, onLoggedOut }: { user: User; onLoggedOut: () => void }) {
   /** The saved expense open in the entry form; null while the form adds new ones. */
   const [editing, setEditing] = useState<Expense | null>(null);
 
-  const reloadCategories = useCallback(async () => {
-    setCategories(await api.listCategories());
-  }, []);
-
   const reload = useCallback(async () => {
     try {
       const previous = addMonths(year, month, -1);
@@ -144,6 +140,12 @@ function Shell({ user, onLoggedOut }: { user: User; onLoggedOut: () => void }) {
       setError(api.errorText(e));
     }
   }, [year, month]);
+
+  /** A renamed or moved category changes the month too: its records carry its name and side. */
+  const reloadCategories = useCallback(async () => {
+    const [next] = await Promise.all([api.listCategories(), reload()]);
+    setCategories(next);
+  }, [reload]);
 
   useEffect(() => {
     void reload();
@@ -433,7 +435,7 @@ function Shell({ user, onLoggedOut }: { user: User; onLoggedOut: () => void }) {
 
       <TabsContent value="settings" tabIndex={-1} className="flex flex-col min-[900px]:min-h-0 min-[900px]:flex-1">
         <Settings
-          categories={categories.expense}
+          categories={categories}
           onCategoriesChanged={reloadCategories}
           user={user}
           onLoggedOut={onLoggedOut}
