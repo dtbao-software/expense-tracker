@@ -11,6 +11,17 @@ here.
 
 ## [Unreleased]
 
+### Added
+
+- **Income in the REST API.** A record in an income category is an income; it is
+  added, edited and deleted through `/api/expenses` like an expense.
+  `/api/months/…` gains `incomes`, `incomeDayTotals` and `incomeTotal`;
+  `/api/categories/income` lists the income categories; `/api/stats/income/…`
+  mirrors the three stats routes. Categories take an optional `kind` (`expense` or
+  `income`): changing it moves the category with all its records to the other side,
+  and back. Everything that existed keeps meaning spending only, so older apps show
+  the same figures. The change log says "khoản thu" for income.
+
 ### Changed
 
 - **Database schema 4: an income side.** A category is now an expense or an income

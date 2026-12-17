@@ -601,7 +601,7 @@ fn check_expense(
         ));
     }
     if !category_belongs(conn, user_id, category_id)? {
-        return Err("Loại chi tiêu không tồn tại.".to_string());
+        return Err("Loại không tồn tại.".to_string());
     }
     Ok(())
 }
@@ -692,7 +692,7 @@ pub fn remove_expense(conn: &Connection, user_id: i64, id: i64) -> Result<(), St
     Ok(())
 }
 
-/// Every expense of `year`-`month` plus the per-day and month totals; income is left out.
+/// Every record of `year`-`month`, each side on its own, plus per-day and month totals.
 pub fn month_data(
     conn: &Connection,
     user_id: i64,
@@ -708,7 +708,7 @@ pub fn month_data(
         .prepare(
             "SELECT e.id, e.amount_vnd, e.category_id, c.name, c.icon, e.spent_on, e.note, c.kind
              FROM expenses e JOIN categories c ON c.id = e.category_id
-             WHERE e.user_id = ?1 AND substr(e.spent_on, 1, 7) = ?2 AND c.kind = 'expense'
+             WHERE e.user_id = ?1 AND substr(e.spent_on, 1, 7) = ?2
              ORDER BY e.spent_on DESC, e.id DESC",
         )
         .map_err(sql_err)?;
@@ -716,21 +716,33 @@ pub fn month_data(
         .query_map(params![user_id, prefix], expense_from_row)
         .map_err(sql_err)?;
 
-    let mut expenses = Vec::new();
-    let mut day_totals: BTreeMap<String, i64> = BTreeMap::new();
-    let mut month_total = 0i64;
+    let mut data = MonthData {
+        expenses: Vec::new(),
+        day_totals: BTreeMap::new(),
+        month_total: 0,
+        incomes: Vec::new(),
+        income_day_totals: BTreeMap::new(),
+        income_total: 0,
+    };
     for row in rows {
         let e = row.map_err(sql_err)?;
-        month_total += e.amount;
+        let (records, day_totals, total) = match e.kind {
+            Kind::Expense => (
+                &mut data.expenses,
+                &mut data.day_totals,
+                &mut data.month_total,
+            ),
+            Kind::Income => (
+                &mut data.incomes,
+                &mut data.income_day_totals,
+                &mut data.income_total,
+            ),
+        };
+        *total += e.amount;
         *day_totals.entry(e.spent_on.clone()).or_insert(0) += e.amount;
-        expenses.push(e);
+        records.push(e);
     }
-
-    Ok(MonthData {
-        expenses,
-        day_totals,
-        month_total,
-    })
+    Ok(data)
 }
 
 // --- ranges -------------------------------------------------------------------
@@ -1019,10 +1031,11 @@ pub fn insert_category(
     user_id: i64,
     name: &str,
     icon: &str,
+    kind: Kind,
 ) -> Result<i64, String> {
     let name = name.trim();
     if name.is_empty() {
-        return Err("Tên loại chi tiêu không được để trống.".to_string());
+        return Err(BLANK_CATEGORY.to_string());
     }
     let next: i64 = conn
         .query_row(
@@ -1032,11 +1045,41 @@ pub fn insert_category(
         )
         .map_err(sql_err)?;
     conn.execute(
-        "INSERT INTO categories (user_id, name, icon, sort_order) VALUES (?1, ?2, ?3, ?4)",
-        params![user_id, name, icon.trim(), next],
+        "INSERT INTO categories (user_id, name, icon, sort_order, kind)
+         VALUES (?1, ?2, ?3, ?4, ?5)",
+        params![user_id, name, icon.trim(), next, kind],
     )
-    .map_err(|e| unique_or_sql_err(e, duplicate_category(name)))?;
+    .map_err(|e| category_name_err(conn, user_id, name, e))?;
     Ok(conn.last_insert_rowid())
+}
+
+/// Put a category, and with it every record in it, on side `kind`. The records
+/// themselves are not written. Returns how many there are.
+pub fn set_category_kind(
+    conn: &Connection,
+    user_id: i64,
+    id: i64,
+    kind: Kind,
+) -> Result<i64, String> {
+    let n = conn
+        .execute(
+            "UPDATE categories SET kind = ?1 WHERE id = ?2 AND user_id = ?3",
+            params![kind, id, user_id],
+        )
+        .map_err(sql_err)?;
+    if n == 0 {
+        return Err("Không tìm thấy loại cần sửa.".to_string());
+    }
+    records_in_category(conn, user_id, id)
+}
+
+fn records_in_category(conn: &Connection, user_id: i64, id: i64) -> Result<i64, String> {
+    conn.query_row(
+        "SELECT COUNT(*) FROM expenses WHERE category_id = ?1 AND user_id = ?2",
+        params![id, user_id],
+        |r| r.get(0),
+    )
+    .map_err(sql_err)
 }
 
 pub fn rename_category(
@@ -1048,37 +1091,32 @@ pub fn rename_category(
 ) -> Result<(), String> {
     let name = name.trim();
     if name.is_empty() {
-        return Err("Tên loại chi tiêu không được để trống.".to_string());
+        return Err(BLANK_CATEGORY.to_string());
     }
     let n = conn
         .execute(
             "UPDATE categories SET name = ?1, icon = ?2 WHERE id = ?3 AND user_id = ?4",
             params![name, icon.trim(), id, user_id],
         )
-        .map_err(|e| unique_or_sql_err(e, duplicate_category(name)))?;
+        .map_err(|e| category_name_err(conn, user_id, name, e))?;
     if n == 0 {
-        return Err("Không tìm thấy loại chi tiêu cần sửa.".to_string());
+        return Err("Không tìm thấy loại cần sửa.".to_string());
     }
     Ok(())
 }
 
-/// Refuses while expenses still reference the category — deleting it would take
+/// Refuses while records still reference the category — deleting it would take
 /// the user's records with it.
 pub fn remove_category(conn: &Connection, user_id: i64, id: i64) -> Result<(), String> {
-    if !category_belongs(conn, user_id, id)? {
-        return Err("Không tìm thấy loại chi tiêu cần xóa.".to_string());
-    }
-    let used: i64 = conn
-        .query_row(
-            "SELECT COUNT(*) FROM expenses WHERE category_id = ?1 AND user_id = ?2",
-            params![id, user_id],
-            |r| r.get(0),
-        )
-        .map_err(sql_err)?;
+    let Some(category) = category_by_id(conn, user_id, id)? else {
+        return Err("Không tìm thấy loại cần xóa.".to_string());
+    };
+    let used = records_in_category(conn, user_id, id)?;
     if used > 0 {
         return Err(format!(
-            "Không thể xóa: còn {used} khoản chi thuộc loại này. \
-             Hãy xóa hoặc đổi loại cho các khoản đó trước."
+            "Không thể xóa: còn {used} {} thuộc loại này. \
+             Hãy xóa hoặc đổi loại cho các khoản đó trước.",
+            category.kind.record_noun()
         ));
     }
     conn.execute(
@@ -1089,8 +1127,21 @@ pub fn remove_category(conn: &Connection, user_id: i64, id: i64) -> Result<(), S
     Ok(())
 }
 
-fn duplicate_category(name: &str) -> String {
-    format!("Loại chi tiêu \"{name}\" đã tồn tại.")
+const BLANK_CATEGORY: &str = "Tên loại không được để trống.";
+
+/// The refusal for a taken name says which side has it: names are unique across
+/// both, and the form the user is looking at lists only one.
+fn category_name_err(conn: &Connection, user_id: i64, name: &str, e: rusqlite::Error) -> String {
+    let taken: Option<Kind> = conn
+        .query_row(
+            "SELECT kind FROM categories WHERE user_id = ?1 AND name = ?2",
+            params![user_id, name],
+            |r| r.get(0),
+        )
+        .optional()
+        .unwrap_or_default();
+    let noun = taken.unwrap_or(Kind::Expense).category_noun();
+    unique_or_sql_err(e, format!("{noun} \"{name}\" đã tồn tại."))
 }
 
 /// A UNIQUE violation means the name is taken. Matched on SQLite's extended result
@@ -1339,7 +1390,7 @@ pub(crate) mod tests {
     fn renaming_onto_an_existing_name_reports_the_duplicate() {
         let conn = mem();
         let u = user(&conn, "a");
-        let id = insert_category(&conn, u, "Cà phê", "☕").unwrap();
+        let id = insert_category(&conn, u, "Cà phê", "☕", Kind::Expense).unwrap();
         let err = rename_category(&conn, u, id, "Ăn uống", "").unwrap_err();
         assert!(err.contains("đã tồn tại"), "unexpected message: {err}");
     }
@@ -1370,9 +1421,9 @@ pub(crate) mod tests {
     fn category_names_are_unique_and_not_blank() {
         let conn = mem();
         let u = user(&conn, "a");
-        assert!(insert_category(&conn, u, "  ", "").is_err());
-        insert_category(&conn, u, "Cà phê", "☕").unwrap();
-        let err = insert_category(&conn, u, "Cà phê", "☕").unwrap_err();
+        assert!(insert_category(&conn, u, "  ", "", Kind::Expense).is_err());
+        insert_category(&conn, u, "Cà phê", "☕", Kind::Expense).unwrap();
+        let err = insert_category(&conn, u, "Cà phê", "☕", Kind::Expense).unwrap_err();
         assert!(err.contains("đã tồn tại"), "unexpected message: {err}");
 
         let id = category_id(&conn, u, "Cà phê");
@@ -1446,8 +1497,8 @@ pub(crate) mod tests {
         let conn = mem();
         let a = user(&conn, "a");
         let b = user(&conn, "b");
-        insert_category(&conn, a, "Cà phê", "☕").unwrap();
-        insert_category(&conn, b, "Cà phê", "☕").unwrap();
+        insert_category(&conn, a, "Cà phê", "☕", Kind::Expense).unwrap();
+        insert_category(&conn, b, "Cà phê", "☕", Kind::Expense).unwrap();
     }
 
     // --- users and sessions ---

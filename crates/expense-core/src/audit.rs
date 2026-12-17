@@ -8,7 +8,7 @@
 //! rewrite what happened through the app or its CLI.
 
 use crate::legacy::{self, ImportReport};
-use crate::model::{AuditEntry, Expense};
+use crate::model::{AuditEntry, Category, Expense, Kind};
 use crate::store::{self, sql_err};
 use crate::User;
 use rusqlite::{params, Connection};
@@ -23,11 +23,12 @@ pub const VIA_MCP: &str = "mcp";
 
 /// Settings that change on every save as a convenience, not as a decision of the
 /// user; logging them would bury the real changes.
-pub const UNAUDITED_SETTINGS: [&str; 1] = ["last_category_id"];
+pub const UNAUDITED_SETTINGS: [&str; 2] = ["last_category_id", "last_income_category_id"];
 
 /// Rows the admin view loads at once.
 pub const PAGE_SIZE: i64 = 100;
 
+// A record of either side: the summary says "khoản chi" or "khoản thu".
 pub const EXPENSE_ADD: &str = "expense.add";
 pub const EXPENSE_UPDATE: &str = "expense.update";
 pub const EXPENSE_DELETE: &str = "expense.delete";
@@ -152,9 +153,11 @@ fn label(icon: &str, name: &str) -> String {
     }
 }
 
+/// `khoản chi 23.000 ₫ · 🍜 Ăn uống · 24/11/2026 · note`
 fn describe(e: &Expense) -> String {
     let mut text = format!(
-        "{} · {} · {}",
+        "{} {} · {} · {}",
+        e.kind.record_noun(),
         vnd(e.amount),
         label(&e.category_icon, &e.category_name),
         day(&e.spent_on)
@@ -164,6 +167,18 @@ fn describe(e: &Expense) -> String {
         text.push_str(&e.note);
     }
     text
+}
+
+/// The result of an edit; its side is named only when the edit changed it.
+fn after_edit(before: &Expense, after: &Expense) -> String {
+    let text = describe(after);
+    if before.kind != after.kind {
+        return text;
+    }
+    match text.strip_prefix(after.kind.record_noun()) {
+        Some(rest) => rest.trim_start().to_string(),
+        None => text,
+    }
 }
 
 fn not_found(e: Option<Expense>) -> Result<Expense, String> {
@@ -187,7 +202,7 @@ pub fn add_expense(
             actor,
             Some(user_id),
             EXPENSE_ADD,
-            &format!("Thêm khoản chi {}", describe(&saved)),
+            &format!("Thêm {}", describe(&saved)),
         )?;
         Ok(id)
     })
@@ -214,7 +229,11 @@ pub fn update_expense(
             actor,
             Some(user_id),
             EXPENSE_UPDATE,
-            &format!("Sửa khoản chi {} → {}", describe(&before), describe(&after)),
+            &format!(
+                "Sửa {} → {}",
+                describe(&before),
+                after_edit(&before, &after)
+            ),
         )?;
         Ok(())
     })
@@ -234,7 +253,7 @@ pub fn remove_expense(
             actor,
             Some(user_id),
             EXPENSE_DELETE,
-            &format!("Xóa khoản chi {}", describe(&gone)),
+            &format!("Xóa {}", describe(&gone)),
         )?;
         Ok(())
     })
@@ -246,49 +265,72 @@ pub fn add_category(
     user_id: i64,
     name: &str,
     icon: &str,
+    kind: Kind,
 ) -> Result<i64, String> {
     store::atomic(conn, |c| {
-        let id = store::insert_category(c, user_id, name, icon)?;
+        let id = store::insert_category(c, user_id, name, icon, kind)?;
         // Read back: the store trims what was typed.
         let added = store::category_by_id(c, user_id, id)?
-            .ok_or_else(|| "Không tìm thấy loại chi tiêu vừa thêm.".to_string())?;
+            .ok_or_else(|| "Không tìm thấy loại vừa thêm.".to_string())?;
         record(
             c,
             actor,
             Some(user_id),
             CATEGORY_ADD,
-            &format!("Thêm loại {}", label(&added.icon, &added.name)),
+            &format!(
+                "Thêm loại {}{}",
+                if kind == Kind::Income { "thu " } else { "" },
+                label(&added.icon, &added.name)
+            ),
         )?;
         Ok(id)
     })
 }
 
-pub fn rename_category(
+/// Rename a category and, with `kind`, put it on that side: a move carries every
+/// record in it and gets a log row of its own. `None` keeps the side.
+pub fn update_category(
     conn: &Connection,
     actor: &Actor,
     user_id: i64,
     id: i64,
     name: &str,
     icon: &str,
+    kind: Option<Kind>,
 ) -> Result<(), String> {
     store::atomic(conn, |c| {
         let before = store::category_by_id(c, user_id, id)?;
         // The store owns the refusals (blank name, duplicate, not found).
         store::rename_category(c, user_id, id, name, icon)?;
         let (Some(before), Some(after)) = (before, store::category_by_id(c, user_id, id)?) else {
-            return Err("Không tìm thấy loại chi tiêu cần sửa.".to_string());
+            return Err("Không tìm thấy loại cần sửa.".to_string());
         };
-        record(
-            c,
-            actor,
-            Some(user_id),
-            CATEGORY_UPDATE,
-            &format!(
-                "Sửa loại {} → {}",
-                label(&before.icon, &before.name),
-                label(&after.icon, &after.name)
-            ),
-        )?;
+        let moved_to = kind.filter(|k| *k != before.kind);
+        let shown = |c: &Category| label(&c.icon, &c.name);
+        if moved_to.is_none() || shown(&before) != shown(&after) {
+            record(
+                c,
+                actor,
+                Some(user_id),
+                CATEGORY_UPDATE,
+                &format!("Sửa loại {} → {}", shown(&before), shown(&after)),
+            )?;
+        }
+        if let Some(to) = moved_to {
+            let records = store::set_category_kind(c, user_id, id, to)?;
+            record(
+                c,
+                actor,
+                Some(user_id),
+                CATEGORY_UPDATE,
+                &format!(
+                    "Chuyển loại {} từ {} sang {} ({records} khoản)",
+                    shown(&after),
+                    before.kind.label(),
+                    to.label()
+                ),
+            )?;
+        }
         Ok(())
     })
 }
@@ -303,7 +345,7 @@ pub fn remove_category(
         let before = store::category_by_id(c, user_id, id)?;
         store::remove_category(c, user_id, id)?;
         let Some(before) = before else {
-            return Err("Không tìm thấy loại chi tiêu cần xóa.".to_string());
+            return Err("Không tìm thấy loại cần xóa.".to_string());
         };
         record(
             c,
@@ -577,8 +619,8 @@ mod tests {
         assert!(add_expense(&conn, &a, a_id, 0, a_food, "2026-11-24", "").is_err());
         assert!(add_expense(&conn, &a, a_id, 1000, b_food, "2026-11-24", "").is_err());
         assert!(remove_expense(&conn, &a, a_id, 9999).is_err());
-        assert!(add_category(&conn, &a, a_id, "Ăn uống", "").is_err());
-        assert!(rename_category(&conn, &a, a_id, b_food, "x", "").is_err());
+        assert!(add_category(&conn, &a, a_id, "Ăn uống", "", Kind::Expense).is_err());
+        assert!(update_category(&conn, &a, a_id, b_food, "x", "", None).is_err());
         assert!(remove_category(&conn, &a, a_id, b_food).is_err());
         assert!(reset_password(&conn, &a, 9999, "h").is_err());
         assert!(create_user(&conn, &a, "B", "h", false).is_err());
@@ -591,8 +633,8 @@ mod tests {
         let conn = mem();
         let u = user(&conn, "an");
         let a = actor(&conn, u);
-        let id = add_category(&conn, &a, u, " Cà phê ", "☕").unwrap();
-        rename_category(&conn, &a, u, id, "Cafe sáng", "☕").unwrap();
+        let id = add_category(&conn, &a, u, " Cà phê ", "☕", Kind::Expense).unwrap();
+        update_category(&conn, &a, u, id, "Cafe sáng", "☕", None).unwrap();
         remove_category(&conn, &a, u, id).unwrap();
 
         let log = rows(&conn);

@@ -33,9 +33,16 @@ pub fn router() -> Router<AppState> {
         .route("/stats/days/{from}/{to}", get(stats_days))
         .route("/stats/months/{from}/{to}", get(stats_months))
         .route("/stats/categories/{from}/{to}", get(stats_categories))
+        .route("/stats/income/days/{from}/{to}", get(income_stats_days))
+        .route("/stats/income/months/{from}/{to}", get(income_stats_months))
+        .route(
+            "/stats/income/categories/{from}/{to}",
+            get(income_stats_categories),
+        )
         .route("/expenses", post(add_expense))
         .route("/expenses/{id}", put(update_expense).delete(delete_expense))
         .route("/categories", get(list_categories).post(add_category))
+        .route("/categories/income", get(list_income_categories))
         .route(
             "/categories/{id}",
             put(update_category).delete(delete_category),
@@ -341,6 +348,8 @@ async fn delete_expense(
 
 // --- categories -------------------------------------------------------------
 
+/// The expense categories only: apps from before income existed offer every category
+/// listed here for a new expense.
 async fn list_categories(
     State(state): State<AppState>,
     auth: AuthUser,
@@ -353,9 +362,21 @@ async fn list_categories(
     ))
 }
 
+async fn list_income_categories(
+    State(state): State<AppState>,
+    auth: AuthUser,
+) -> ApiResult<Json<Vec<Category>>> {
+    let u = auth.user.id;
+    Ok(Json(
+        state
+            .db(move |conn| store::categories(conn, u, Kind::Income))
+            .await?,
+    ))
+}
+
 // --- stats --------------------------------------------------------------------
 
-/// Total per day over `from..=to` (at most a year), for the spending chart.
+/// Spending per day over `from..=to` (at most a year), for the chart.
 async fn stats_days(
     State(state): State<AppState>,
     auth: AuthUser,
@@ -369,7 +390,7 @@ async fn stats_days(
     ))
 }
 
-/// Total per month over `from..=to`.
+/// Spending per month over `from..=to`.
 async fn stats_months(
     State(state): State<AppState>,
     auth: AuthUser,
@@ -383,7 +404,7 @@ async fn stats_months(
     ))
 }
 
-/// Total per category over `from..=to`, for the month comparison.
+/// Spending per category over `from..=to`, for the month comparison.
 async fn stats_categories(
     State(state): State<AppState>,
     auth: AuthUser,
@@ -397,11 +418,56 @@ async fn stats_categories(
     ))
 }
 
+/// [`stats_days`] for income.
+async fn income_stats_days(
+    State(state): State<AppState>,
+    auth: AuthUser,
+    Path((from, to)): Path<(String, String)>,
+) -> ApiResult<Json<Vec<PeriodTotal>>> {
+    let u = auth.user.id;
+    Ok(Json(
+        state
+            .db(move |conn| store::day_totals_between(conn, u, Kind::Income, &from, &to))
+            .await?,
+    ))
+}
+
+/// [`stats_months`] for income.
+async fn income_stats_months(
+    State(state): State<AppState>,
+    auth: AuthUser,
+    Path((from, to)): Path<(String, String)>,
+) -> ApiResult<Json<Vec<PeriodTotal>>> {
+    let u = auth.user.id;
+    Ok(Json(
+        state
+            .db(move |conn| store::month_totals_between(conn, u, Kind::Income, &from, &to))
+            .await?,
+    ))
+}
+
+/// [`stats_categories`] for income.
+async fn income_stats_categories(
+    State(state): State<AppState>,
+    auth: AuthUser,
+    Path((from, to)): Path<(String, String)>,
+) -> ApiResult<Json<Vec<CategoryTotal>>> {
+    let u = auth.user.id;
+    Ok(Json(
+        state
+            .db(move |conn| store::category_totals_between(conn, u, Kind::Income, &from, &to))
+            .await?,
+    ))
+}
+
 #[derive(Deserialize)]
 struct CategoryBody {
     name: String,
     #[serde(default)]
     icon: Option<String>,
+    /// The side; absent means expense for a new category and "keep" for an edit.
+    #[serde(default)]
+    kind: Option<Kind>,
 }
 
 async fn add_category(
@@ -419,6 +485,7 @@ async fn add_category(
                 u,
                 &body.name,
                 body.icon.as_deref().unwrap_or(""),
+                body.kind.unwrap_or(Kind::Expense),
             )
         })
         .await?;
@@ -435,13 +502,14 @@ async fn update_category(
     let actor = Actor::user(&auth.user);
     state
         .db(move |conn| {
-            audit::rename_category(
+            audit::update_category(
                 conn,
                 &actor,
                 u,
                 id,
                 &body.name,
                 body.icon.as_deref().unwrap_or(""),
+                body.kind,
             )
         })
         .await?;

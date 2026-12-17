@@ -23,6 +23,30 @@ impl Kind {
             Kind::Income => "income",
         }
     }
+
+    /// The side as the app names it.
+    pub fn label(self) -> &'static str {
+        match self {
+            Kind::Expense => "Chi",
+            Kind::Income => "Thu",
+        }
+    }
+
+    /// One record of this side, inside a sentence.
+    pub fn record_noun(self) -> &'static str {
+        match self {
+            Kind::Expense => "khoản chi",
+            Kind::Income => "khoản thu",
+        }
+    }
+
+    /// A category of this side, at the start of a sentence.
+    pub fn category_noun(self) -> &'static str {
+        match self {
+            Kind::Expense => "Loại chi tiêu",
+            Kind::Income => "Loại thu",
+        }
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -54,10 +78,19 @@ pub struct Expense {
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct MonthData {
+    /// The month's expenses, newest first. Like the two totals below, income is not
+    /// in it: apps from before income existed read these three as spending.
     pub expenses: Vec<Expense>,
     /// `"YYYY-MM-DD"` -> total spent that day, so the calendar can render directly.
     pub day_totals: BTreeMap<String, i64>,
+    /// Total spent in the month.
     pub month_total: i64,
+    /// The month's incomes, newest first.
+    pub incomes: Vec<Expense>,
+    /// `"YYYY-MM-DD"` -> total received that day.
+    pub income_day_totals: BTreeMap<String, i64>,
+    /// Total received in the month.
+    pub income_total: i64,
 }
 
 /// An account as the API shows it; never carries the password hash.

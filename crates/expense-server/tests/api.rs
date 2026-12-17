@@ -989,3 +989,332 @@ async fn stats_total_a_range_per_day_month_and_category() {
         .await;
     assert_eq!(r.status, StatusCode::UNAUTHORIZED);
 }
+
+// --- income ------------------------------------------------------------------
+
+/// `GET uri` as `token`, which must succeed.
+async fn get(h: &Harness, token: &str, uri: &str) -> Value {
+    let r = h.send(Method::GET, uri, Auth::Bearer(token), None).await;
+    assert_eq!(r.status, StatusCode::OK, "{uri}: {:?}", r.json);
+    r.json
+}
+
+/// Adds a record and returns its id.
+async fn record(h: &Harness, token: &str, amount: i64, category: i64, day: &str) -> i64 {
+    let body = json!({ "amount": amount, "categoryId": category, "spentOn": day });
+    let r = h
+        .send(
+            Method::POST,
+            "/api/expenses",
+            Auth::Bearer(token),
+            Some(body),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::CREATED, "{:?}", r.json);
+    r.json["id"].as_i64().unwrap()
+}
+
+async fn first_income_category(h: &Harness, token: &str) -> i64 {
+    get(h, token, "/api/categories/income").await[0]["id"]
+        .as_i64()
+        .unwrap()
+}
+
+/// What a client from before income existed reads: none of it may move when income
+/// is recorded.
+async fn expense_figures(h: &Harness, token: &str) -> Vec<Value> {
+    let month = get(h, token, "/api/months/2026/12").await;
+    let mut out = vec![
+        month["expenses"].clone(),
+        month["dayTotals"].clone(),
+        month["monthTotal"].clone(),
+    ];
+    for uri in [
+        "/api/days/2026-12-05/total",
+        "/api/suggestions",
+        "/api/categories",
+        "/api/stats/days/2026-12-01/2026-12-31",
+        "/api/stats/months/2026-12-01/2026-12-31",
+        "/api/stats/categories/2026-12-01/2026-12-31",
+    ] {
+        out.push(get(h, token, uri).await);
+    }
+    out
+}
+
+#[tokio::test]
+async fn income_is_recorded_edited_and_deleted_beside_the_expense_figures() {
+    let h = Harness::new();
+    let an = h.token("an", PW).await;
+    let food = h.first_category(&an).await;
+    let pay = first_income_category(&h, &an).await;
+    record(&h, &an, 50_000, food, "2026-12-05").await;
+    let before = expense_figures(&h, &an).await;
+
+    let id = record(&h, &an, 15_000_000, pay, "2026-12-05").await;
+    record(&h, &an, 500_000, pay, "2026-12-06").await;
+    // Three equal incomes would be a suggestion if they were expenses.
+    record(&h, &an, 500_000, pay, "2026-12-06").await;
+    record(&h, &an, 500_000, pay, "2026-12-06").await;
+    assert_eq!(expense_figures(&h, &an).await, before);
+
+    let m = get(&h, &an, "/api/months/2026/12").await;
+    assert_eq!(m["incomeTotal"], 16_500_000);
+    assert_eq!(
+        m["incomeDayTotals"],
+        json!({ "2026-12-05": 15_000_000, "2026-12-06": 1_500_000 })
+    );
+    assert_eq!(m["incomes"].as_array().unwrap().len(), 4);
+    assert_eq!(m["incomes"][3]["id"], id);
+    assert_eq!(m["incomes"][3]["kind"], "income");
+    assert_eq!(m["incomes"][3]["categoryName"], "Lương");
+    assert_eq!(m["expenses"][0]["kind"], "expense");
+
+    let r = h
+        .send(
+            Method::PUT,
+            &format!("/api/expenses/{id}"),
+            Auth::Bearer(&an),
+            Some(json!({ "amount": 16_000_000, "categoryId": pay, "spentOn": "2026-12-05", "note": "tháng 11" })),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::NO_CONTENT, "{:?}", r.json);
+    let m = get(&h, &an, "/api/months/2026/12").await;
+    assert_eq!(m["incomeTotal"], 17_500_000);
+    assert_eq!(m["incomes"][3]["note"], "tháng 11");
+
+    let r = h
+        .send(
+            Method::DELETE,
+            &format!("/api/expenses/{id}"),
+            Auth::Bearer(&an),
+            None,
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::NO_CONTENT);
+    let m = get(&h, &an, "/api/months/2026/12").await;
+    assert_eq!(m["incomeTotal"], 1_500_000);
+    assert_eq!(expense_figures(&h, &an).await, before);
+}
+
+#[tokio::test]
+async fn income_stats_have_their_own_routes() {
+    let h = Harness::new();
+    let an = h.token("an", PW).await;
+    let admin = h.token("admin", PW).await;
+    let food = h.first_category(&an).await;
+    let pay = first_income_category(&h, &an).await;
+    record(&h, &an, 50_000, food, "2026-12-05").await;
+    record(&h, &an, 15_000_000, pay, "2026-11-05").await;
+    record(&h, &an, 16_000_000, pay, "2026-12-05").await;
+
+    assert_eq!(
+        get(&h, &an, "/api/stats/income/days/2026-12-01/2026-12-31").await,
+        json!([{ "period": "2026-12-05", "total": 16_000_000 }])
+    );
+    assert_eq!(
+        get(&h, &an, "/api/stats/income/months/2026-01-01/2026-12-31").await,
+        json!([
+            { "period": "2026-11", "total": 15_000_000 },
+            { "period": "2026-12", "total": 16_000_000 }
+        ])
+    );
+    let cats = get(
+        &h,
+        &an,
+        "/api/stats/income/categories/2026-11-01/2026-12-31",
+    )
+    .await;
+    assert_eq!(cats.as_array().unwrap().len(), 1);
+    assert_eq!(cats[0]["categoryId"], pay);
+    assert_eq!(cats[0]["total"], 31_000_000);
+    assert_eq!(
+        get(&h, &admin, "/api/stats/income/days/2026-12-01/2026-12-31").await,
+        json!([])
+    );
+    for uri in [
+        "/api/categories/income",
+        "/api/stats/income/days/2026-12-01/2026-12-31",
+    ] {
+        let r = h.send(Method::GET, uri, Auth::None, None).await;
+        assert_eq!(r.status, StatusCode::UNAUTHORIZED, "{uri}");
+    }
+}
+
+#[tokio::test]
+async fn another_users_income_category_is_refused() {
+    let h = Harness::new();
+    let an = h.token("an", PW).await;
+    let admin = h.token("admin", PW).await;
+    let theirs = first_income_category(&h, &admin).await;
+    let r = h
+        .send(
+            Method::POST,
+            "/api/expenses",
+            Auth::Bearer(&an),
+            Some(json!({ "amount": 1000, "categoryId": theirs, "spentOn": "2026-12-05" })),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::BAD_REQUEST);
+    let r = h
+        .send(
+            Method::PUT,
+            &format!("/api/categories/{theirs}"),
+            Auth::Bearer(&an),
+            Some(json!({ "name": "Lương", "kind": "expense" })),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::NOT_FOUND);
+    let mine = get(&h, &admin, "/api/categories/income").await;
+    assert_eq!(mine[0]["id"], theirs);
+}
+
+#[tokio::test]
+async fn a_category_moves_to_the_income_side_and_back_with_its_records() {
+    let h = Harness::new();
+    let an = h.token("an", PW).await;
+    let admin = h.token("admin", PW).await;
+    let food = h.first_category(&an).await;
+    let put = |id: i64, body: Value| {
+        let (h, an) = (&h, &an);
+        async move {
+            let uri = format!("/api/categories/{id}");
+            h.send(Method::PUT, &uri, Auth::Bearer(an), Some(body))
+                .await
+        }
+    };
+    // Pay logged as an expense category before income existed.
+    let r = h
+        .send(
+            Method::POST,
+            "/api/categories",
+            Auth::Bearer(&an),
+            Some(json!({ "name": "Lương cty", "icon": "🤑" })),
+        )
+        .await;
+    let pay = r.json["id"].as_i64().unwrap();
+    record(&h, &an, 50_000, food, "2026-12-05").await;
+    record(&h, &an, 15_000_000, pay, "2026-12-05").await;
+    record(&h, &an, 1_000_000, pay, "2026-12-20").await;
+    let before = get(&h, &an, "/api/months/2026/12").await;
+    assert_eq!(before["monthTotal"], 16_050_000);
+    let figures = expense_figures(&h, &an).await;
+
+    let r = put(
+        pay,
+        json!({ "name": "Lương cty", "icon": "🤑", "kind": "income" }),
+    )
+    .await;
+    assert_eq!(r.status, StatusCode::NO_CONTENT, "{:?}", r.json);
+    let m = get(&h, &an, "/api/months/2026/12").await;
+    assert_eq!(m["monthTotal"], 50_000);
+    assert_eq!(m["incomeTotal"], 16_000_000);
+    let log = audit_log(&h, &admin).await;
+    assert_eq!(
+        log[0]["summary"],
+        "Chuyển loại 🤑 Lương cty từ Chi sang Thu (2 khoản)"
+    );
+    assert_eq!(log[0]["action"], "category.update");
+
+    // An edit that names no side, as an older app sends it, leaves the side alone.
+    let r = put(pay, json!({ "name": "Lương công ty", "icon": "🤑" })).await;
+    assert_eq!(r.status, StatusCode::NO_CONTENT);
+    let incomes = get(&h, &an, "/api/categories/income").await;
+    assert!(incomes
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|c| c["name"] == "Lương công ty"));
+
+    // Back, renamed in the same request: every figure and record is as it was.
+    let r = put(
+        pay,
+        json!({ "name": "Lương cty", "icon": "🤑", "kind": "expense" }),
+    )
+    .await;
+    assert_eq!(r.status, StatusCode::NO_CONTENT);
+    assert_eq!(get(&h, &an, "/api/months/2026/12").await, before);
+    assert_eq!(expense_figures(&h, &an).await, figures);
+    let log = audit_log(&h, &admin).await;
+    assert_eq!(
+        log[0]["summary"],
+        "Chuyển loại 🤑 Lương cty từ Thu sang Chi (2 khoản)"
+    );
+    assert_eq!(
+        log[1]["summary"],
+        "Sửa loại 🤑 Lương công ty → 🤑 Lương cty"
+    );
+}
+
+#[tokio::test]
+async fn the_log_and_the_refusals_name_the_income_side() {
+    let h = Harness::new();
+    let an = h.token("an", PW).await;
+    let admin = h.token("admin", PW).await;
+    let food = h.first_category(&an).await;
+    let r = h
+        .send(
+            Method::POST,
+            "/api/categories",
+            Auth::Bearer(&an),
+            Some(json!({ "name": "Cho thuê", "icon": "🏘️", "kind": "income" })),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::CREATED, "{:?}", r.json);
+    let rent = r.json["id"].as_i64().unwrap();
+    let id = record(&h, &an, 3_000_000, rent, "2026-12-05").await;
+    let uri = format!("/api/expenses/{id}");
+    let r = h
+        .send(
+            Method::DELETE,
+            &format!("/api/categories/{rent}"),
+            Auth::Bearer(&an),
+            None,
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::BAD_REQUEST);
+    assert!(error_text(&r).contains("còn 1 khoản thu"), "{:?}", r.json);
+    // A mis-filed record moves to the other side by changing its category.
+    h.send(
+        Method::PUT,
+        &uri,
+        Auth::Bearer(&an),
+        Some(json!({ "amount": 3_000_000, "categoryId": food, "spentOn": "2026-12-05" })),
+    )
+    .await;
+    h.send(
+        Method::PUT,
+        &uri,
+        Auth::Bearer(&an),
+        Some(json!({ "amount": 3_000_000, "categoryId": rent, "spentOn": "2026-12-05" })),
+    )
+    .await;
+    h.send(Method::DELETE, &uri, Auth::Bearer(&an), None).await;
+    // The income form remembers its own category; like the other one, unlogged.
+    h.send(
+        Method::PUT,
+        "/api/settings/last_income_category_id",
+        Auth::Bearer(&an),
+        Some(json!({ "value": "9" })),
+    )
+    .await;
+
+    let log = audit_log(&h, &admin).await;
+    let got: Vec<&str> = log
+        .iter()
+        .rev()
+        .map(|e| e["summary"].as_str().unwrap())
+        .collect();
+    let rent = "3.000.000 ₫ · 🏘️ Cho thuê · 05/12/2026";
+    let food = "3.000.000 ₫ · 🍜 Ăn uống · 05/12/2026";
+    assert_eq!(
+        got,
+        [
+            "Thêm loại thu 🏘️ Cho thuê".to_string(),
+            format!("Thêm khoản thu {rent}"),
+            format!("Sửa khoản thu {rent} → khoản chi {food}"),
+            format!("Sửa khoản chi {food} → khoản thu {rent}"),
+            format!("Xóa khoản thu {rent}"),
+        ]
+    );
+}
