@@ -51,7 +51,7 @@ export default function MonthSummary({ monthTotal, incomeTotal, previousTotal, d
           (delta === 0 ? (
             <Badge>Bằng tháng trước</Badge>
           ) : (
-            <Badge variant={delta > 0 ? "up" : "down"} className="money">
+            <Badge variant={delta > 0 ? "bad" : "good"} className="money">
               {delta > 0 ? <TrendingUp /> : <TrendingDown />}
               {formatVnd(Math.abs(delta))}
               {percent !== null && ` (${Math.abs(percent)}%)`} so với tháng trước

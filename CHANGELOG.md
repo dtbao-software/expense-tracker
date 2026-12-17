@@ -36,6 +36,9 @@ here.
   a category, "Chuyển sang Thu" (or "Chuyển sang Chi") moves it with everything logged
   in it to the other side, for income that was logged as an expense category until
   now; the same button there brings it back.
+- **Income in Stats.** A `Chi | Thu` switch turns the chart, its figures and the month
+  comparison to either side. Income is drawn in green, and its colours read the
+  other way round: earning more than last month is green, less is red.
 
 ### Changed
 

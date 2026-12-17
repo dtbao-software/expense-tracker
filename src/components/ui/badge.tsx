@@ -13,8 +13,8 @@ const badgeVariants = cva(
     variants: {
       variant: {
         neutral: "bg-fill text-ink",
-        up: "bg-danger/8 text-danger",
-        down: "bg-accent/8 text-accent",
+        bad: "bg-danger/8 text-danger",
+        good: "bg-accent/8 text-accent",
       },
     },
     defaultVariants: {

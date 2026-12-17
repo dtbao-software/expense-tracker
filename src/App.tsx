@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { ChevronLeft, ChevronRight, CircleAlert } from "lucide-react";
 import * as api from "@/lib/api";
-import type { Categories, Expense, MonthData, User } from "@/lib/api";
+import type { Categories, Expense, Kind, MonthData, User } from "@/lib/api";
 import { addMonths, monthLabel, todayKey } from "@/lib/format";
 import { hashForView, selectionForMonth, viewFromHash, type View } from "@/lib/navigation";
 import Calendar from "@/components/Calendar";
@@ -113,6 +113,8 @@ function Shell({ user, onLoggedOut }: { user: User; onLoggedOut: () => void }) {
   const [categories, setCategories] = useState<Categories>({ expense: [], income: [] });
   const [data, setData] = useState<MonthData>(EMPTY);
   const [previousTotal, setPreviousTotal] = useState(0);
+  /** The side the Stats tab shows; the chart and the comparison switch together. */
+  const [statsSide, setStatsSide] = useState<Kind>("expense");
   const [focusTick, setFocusTick] = useState(0);
   const [error, setError] = useState("");
   const [view, setView] = useState<View>(() => viewFromHash(window.location.hash));
@@ -428,8 +430,8 @@ function Shell({ user, onLoggedOut }: { user: User; onLoggedOut: () => void }) {
       </TabsContent>
 
       <TabsContent value="stats" tabIndex={-1} className="min-[900px]:min-h-0 min-[900px]:flex-1 min-[900px]:overflow-y-auto">
-        <StatsView year={year} month={month} today={todayKey()}>
-          <MonthCompare year={year} month={month} today={todayKey()} />
+        <StatsView year={year} month={month} today={todayKey()} side={statsSide} onSideChange={setStatsSide}>
+          <MonthCompare year={year} month={month} today={todayKey()} side={statsSide} />
         </StatsView>
       </TabsContent>
 

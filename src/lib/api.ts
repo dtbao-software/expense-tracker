@@ -144,17 +144,21 @@ export const deleteExpense = (id: number) => request<void>("DELETE", apiPath("ex
 /** Amounts logged at least 3 times in the last 60 days, most frequent first. */
 export const frequentAmounts = () => request<FrequentAmount[]>("GET", apiPath("suggestions"));
 
-/** Total per day over `from..=to` (`YYYY-MM-DD`, at most 366 days); empty days absent. */
-export const dayTotals = (from: string, to: string) =>
-  request<PeriodTotal[]>("GET", apiPath("stats", "days", from, to));
+/** A stats route of one side: spending keeps the routes it had before income existed. */
+const statsPath = (kind: Kind, by: string, from: string, to: string) =>
+  kind === "income" ? apiPath("stats", "income", by, from, to) : apiPath("stats", by, from, to);
 
-/** Total per month over `from..=to`; empty months absent. */
-export const monthTotals = (from: string, to: string) =>
-  request<PeriodTotal[]>("GET", apiPath("stats", "months", from, to));
+/** One side's total per day over `from..=to` (`YYYY-MM-DD`, at most 366 days); empty days absent. */
+export const dayTotals = (kind: Kind, from: string, to: string) =>
+  request<PeriodTotal[]>("GET", statsPath(kind, "days", from, to));
 
-/** Total per category over `from..=to`, largest first. */
-export const categoryTotals = (from: string, to: string) =>
-  request<CategoryTotal[]>("GET", apiPath("stats", "categories", from, to));
+/** One side's total per month over `from..=to`; empty months absent. */
+export const monthTotals = (kind: Kind, from: string, to: string) =>
+  request<PeriodTotal[]>("GET", statsPath(kind, "months", from, to));
+
+/** One side's total per category over `from..=to`, largest first. */
+export const categoryTotals = (kind: Kind, from: string, to: string) =>
+  request<CategoryTotal[]>("GET", statsPath(kind, "categories", from, to));
 
 /** The categories of both sides. */
 export async function listCategories(): Promise<Categories> {

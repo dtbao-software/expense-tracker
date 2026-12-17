@@ -19,17 +19,24 @@ export const RANGE_LABEL: Record<RangeKind, string> = {
   year: "Theo tháng",
 };
 
-/** What each range shows, for the screen reader and the caption. */
-export const RANGE_DESCRIPTION: Record<RangeKind, string> = {
-  "1m": "Chi theo ngày trong tháng",
-  "3m": "Chi theo ngày trong 3 tháng",
-  "6m": "Chi theo ngày trong 6 tháng",
-  "12m": "Chi theo ngày trong 1 năm",
-  year: "Chi theo tháng trong 12 tháng",
+const RANGE_SPAN: Record<RangeKind, string> = {
+  "1m": "theo ngày trong tháng",
+  "3m": "theo ngày trong 3 tháng",
+  "6m": "theo ngày trong 6 tháng",
+  "12m": "theo ngày trong 1 năm",
+  year: "theo tháng trong 12 tháng",
 };
 
+/** The side of the book a figure is on; the same values as `Kind` in api.ts. */
+export type Side = "expense" | "income";
+
+/** What a range shows, for the screen reader and the caption: `Chi theo ngày trong tháng`. */
+export function rangeDescription(side: Side, range: RangeKind): string {
+  return `${side === "income" ? "Thu" : "Chi"} ${RANGE_SPAN[range]}`;
+}
+
 /**
- * `from`..`to`: the days whose spending counts (totals, averages). `end`: where
+ * `from`..`to`: the days whose records count (totals, averages). `end`: where
  * the chart's axis stops, the last day of the month on screen, so the current
  * month draws at full width with its coming days still empty.
  */
@@ -94,7 +101,7 @@ export function niceMax(value: number): number {
 
 export type Summary = { total: number; average: number; peak: Bar | null };
 
-/** Total, average per bar (empty bars included) and the largest bar, if any spent. */
+/** Total, average per bar (empty bars included) and the largest bar, if any is above 0. */
 export function summarize(bars: Bar[]): Summary {
   const total = bars.reduce((sum, b) => sum + b.total, 0);
   const peak = bars.reduce<Bar | null>((best, b) => (b.total > (best?.total ?? 0) ? b : best), null);
@@ -182,6 +189,15 @@ export function change(now: number, before: number): { delta: number; percent: n
   return { delta: now - before, percent: before > 0 ? Math.round(((now - before) / before) * 100) : null };
 }
 
+/**
+ * Whether a change is welcome: earning more and spending less are "good", the
+ * reverse "bad"; null when nothing changed.
+ */
+export function changeTone(side: Side, delta: number): "good" | "bad" | null {
+  if (delta === 0) return null;
+  return delta > 0 === (side === "income") ? "good" : "bad";
+}
+
 export type CategoryAmount = { categoryId: number; categoryName: string; categoryIcon: string; total: number };
 
 export type CategoryRow = {
@@ -194,7 +210,7 @@ export type CategoryRow = {
   percent: number | null;
 };
 
-/** Every category spent in either period, with its change; the biggest change first. */
+/** Every category used in either period, with its change; the biggest change first. */
 export function categoryRows(current: CategoryAmount[], previous: CategoryAmount[]): CategoryRow[] {
   const rows = new Map<number, CategoryRow>();
   const row = (c: CategoryAmount) =>
