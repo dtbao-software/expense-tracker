@@ -27,6 +27,10 @@ here.
   category. The form returns to Chi after every save, Esc or Ctrl+N, so logging an
   expense takes exactly the keys it did. The day list shows both, income with a `+`
   and in green, and names the day's Thu and Chi when it has income.
+- **Income in the month view.** Once a month has income, "Tổng thu" and "Còn lại" (income
+  minus spending, with a minus sign when negative) stand beside "Tổng chi tháng", and
+  a day with income shows a small green `+15tr` by its number. The cell tint still
+  means spending only. On a phone the calendar's amounts are no longer cut short.
 
 ### Changed
 

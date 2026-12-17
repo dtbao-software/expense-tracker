@@ -380,6 +380,7 @@ function Shell({ user, onLoggedOut }: { user: User; onLoggedOut: () => void }) {
         <Card className="order-2 gap-4 min-[900px]:order-none min-[900px]:min-h-0">
           <MonthSummary
             monthTotal={data.monthTotal}
+            incomeTotal={data.incomeTotal}
             previousTotal={previousTotal}
             daysWithSpending={daysWithSpending}
           />
@@ -387,6 +388,7 @@ function Shell({ user, onLoggedOut }: { user: User; onLoggedOut: () => void }) {
             year={year}
             month={month}
             dayTotals={data.dayTotals}
+            incomeDayTotals={data.incomeDayTotals}
             selected={selected}
             onSelect={selectDay}
             direction={direction}
