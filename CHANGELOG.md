@@ -39,6 +39,11 @@ here.
 - **Income in Stats.** A `Chi | Thu` switch turns the chart, its figures and the month
   comparison to either side. Income is drawn in green, and its colours read the
   other way round: earning more than last month is green, less is red.
+- **Income over MCP.** `list_categories` returns both sides, each category with its
+  `kind`, and the new `list_incomes` reads income. `add_expense`, `update_expense` and
+  `delete_expense` work on both: the category decides the side. `list_expenses`, the
+  totals and `reconcile_statement` stay on spending, so a salary is never matched
+  with a bank debit of the same amount.
 
 ### Changed
 

@@ -561,3 +561,98 @@ async fn write_tools_add_edit_and_delete_through_the_change_log() {
         .filter(|r| r["via"] == "mcp")
         .all(|r| r["actorName"] == "an" && r["ownerName"] == "an"));
 }
+
+#[tokio::test]
+async fn income_is_read_and_written_on_its_own_side() {
+    let h = Harness::new();
+    let an = h.session("an").await;
+    let (_, token) = h.access_token(&an, "Claude").await;
+    add(&h, &an, 70_000, "2026-11-24").await;
+
+    // Both sides are listed, each category saying which one it is on.
+    let cats = h.tool(&token, "list_categories", json!({})).await;
+    let on = |kind: &str| {
+        cats.as_array()
+            .unwrap()
+            .iter()
+            .filter(|c| c["kind"] == kind)
+            .count()
+    };
+    assert!(on("expense") > 0 && on("income") > 0, "{cats:?}");
+    let id_of = |name: &str| {
+        cats.as_array()
+            .unwrap()
+            .iter()
+            .find(|c| c["name"] == name)
+            .unwrap()["id"]
+            .as_i64()
+            .unwrap()
+    };
+
+    // An income category makes the new record an income.
+    let saved = h
+        .tool(
+            &token,
+            "add_expense",
+            json!({ "amount": 15_000_000, "category_id": id_of("Lương"), "spent_on": "2026-11-24" }),
+        )
+        .await;
+    assert_eq!(saved["kind"], "income", "{saved:?}");
+
+    let november = json!({ "from": "2026-11-01", "to": "2026-11-30" });
+    let amounts = |v: Value| -> Vec<i64> {
+        v.as_array()
+            .unwrap()
+            .iter()
+            .map(|e| e["amount"].as_i64().unwrap())
+            .collect()
+    };
+    let spent = h.tool(&token, "list_expenses", november.clone()).await;
+    assert_eq!(amounts(spent), [70_000]);
+    let earned = h.tool(&token, "list_incomes", november.clone()).await;
+    assert_eq!(amounts(earned), [15_000_000]);
+
+    // The totals keep meaning spending.
+    for tool in ["daily_totals", "monthly_totals"] {
+        let totals = h.tool(&token, tool, november.clone()).await;
+        assert_eq!(totals.as_array().unwrap().len(), 1, "{tool}: {totals:?}");
+        assert_eq!(totals[0]["total"], 70_000, "{tool}: {totals:?}");
+    }
+
+    h.tool(&token, "delete_expense", json!({ "id": saved["id"] }))
+        .await;
+    let earned = h.tool(&token, "list_incomes", november).await;
+    assert_eq!(earned, json!([]));
+}
+
+#[tokio::test]
+async fn an_income_never_matches_a_bank_debit() {
+    let h = Harness::new();
+    let an = h.session("an").await;
+    let (_, token) = h.access_token(&an, "Claude").await;
+    let income = h
+        .send(Method::GET, "/api/categories/income", &an, None)
+        .await
+        .json[0]["id"]
+        .as_i64()
+        .unwrap();
+    h.tool(
+        &token,
+        "add_expense",
+        json!({ "amount": 500_000, "category_id": income, "spent_on": "2026-11-24" }),
+    )
+    .await;
+
+    // Same amount, same day, opposite direction: the payment is still unrecorded.
+    let report = h
+        .tool(
+            &token,
+            "reconcile_statement",
+            json!({ "lines": [{ "date": "2026-11-24", "amount": 500_000 }] }),
+        )
+        .await;
+    assert_eq!(report["matched"], json!([]));
+    assert_eq!(report["missingInLedger"][0]["amount"], 500_000);
+    assert_eq!(report["missingInStatement"], json!([]));
+    assert_eq!(report["ledgerTotal"], 0);
+}

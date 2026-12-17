@@ -38,12 +38,15 @@ use std::sync::Arc;
 #[derive(Debug, Clone)]
 struct McpUser(User);
 
-const INSTRUCTIONS: &str = "Sổ chi tiêu cá nhân (Quản lý chi tiêu). Số tiền là số nguyên VND, \
-ngày dạng YYYY-MM-DD. Mọi công cụ chỉ thấy và sửa dữ liệu của chủ token. \
+const INSTRUCTIONS: &str = "Sổ chi tiêu cá nhân (Quản lý chi tiêu). Số tiền là số nguyên VND \
+dương, ngày dạng YYYY-MM-DD. Mọi công cụ chỉ thấy và sửa dữ liệu của chủ token. \
+Sổ có hai phía, chi và thu; một khoản thuộc phía nào là do danh mục của nó (kind: expense = \
+chi, income = thu). list_expenses và các công cụ tính tổng chỉ gồm khoản chi; khoản thu đọc \
+bằng list_incomes. \
 Đối chiếu sao kê ngân hàng: đọc file sao kê, lấy các dòng tiền RA (cột Nợ/Debit), đổi ngày \
 sang YYYY-MM-DD và số tiền sang số nguyên (bỏ dấu phẩy/chấm ngăn cách), rồi gọi \
-reconcile_statement. Bỏ qua tiền vào (Có/Credit) và lãi. Trình bày kết quả, hỏi chủ tài \
-khoản trước khi thêm, sửa hay xóa khoản chi nào.";
+reconcile_statement. Bỏ qua tiền vào (Có/Credit) và lãi: đối chiếu chỉ xét khoản chi. \
+Trình bày kết quả, hỏi chủ tài khoản trước khi thêm, sửa hay xóa khoản nào.";
 
 /// A date range, both ends included.
 #[derive(Debug, Deserialize, JsonSchema)]
@@ -84,7 +87,8 @@ fn default_window() -> i64 {
 struct NewExpense {
     /// Whole VND, greater than 0.
     amount: i64,
-    /// A category id from list_categories.
+    /// A category id from list_categories. Its kind decides the side: an income
+    /// category makes this an income.
     category_id: i64,
     /// YYYY-MM-DD.
     spent_on: String,
@@ -95,11 +99,12 @@ struct NewExpense {
 
 #[derive(Debug, Deserialize, JsonSchema)]
 struct ExpenseEdit {
-    /// The expense to change.
+    /// The expense or income to change.
     id: i64,
     /// New amount (whole VND); omit to keep.
     amount: Option<i64>,
-    /// New category id; omit to keep.
+    /// New category id; omit to keep. One of the other kind moves the record to
+    /// that side.
     category_id: Option<i64>,
     /// New day, YYYY-MM-DD; omit to keep.
     spent_on: Option<String>,
@@ -109,7 +114,7 @@ struct ExpenseEdit {
 
 #[derive(Debug, Deserialize, JsonSchema)]
 struct ExpenseId {
-    /// The expense to delete.
+    /// The expense or income to delete.
     id: i64,
 }
 
@@ -155,12 +160,19 @@ impl ExpenseMcp {
 
 #[tool_router]
 impl ExpenseMcp {
-    #[tool(description = "Danh sách danh mục chi tiêu của tài khoản (id, tên, biểu tượng).")]
+    #[tool(
+        description = "Danh sách danh mục của tài khoản: id, name, icon, kind (expense = chi, \
+                       income = thu). Danh mục chi đứng trước."
+    )]
     async fn list_categories(&self, ctx: RequestContext<RoleServer>) -> Result<String, String> {
         let u = Self::user(&ctx)?.id;
         json(
             &self
-                .db(move |c| store::categories(c, u, Kind::Expense))
+                .db(move |c| {
+                    let mut all = store::categories(c, u, Kind::Expense)?;
+                    all.extend(store::categories(c, u, Kind::Income)?);
+                    Ok(all)
+                })
                 .await?,
         )
     }
@@ -178,6 +190,23 @@ impl ExpenseMcp {
         json(
             &self
                 .db(move |c| store::expenses_between(c, u, Kind::Expense, &from, &to))
+                .await?,
+        )
+    }
+
+    #[tool(
+        description = "Các khoản thu trong khoảng ngày (tối đa 366 ngày), cũ trước; cùng các \
+                       trường như list_expenses."
+    )]
+    async fn list_incomes(
+        &self,
+        Parameters(Range { from, to }): Parameters<Range>,
+        ctx: RequestContext<RoleServer>,
+    ) -> Result<String, String> {
+        let u = Self::user(&ctx)?.id;
+        json(
+            &self
+                .db(move |c| store::expenses_between(c, u, Kind::Income, &from, &to))
                 .await?,
         )
     }
@@ -250,7 +279,8 @@ impl ExpenseMcp {
     }
 
     #[tool(
-        description = "Thêm một khoản chi (ghi vào nhật ký thay đổi). Trả về id và khoản chi đã lưu."
+        description = "Thêm một khoản chi, hoặc khoản thu nếu category_id là danh mục thu (ghi vào \
+                       nhật ký thay đổi). Trả về khoản đã lưu."
     )]
     async fn add_expense(
         &self,
@@ -277,8 +307,8 @@ impl ExpenseMcp {
     }
 
     #[tool(
-        description = "Sửa một khoản chi theo id; chỉ đổi các trường được gửi (ghi vào nhật ký \
-                       thay đổi). Trả về khoản chi sau khi sửa."
+        description = "Sửa một khoản chi hoặc khoản thu theo id; chỉ đổi các trường được gửi (ghi \
+                       vào nhật ký thay đổi). Trả về khoản đó sau khi sửa."
     )]
     async fn update_expense(
         &self,
@@ -311,7 +341,7 @@ impl ExpenseMcp {
         json(&saved)
     }
 
-    #[tool(description = "Xóa một khoản chi theo id (ghi vào nhật ký thay đổi).")]
+    #[tool(description = "Xóa một khoản chi hoặc khoản thu theo id (ghi vào nhật ký thay đổi).")]
     async fn delete_expense(
         &self,
         Parameters(ExpenseId { id }): Parameters<ExpenseId>,
