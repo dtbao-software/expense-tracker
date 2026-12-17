@@ -13,6 +13,15 @@ here.
 
 ### Changed
 
+- **Database schema 4: an income side.** A category is now an expense or an income
+  one, and a record is on the side of its category. Upgrading changes no existing
+  record: every existing category becomes an expense category, and every account
+  gets four income categories (Lương, Thưởng, Làm thêm, Thu khác; a name the
+  account already uses is skipped). Month, day, category and suggestion figures
+  count expenses only, as before. Before upgrading, the server writes a complete
+  copy beside the database, `server-v3-<date>-<time>.bak.db`, and refuses to start
+  if it cannot. A 0.6.0 server refuses an upgraded database; to go back, see
+  `docs/deploy/server.md`.
 - CI artifacts expire after 7 days and release build artifacts after 1 day, so old
   copies no longer fill the repository's artifact storage quota and block a release.
 

@@ -4,6 +4,27 @@
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
+/// Which side of the book something is on. The side belongs to the category; a
+/// record is on the side of its category, so the two can never disagree.
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum Kind {
+    /// Money out ("Chi").
+    Expense,
+    /// Money in ("Thu").
+    Income,
+}
+
+impl Kind {
+    /// The value stored in `categories.kind`, the same word the JSON uses.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Kind::Expense => "expense",
+            Kind::Income => "income",
+        }
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct Category {
@@ -11,8 +32,10 @@ pub struct Category {
     pub name: String,
     pub icon: String,
     pub sort_order: i64,
+    pub kind: Kind,
 }
 
+/// One record of the book: an expense, or an income when its category is one.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct Expense {
@@ -21,8 +44,11 @@ pub struct Expense {
     pub category_id: i64,
     pub category_name: String,
     pub category_icon: String,
+    /// The day it happened, `YYYY-MM-DD`.
     pub spent_on: String,
     pub note: String,
+    /// The side of its category.
+    pub kind: Kind,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -72,7 +98,7 @@ pub struct AuditEntry {
     pub via: String,
 }
 
-/// Total spent in one period: a day (`YYYY-MM-DD`) or a month (`YYYY-MM`).
+/// Total of one side in one period: a day (`YYYY-MM-DD`) or a month (`YYYY-MM`).
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct PeriodTotal {
@@ -80,7 +106,7 @@ pub struct PeriodTotal {
     pub total: i64,
 }
 
-/// Total spent in one category over a date range.
+/// Total of one category over a date range.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct CategoryTotal {
@@ -109,7 +135,7 @@ pub struct AccessToken {
 /// Longest label of an access token.
 pub const TOKEN_LABEL_MAX: usize = 64;
 
-/// Default categories, seeded once for every new account.
+/// Default expense categories, seeded once for every new account.
 pub const SEED_CATEGORIES: [(&str, &str); 8] = [
     ("Ăn uống", "🍜"),
     ("Đi lại", "🛵"),
@@ -119,6 +145,16 @@ pub const SEED_CATEGORIES: [(&str, &str); 8] = [
     ("Mua sắm", "🛍️"),
     ("Giải trí", "🎬"),
     ("Khác", "📦"),
+];
+
+/// Default income categories, seeded once for every account: at creation, or when a
+/// database from before income existed is upgraded. Names are unique per account
+/// across both sides, so none may repeat one of [`SEED_CATEGORIES`].
+pub const SEED_INCOME_CATEGORIES: [(&str, &str); 4] = [
+    ("Lương", "💰"),
+    ("Thưởng", "🎁"),
+    ("Làm thêm", "💼"),
+    ("Thu khác", "💵"),
 ];
 
 /// `YYYY-MM-DD` naming a real calendar day; anything else has no business arriving.
@@ -215,10 +251,12 @@ mod tests {
             category_icon: "🍜".into(),
             spent_on: "2026-08-14".into(),
             note: String::new(),
+            kind: Kind::Income,
         };
         let json = serde_json::to_string(&e).unwrap();
         for key in ["categoryId", "categoryName", "categoryIcon", "spentOn"] {
             assert!(json.contains(key), "missing {key} in {json}");
         }
+        assert!(json.contains(r#""kind":"income""#), "{json}");
     }
 }

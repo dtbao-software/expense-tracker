@@ -20,6 +20,7 @@ use axum::middleware::{from_fn_with_state, Next};
 use axum::response::{IntoResponse, Response};
 use axum::Router;
 use expense_core::audit::{self, Actor};
+use expense_core::model::Kind;
 use expense_core::reconcile::{self, StatementLine};
 use expense_core::store;
 use expense_core::User;
@@ -157,7 +158,11 @@ impl ExpenseMcp {
     #[tool(description = "Danh sách danh mục chi tiêu của tài khoản (id, tên, biểu tượng).")]
     async fn list_categories(&self, ctx: RequestContext<RoleServer>) -> Result<String, String> {
         let u = Self::user(&ctx)?.id;
-        json(&self.db(move |c| store::all_categories(c, u)).await?)
+        json(
+            &self
+                .db(move |c| store::categories(c, u, Kind::Expense))
+                .await?,
+        )
     }
 
     #[tool(
@@ -172,7 +177,7 @@ impl ExpenseMcp {
         let u = Self::user(&ctx)?.id;
         json(
             &self
-                .db(move |c| store::expenses_between(c, u, &from, &to))
+                .db(move |c| store::expenses_between(c, u, Kind::Expense, &from, &to))
                 .await?,
         )
     }
@@ -189,7 +194,7 @@ impl ExpenseMcp {
         let u = Self::user(&ctx)?.id;
         json(
             &self
-                .db(move |c| store::day_totals_between(c, u, &from, &to))
+                .db(move |c| store::day_totals_between(c, u, Kind::Expense, &from, &to))
                 .await?,
         )
     }
@@ -203,7 +208,7 @@ impl ExpenseMcp {
         let u = Self::user(&ctx)?.id;
         json(
             &self
-                .db(move |c| store::month_totals_between(c, u, &from, &to))
+                .db(move |c| store::month_totals_between(c, u, Kind::Expense, &from, &to))
                 .await?,
         )
     }
@@ -239,7 +244,7 @@ impl ExpenseMcp {
         };
         let (wide_from, wide_to) = (widen(&from, -window), widen(&to, window));
         let expenses = self
-            .db(move |c| store::expenses_in_range(c, u, &wide_from, &wide_to))
+            .db(move |c| store::expenses_in_range(c, u, Kind::Expense, &wide_from, &wide_to))
             .await?;
         json(&reconcile::reconcile(&lines, &expenses, window)?)
     }

@@ -216,6 +216,15 @@ The desktop app needs the server to save. Without a connection it reports
 - **Update** by stopping the server, replacing `expense-server` (or `.exe`) and the
   `downloads/` folder with the new release's, and starting it again. The data folder
   stays as it is.
+- **When a release changes the database** (its changelog says so), the first start
+  upgrades `server.db` and first writes a complete copy beside it, named
+  `server-v<old schema>-<date>-<time>.bak.db`. If the copy cannot be written, the
+  server does not start and the data is left as it was. The copies are never deleted
+  for you; they hold everything `server.db` does, so keep them as private.
+- **Go back to the older server**: it refuses an upgraded database. Stop the server,
+  move `server.db`, `server.db-wal` and `server.db-shm` away, rename the `.bak.db`
+  copy to `server.db`, then start the older version. Whatever was recorded after the
+  upgrade is only in the files you moved away.
 
 ## What the server enforces
 

@@ -11,7 +11,7 @@ use axum::response::IntoResponse;
 use axum::routing::{get, post, put};
 use axum::{Json, Router};
 use expense_core::audit::{self, Actor};
-use expense_core::model::{check_password_strength, normalize_username};
+use expense_core::model::{check_password_strength, normalize_username, Kind};
 use expense_core::model::{AccessToken, AuditEntry, CategoryTotal, FrequentAmount, PeriodTotal};
 use expense_core::store;
 use expense_core::{Category, MonthData, User};
@@ -347,7 +347,9 @@ async fn list_categories(
 ) -> ApiResult<Json<Vec<Category>>> {
     let u = auth.user.id;
     Ok(Json(
-        state.db(move |conn| store::all_categories(conn, u)).await?,
+        state
+            .db(move |conn| store::categories(conn, u, Kind::Expense))
+            .await?,
     ))
 }
 
@@ -362,7 +364,7 @@ async fn stats_days(
     let u = auth.user.id;
     Ok(Json(
         state
-            .db(move |conn| store::day_totals_between(conn, u, &from, &to))
+            .db(move |conn| store::day_totals_between(conn, u, Kind::Expense, &from, &to))
             .await?,
     ))
 }
@@ -376,7 +378,7 @@ async fn stats_months(
     let u = auth.user.id;
     Ok(Json(
         state
-            .db(move |conn| store::month_totals_between(conn, u, &from, &to))
+            .db(move |conn| store::month_totals_between(conn, u, Kind::Expense, &from, &to))
             .await?,
     ))
 }
@@ -390,7 +392,7 @@ async fn stats_categories(
     let u = auth.user.id;
     Ok(Json(
         state
-            .db(move |conn| store::category_totals_between(conn, u, &from, &to))
+            .db(move |conn| store::category_totals_between(conn, u, Kind::Expense, &from, &to))
             .await?,
     ))
 }
