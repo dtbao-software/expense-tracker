@@ -6,7 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardAction, CardHeader, CardTitle } from "@/components/ui/card";
 import UndoLine from "@/components/UndoLine";
 
-/** An expense deleted a moment ago, while it can still be brought back. */
+/** A record deleted a moment ago, while it can still be brought back. */
 export type Removed = {
   expense: Expense;
   /** Its position in the day's list, so the undo line takes its place. */
@@ -17,7 +17,8 @@ export type Removed = {
 
 type Props = {
   dateKey: string;
-  expenses: Expense[];
+  /** The day's expenses and incomes, newest first. */
+  records: Expense[];
   onDelete: (removed: Removed) => void;
   /** Opens the expense in the entry form to change it. */
   onEdit: (expense: Expense) => void;
@@ -33,14 +34,14 @@ type Props = {
 };
 
 /**
- * What was spent on the selected day, newest first. A click on a row opens it in
+ * What was spent and received on the selected day, newest first. A click on a row opens it in
  * the entry form to change it. A delete takes one click and no dialog; the row is
  * replaced by a line that can undo it, which stays while the pointer or the focus
  * rests on it and goes a few seconds after.
  */
 export default function DayDetail({
   dateKey,
-  expenses,
+  records,
   onDelete,
   onEdit,
   editingId,
@@ -50,14 +51,17 @@ export default function DayDetail({
   onUndoHold,
   restoring,
 }: Props) {
-  const total = expenses.reduce((sum, e) => sum + e.amount, 0);
+  const sum = (kind: Expense["kind"]) =>
+    records.reduce((total, e) => (e.kind === kind ? total + e.amount : total), 0);
+  const hasIncome = records.some((e) => e.kind === "income");
   const undo = removed && removed.expense.spentOn === dateKey ? removed : null;
   // The row actions show on hover and on focus; a touch screen has no hover, so
   // there they always show.
   const rowAction = "text-ink-muted opacity-0 group-hover:opacity-100 focus-visible:opacity-100 pointer-coarse:opacity-100";
 
-  const rows = expenses.map((e, index) => {
-    const label = `${e.categoryName} ${formatVnd(e.amount)}`;
+  const rows = records.map((e, index) => {
+    const income = e.kind === "income";
+    const label = `${income ? "thu" : "chi"} ${e.categoryName} ${formatVnd(e.amount)}`;
     const editing = e.id === editingId;
     return (
       <li
@@ -89,7 +93,10 @@ export default function DayDetail({
             <span className="block truncate text-sm font-medium">{e.categoryName}</span>
             {e.note && <span className="block truncate text-xs text-ink-muted">{e.note}</span>}
           </span>
-          <span className="money shrink-0 text-sm font-semibold">{formatVnd(e.amount)}</span>
+          <span className={cn("money shrink-0 text-sm font-semibold", income && "text-accent")}>
+            {income && "+"}
+            {formatVnd(e.amount)}
+          </span>
         </button>
         <Button
           variant="ghost"
@@ -138,11 +145,21 @@ export default function DayDetail({
     <Card className="min-h-0">
       <CardHeader>
         <CardTitle>{longDate(dateKey)}</CardTitle>
-        <CardAction className="money text-sm font-semibold">{formatVnd(total)}</CardAction>
+        {/* A day with income names both figures; a day without reads as it always did. */}
+        <CardAction className="money text-right text-sm font-semibold">
+          {hasIncome ? (
+            <>
+              <span className="block text-accent">Thu {formatVnd(sum("income"))}</span>
+              <span className="block">Chi {formatVnd(sum("expense"))}</span>
+            </>
+          ) : (
+            formatVnd(sum("expense"))
+          )}
+        </CardAction>
       </CardHeader>
 
       {rows.length === 0 ? (
-        <p className="text-sm text-ink-muted">Ngày này chưa có khoản chi nào.</p>
+        <p className="text-sm text-ink-muted">Ngày này chưa có khoản nào.</p>
       ) : (
         <ul className="scroll-fade -mx-2 min-h-0 flex-1 overflow-y-auto">{rows}</ul>
       )}

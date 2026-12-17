@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { ChevronLeft, ChevronRight, CircleAlert } from "lucide-react";
 import * as api from "@/lib/api";
-import type { Category, Expense, MonthData, User } from "@/lib/api";
+import type { Categories, Expense, MonthData, User } from "@/lib/api";
 import { addMonths, monthLabel, todayKey } from "@/lib/format";
 import { hashForView, selectionForMonth, viewFromHash, type View } from "@/lib/navigation";
 import Calendar from "@/components/Calendar";
@@ -18,7 +18,14 @@ import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 
-const EMPTY: MonthData = { expenses: [], dayTotals: {}, monthTotal: 0 };
+const EMPTY: MonthData = {
+  expenses: [],
+  dayTotals: {},
+  monthTotal: 0,
+  incomes: [],
+  incomeDayTotals: {},
+  incomeTotal: 0,
+};
 
 const VIEWS: View[] = ["calendar", "stats", "settings"];
 
@@ -103,7 +110,7 @@ function Shell({ user, onLoggedOut }: { user: User; onLoggedOut: () => void }) {
   const [year, setYear] = useState(now.getFullYear());
   const [month, setMonth] = useState(now.getMonth() + 1);
   const [selected, setSelected] = useState(todayKey());
-  const [categories, setCategories] = useState<Category[]>([]);
+  const [categories, setCategories] = useState<Categories>({ expense: [], income: [] });
   const [data, setData] = useState<MonthData>(EMPTY);
   const [previousTotal, setPreviousTotal] = useState(0);
   const [focusTick, setFocusTick] = useState(0);
@@ -326,7 +333,10 @@ function Shell({ user, onLoggedOut }: { user: User; onLoggedOut: () => void }) {
   }
 
   // The deleted row leaves at once, even before the reload confirms it.
-  const dayExpenses = data.expenses.filter((e) => e.spentOn === selected && e.id !== removed?.expense.id);
+  // Both sides of the day in one list, newest first, the order each already has.
+  const dayRecords = [...data.expenses, ...data.incomes]
+    .filter((e) => e.spentOn === selected && e.id !== removed?.expense.id)
+    .sort((a, b) => b.id - a.id);
   const daysWithSpending = Object.keys(data.dayTotals).length;
 
   return (
@@ -400,7 +410,7 @@ function Shell({ user, onLoggedOut }: { user: User; onLoggedOut: () => void }) {
           />
           <DayDetail
             dateKey={selected}
-            expenses={dayExpenses}
+            records={dayRecords}
             onDelete={removeExpense}
             onEdit={startEdit}
             editingId={editing?.id ?? null}
@@ -421,7 +431,7 @@ function Shell({ user, onLoggedOut }: { user: User; onLoggedOut: () => void }) {
 
       <TabsContent value="settings" tabIndex={-1} className="flex flex-col min-[900px]:min-h-0 min-[900px]:flex-1">
         <Settings
-          categories={categories}
+          categories={categories.expense}
           onCategoriesChanged={reloadCategories}
           user={user}
           onLoggedOut={onLoggedOut}

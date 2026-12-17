@@ -7,6 +7,19 @@
 /** Settings key holding the id of the category used for the last saved expense. */
 export const LAST_CATEGORY_KEY = "last_category_id";
 
+/** The same for income, kept apart so a salary does not change what the next expense defaults to. */
+export const LAST_INCOME_CATEGORY_KEY = "last_income_category_id";
+
+/**
+ * The side a key typed in the amount field switches to: `+` money in, `-` money
+ * out, `null` for any other key. Neither is ever part of an amount.
+ */
+export function sideForKey(key: string): "expense" | "income" | null {
+  if (key === "+") return "income";
+  if (key === "-") return "expense";
+  return null;
+}
+
 /**
  * Typed after the digits: `50k` -> 50.000, `2tr` / `2m` -> 2.000.000. `t` is for
  * "triệu" so `2tr` reads the way the calendar writes amounts; the trailing `r` is

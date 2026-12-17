@@ -21,6 +21,12 @@ here.
   `income`): changing it moves the category with all its records to the other side,
   and back. Everything that existed keeps meaning spending only, so older apps show
   the same figures. The change log says "khoản thu" for income.
+- **Income in the entry form.** A `Chi | Thu` switch beside the amount; typing `+` in
+  the amount field switches to Thu and `-` back, so `+`, `15tr`, Enter logs a salary
+  from the keyboard. Thu has its own categories, quick amounts and remembered
+  category. The form returns to Chi after every save, Esc or Ctrl+N, so logging an
+  expense takes exactly the keys it did. The day list shows both, income with a `+`
+  and in green, and names the day's Thu and Chi when it has income.
 
 ### Changed
 

@@ -2,13 +2,21 @@ import { invoke, isTauri } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { NETWORK_ERROR, apiPath, errorFromResponse } from "./http";
 
+/** Which side of the book: money out (Chi) or money in (Thu). A record is on the side of its category. */
+export type Kind = "expense" | "income";
+
 export type Category = {
   id: number;
   name: string;
   icon: string;
   sortOrder: number;
+  kind: Kind;
 };
 
+/** The categories of each side, in display order. */
+export type Categories = Record<Kind, Category[]>;
+
+/** One record: an expense, or an income when its category is one. */
 export type Expense = {
   id: number;
   amount: number;
@@ -17,13 +25,19 @@ export type Expense = {
   categoryIcon: string;
   spentOn: string;
   note: string;
+  kind: Kind;
 };
 
 export type MonthData = {
+  /** Spending only, like the two totals below. */
   expenses: Expense[];
   /** `"YYYY-MM-DD"` -> total spent that day. */
   dayTotals: Record<string, number>;
   monthTotal: number;
+  incomes: Expense[];
+  /** `"YYYY-MM-DD"` -> total received that day. */
+  incomeDayTotals: Record<string, number>;
+  incomeTotal: number;
 };
 
 export type User = {
@@ -142,7 +156,14 @@ export const monthTotals = (from: string, to: string) =>
 export const categoryTotals = (from: string, to: string) =>
   request<CategoryTotal[]>("GET", apiPath("stats", "categories", from, to));
 
-export const listCategories = () => request<Category[]>("GET", apiPath("categories"));
+/** The categories of both sides. */
+export async function listCategories(): Promise<Categories> {
+  const [expense, income] = await Promise.all([
+    request<Category[]>("GET", apiPath("categories")),
+    request<Category[]>("GET", apiPath("categories", "income")),
+  ]);
+  return { expense, income };
+}
 
 export const addCategory = async (name: string, icon?: string) =>
   (await request<{ id: number }>("POST", apiPath("categories"), { name, icon })).id;

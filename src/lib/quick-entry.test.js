@@ -8,6 +8,7 @@ import {
   categoryAtShortcut,
   defaultCategoryId,
   scaleAmount,
+  sideForKey,
   usableSuggestions,
 } from "./quick-entry.ts";
 
@@ -38,6 +39,14 @@ test("a result beyond the cap is refused instead of overflowing", () => {
   assert.equal(scaleAmount(1_000_000, "m"), null);
   assert.equal(scaleAmount(999_999, "m"), 999_999_000_000);
   assert.ok(Number.isSafeInteger(MAX_AMOUNT));
+});
+
+test("+ and - pick the side, nothing else does", () => {
+  assert.equal(sideForKey("+"), "income");
+  assert.equal(sideForKey("-"), "expense");
+  for (const key of ["5", "k", "t", "=", "Enter", "", "++"]) {
+    assert.equal(sideForKey(key), null, `key ${JSON.stringify(key)}`);
+  }
 });
 
 const CATS = [{ id: 3 }, { id: 7 }, { id: 9 }];
