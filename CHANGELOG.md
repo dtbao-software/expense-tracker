@@ -11,6 +11,8 @@ here.
 
 ## [Unreleased]
 
+## [0.7.0] - 2026-12-21
+
 ### Added
 
 - **Income in the REST API.** A record in an income category is an income; it is
