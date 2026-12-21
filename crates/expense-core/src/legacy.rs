@@ -5,7 +5,8 @@
 //! by name against the account's own (the seeded defaults have the same names), so
 //! re-mapped ids keep every expense on the right category.
 
-use crate::store::{all_categories, atomic, count_expenses, is_legacy, put_setting, sql_err};
+use crate::model::Kind;
+use crate::store::{atomic, categories, count_expenses, is_legacy, put_setting, sql_err};
 use rusqlite::{params, Connection, OpenFlags};
 use std::collections::HashMap;
 use std::path::Path;
@@ -99,8 +100,25 @@ pub fn import_legacy(
             settings: 0,
         };
 
+        // A 0.1.0 file holds expenses only. Where one of its categories is named like
+        // a default income one ("Lương"), that category, still empty as the account
+        // has no records, moves to the expense side: matched as it was, it would turn
+        // old spending into income.
+        for c in categories(tx, user_id, Kind::Income)? {
+            if legacy_categories
+                .iter()
+                .any(|(_, name, ..)| *name == c.name)
+            {
+                tx.execute(
+                    "UPDATE categories SET kind = ?1 WHERE id = ?2",
+                    params![Kind::Expense, c.id],
+                )
+                .map_err(sql_err)?;
+            }
+        }
+
         // Old category id -> the account's category id.
-        let existing: HashMap<String, i64> = all_categories(tx, user_id)?
+        let existing: HashMap<String, i64> = categories(tx, user_id, Kind::Expense)?
             .into_iter()
             .map(|c| (c.name, c.id))
             .collect();
@@ -160,7 +178,7 @@ pub fn import_legacy(
 pub(crate) mod tests {
     use super::*;
     use crate::store::tests::{mem, user};
-    use crate::store::{all_categories, all_settings, create_user, month_data};
+    use crate::store::{all_settings, categories, create_user, month_data};
     use std::path::PathBuf;
     use std::sync::atomic::{AtomicUsize, Ordering};
 
@@ -255,7 +273,7 @@ pub(crate) mod tests {
         assert!(by_note.contains(&("2026-08-20".into(), "Ăn uống".into())));
         assert!(by_note.contains(&("2026-08-14".into(), "Đi lại".into())));
 
-        assert_eq!(all_categories(&conn, u).unwrap().len(), 8 + 1);
+        assert_eq!(categories(&conn, u, Kind::Expense).unwrap().len(), 8 + 1);
         let settings = all_settings(&conn, u).unwrap();
         assert_eq!(
             settings.get("reminder_time").map(String::as_str),
@@ -265,6 +283,31 @@ pub(crate) mod tests {
 
         // The source file is byte-for-byte unchanged.
         assert_eq!(std::fs::read(&path).unwrap(), before);
+        let _ = std::fs::remove_file(&path);
+    }
+
+    #[test]
+    fn old_spending_named_like_an_income_category_stays_spending() {
+        let path = legacy_fixture("luong");
+        Connection::open(&path)
+            .unwrap()
+            .execute_batch(
+                "INSERT INTO categories (id, name, icon, sort_order) VALUES (20, 'Lương', '🤑', 4);
+                 INSERT INTO expenses (amount_vnd, category_id, spent_on)
+                     VALUES (2000000, 20, '2026-08-25');",
+            )
+            .unwrap();
+        let conn = mem();
+        let u = user(&conn, "bao");
+        import_legacy(&conn, &path, u).unwrap();
+
+        assert_eq!(
+            month_data(&conn, u, 2026, 8).unwrap().month_total,
+            225_000 + 2_000_000
+        );
+        let income = categories(&conn, u, Kind::Income).unwrap();
+        assert!(income.iter().all(|c| c.name != "Lương"));
+        assert_eq!(income.len(), 3);
         let _ = std::fs::remove_file(&path);
     }
 

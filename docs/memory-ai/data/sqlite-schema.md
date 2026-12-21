@@ -4,16 +4,16 @@ category: data
 order: 1
 purpose: Every table, constraint, index and seed row of the server database, how a v0.1.0 file is recognised, and the schema version.
 status: active
-updated: 2026-12-10
+updated: 2026-12-17
 source: crates/expense-core/src/store.rs, crates/expense-core/src/audit.rs, crates/expense-core/src/model.rs:75-85, crates/expense-core/src/legacy.rs:167-187, crates/expense-server/src/cli.rs:91-100
 confidence: confirmed
 verified_at: 2026-11-24
-keywords: audit_log, access_tokens, idx_access_tokens_user, users, sessions, categories, expenses, settings, user_id, token_hash, expires_at, amount_vnd, spent_on, idx_expenses_user_day, idx_sessions_user, init_schema, SCHEMA_VERSION, user_version, is_legacy, server.db, SEED_CATEGORIES, COLLATE NOCASE, ON DELETE CASCADE
+keywords: audit_log, access_tokens, idx_access_tokens_user, users, sessions, categories, expenses, settings, user_id, token_hash, expires_at, amount_vnd, spent_on, idx_expenses_user_day, idx_sessions_user, init_schema, SCHEMA_VERSION, user_version, is_legacy, server.db, SEED_CATEGORIES, COLLATE NOCASE, ON DELETE CASCADE, kind, SEED_INCOME_CATEGORIES, add_income_side, back_up
 ---
 
 # SQLite Schema (Server, Multi-User)
 
-> Five tables in `server.db` — `users`, `sessions`, and per-user `categories`, `expenses`, `settings` — created idempotently on every open, plus the append-only `audit_log` (version 2) and `access_tokens` (version 3), stamped `PRAGMA user_version = 3`, with WAL journaling.
+> Five tables in `server.db` — `users`, `sessions`, and per-user `categories`, `expenses`, `settings` — created idempotently on every open, plus the append-only `audit_log` (version 2) and `access_tokens` (version 3), with `categories.kind` (version 4), stamped `PRAGMA user_version = 4`, with WAL journaling.
 
 ## Where the file lives
 
@@ -32,7 +32,9 @@ app has no database since 0.2.0.
    mới hơn của máy chủ …"*) — a newer server may have changed tables this one
    would misread;
 4. sets `journal_mode = WAL` (readers proceed during a write);
-5. runs `init_schema`.
+5. copies an older file to `server-v<old>-<stamp>.bak.db` beside it, and stops if
+   that fails — see [income-side](income-side.md);
+6. runs `init_schema`, all or nothing in one transaction.
 
 `is_legacy(conn)` is true when a `categories` table exists **without** a `user_id`
 column. An empty file or a server file is not legacy.
@@ -52,7 +54,8 @@ INTEGER NOT NULL (Unix seconds); `created_at`. Index `idx_sessions_user(user_id)
 
 **categories** — `id` PK AUTOINCREMENT; `user_id` → `users(id)` ON DELETE CASCADE;
 `name` TEXT NOT NULL; `icon` TEXT NOT NULL DEFAULT `''`; `sort_order` INTEGER NOT
-NULL DEFAULT 0; **UNIQUE (`user_id`, `name`)** — the same name is fine across users.
+NULL DEFAULT 0; `kind` TEXT NOT NULL DEFAULT `'expense'` CHECK (`expense` or
+`income`), the side of every record in it; **UNIQUE (`user_id`, `name`)** — the same name is fine across users.
 
 **expenses** — `id` PK AUTOINCREMENT; `user_id` → `users(id)` ON DELETE CASCADE;
 `amount_vnd` INTEGER NOT NULL CHECK (> 0); `category_id` → `categories(id)` (no ON
@@ -63,7 +66,7 @@ every read filters by owner and date.
 **settings** — `user_id` → `users(id)` ON DELETE CASCADE; `key` TEXT; `value` TEXT
 NOT NULL; PRIMARY KEY (`user_id`, `key`). Keys in use: [settings-store](settings-store.md).
 
-Then `PRAGMA user_version = SCHEMA_VERSION` (1). A v0.1.0 file has 0.
+Then `PRAGMA user_version = SCHEMA_VERSION` (4). A v0.1.0 file has 0.
 
 **audit_log** (version 2) — no foreign keys, append-only through two
 `RAISE(ABORT)` triggers; see [audit-log](audit-log.md).
@@ -94,7 +97,8 @@ CASCADE; `token_hash` TEXT NOT NULL UNIQUE (SHA-256 of the `qlct_…` secret);
 Per **account**, not per database: `create_user` inserts the user and the eight
 `SEED_CATEGORIES` (`model.rs`) in one transaction, `sort_order` = index:
 Ăn uống 🍜 · Đi lại 🛵 · Nhà ở 🏠 · Hóa đơn 🧾 · Sức khỏe 💊 · Mua sắm 🛍️ ·
-Giải trí 🎬 · Khác 📦. No settings are seeded; the reminder defaults are applied when
+Giải trí 🎬 · Khác 📦, then the four `SEED_INCOME_CATEGORIES`: Lương 💰 · Thưởng 🎁 ·
+Làm thêm 💼 · Thu khác 💵. No settings are seeded; the reminder defaults are applied when
 reading (see [settings-store](settings-store.md)).
 
 ## Migrations
@@ -104,6 +108,7 @@ reading (see [settings-store](settings-store.md)).
 | 1 (0.2.0) | the five tables | — |
 | 2 | `audit_log` + triggers | additive: `init_schema` creates them on open, then stamps 2 |
 | 3 | `access_tokens` | additive, same way; stamps 3. A 0.5.0 server refuses a v3 file |
+| 4 | `categories.kind`, income categories for every account | `ALTER TABLE … ADD COLUMN` with a default, after a backup copy; stamps 4. A 0.6.0 server refuses a v4 file |
 
 `open` reads `user_version` and refuses a **newer** file; an older one is upgraded
 by `init_schema`. 🟡 A 0.2.0 server (which never reads the version) will still

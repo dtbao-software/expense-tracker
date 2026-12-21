@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { ChevronLeft, ChevronRight, CircleAlert } from "lucide-react";
 import * as api from "@/lib/api";
-import type { Category, Expense, MonthData, User } from "@/lib/api";
+import type { Categories, Expense, Kind, MonthData, User } from "@/lib/api";
 import { addMonths, monthLabel, todayKey } from "@/lib/format";
 import { hashForView, selectionForMonth, viewFromHash, type View } from "@/lib/navigation";
 import Calendar from "@/components/Calendar";
@@ -18,7 +18,14 @@ import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 
-const EMPTY: MonthData = { expenses: [], dayTotals: {}, monthTotal: 0 };
+const EMPTY: MonthData = {
+  expenses: [],
+  dayTotals: {},
+  monthTotal: 0,
+  incomes: [],
+  incomeDayTotals: {},
+  incomeTotal: 0,
+};
 
 const VIEWS: View[] = ["calendar", "stats", "settings"];
 
@@ -103,9 +110,11 @@ function Shell({ user, onLoggedOut }: { user: User; onLoggedOut: () => void }) {
   const [year, setYear] = useState(now.getFullYear());
   const [month, setMonth] = useState(now.getMonth() + 1);
   const [selected, setSelected] = useState(todayKey());
-  const [categories, setCategories] = useState<Category[]>([]);
+  const [categories, setCategories] = useState<Categories>({ expense: [], income: [] });
   const [data, setData] = useState<MonthData>(EMPTY);
   const [previousTotal, setPreviousTotal] = useState(0);
+  /** The side the Stats tab shows; the chart and the comparison switch together. */
+  const [statsSide, setStatsSide] = useState<Kind>("expense");
   const [focusTick, setFocusTick] = useState(0);
   const [error, setError] = useState("");
   const [view, setView] = useState<View>(() => viewFromHash(window.location.hash));
@@ -118,10 +127,6 @@ function Shell({ user, onLoggedOut }: { user: User; onLoggedOut: () => void }) {
   const [restoring, setRestoring] = useState(false);
   /** The saved expense open in the entry form; null while the form adds new ones. */
   const [editing, setEditing] = useState<Expense | null>(null);
-
-  const reloadCategories = useCallback(async () => {
-    setCategories(await api.listCategories());
-  }, []);
 
   const reload = useCallback(async () => {
     try {
@@ -137,6 +142,12 @@ function Shell({ user, onLoggedOut }: { user: User; onLoggedOut: () => void }) {
       setError(api.errorText(e));
     }
   }, [year, month]);
+
+  /** A renamed or moved category changes the month too: its records carry its name and side. */
+  const reloadCategories = useCallback(async () => {
+    const [next] = await Promise.all([api.listCategories(), reload()]);
+    setCategories(next);
+  }, [reload]);
 
   useEffect(() => {
     void reload();
@@ -326,7 +337,10 @@ function Shell({ user, onLoggedOut }: { user: User; onLoggedOut: () => void }) {
   }
 
   // The deleted row leaves at once, even before the reload confirms it.
-  const dayExpenses = data.expenses.filter((e) => e.spentOn === selected && e.id !== removed?.expense.id);
+  // Both sides of the day in one list, newest first, the order each already has.
+  const dayRecords = [...data.expenses, ...data.incomes]
+    .filter((e) => e.spentOn === selected && e.id !== removed?.expense.id)
+    .sort((a, b) => b.id - a.id);
   const daysWithSpending = Object.keys(data.dayTotals).length;
 
   return (
@@ -370,6 +384,7 @@ function Shell({ user, onLoggedOut }: { user: User; onLoggedOut: () => void }) {
         <Card className="order-2 gap-4 min-[900px]:order-none min-[900px]:min-h-0">
           <MonthSummary
             monthTotal={data.monthTotal}
+            incomeTotal={data.incomeTotal}
             previousTotal={previousTotal}
             daysWithSpending={daysWithSpending}
           />
@@ -377,6 +392,7 @@ function Shell({ user, onLoggedOut }: { user: User; onLoggedOut: () => void }) {
             year={year}
             month={month}
             dayTotals={data.dayTotals}
+            incomeDayTotals={data.incomeDayTotals}
             selected={selected}
             onSelect={selectDay}
             direction={direction}
@@ -400,7 +416,7 @@ function Shell({ user, onLoggedOut }: { user: User; onLoggedOut: () => void }) {
           />
           <DayDetail
             dateKey={selected}
-            expenses={dayExpenses}
+            records={dayRecords}
             onDelete={removeExpense}
             onEdit={startEdit}
             editingId={editing?.id ?? null}
@@ -414,8 +430,8 @@ function Shell({ user, onLoggedOut }: { user: User; onLoggedOut: () => void }) {
       </TabsContent>
 
       <TabsContent value="stats" tabIndex={-1} className="min-[900px]:min-h-0 min-[900px]:flex-1 min-[900px]:overflow-y-auto">
-        <StatsView year={year} month={month} today={todayKey()}>
-          <MonthCompare year={year} month={month} today={todayKey()} />
+        <StatsView year={year} month={month} today={todayKey()} side={statsSide} onSideChange={setStatsSide}>
+          <MonthCompare year={year} month={month} today={todayKey()} side={statsSide} />
         </StatsView>
       </TabsContent>
 

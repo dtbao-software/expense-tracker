@@ -1,11 +1,11 @@
 # Expense Tracker (Quản lý chi tiêu)
 
-![version](https://img.shields.io/badge/version-0.6.0-1e40af)
+![version](https://img.shields.io/badge/version-0.7.0-1e40af)
 ![platform](https://img.shields.io/badge/platform-Windows%20%7C%20Linux%20%7C%20web-0078d4)
 ![built with](https://img.shields.io/badge/built%20with-Tauri%20v2%20%2B%20React%2019-24c8db)
 
 A personal expense tracker. A month calendar shows what was spent each day, an
-expense is logged in a few keystrokes, categories are yours to define, and the
+expense or an income is logged in a few keystrokes, categories are yours to define, and the
 desktop app reminds you at a time you choose if the day still has nothing in it.
 
 It comes in three parts, released together under one version:
@@ -44,11 +44,17 @@ The app is built to make logging fast. A typical expense needs no mouse:
 | `Ctrl+Alt+N` | Desktop app: opens the entry form from anywhere, even while the app is in the tray |
 | `50k`, `2tr` | Short amounts: `k` = nghìn, `tr` (or `m`) = triệu |
 | `Alt+1` … `Alt+9` | Picks a category (the numbers show while `Alt` is held) |
+| `+` / `-` | In the amount field: switches to income (Thu) / back to spending (Chi) |
 | `Enter` | Saves |
 | `Esc` | Clears the form; in the desktop app, on an empty form, hides the window to the tray |
 
 The date defaults to the day selected on the calendar (today when the form opens),
-and the category to the last one used. Only the amount is required.
+and the category to the last one used. Only the amount is required. The form is back
+on spending after every save.
+
+Which side a record is on follows its category. To move income that was logged under
+an expense category, open *Cài đặt* → *Loại chi tiêu*, edit the category and choose
+*Chuyển sang Thu*: everything in it moves, and the same button moves it back.
 
 If another program already owns `Ctrl+Alt+N`, the shortcut stays inactive; the tray
 menu's *Nhập khoản chi* and `Ctrl+N` inside the window still open the form. On Linux

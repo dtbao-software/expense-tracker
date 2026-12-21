@@ -4,11 +4,11 @@ category: behavior
 order: 12
 purpose: How a single-user v0.1.0 desktop database is copied into one server account, what is matched, skipped and refused.
 status: active
-updated: 2026-11-24
+updated: 2026-12-17
 source: crates/expense-core/src/legacy.rs, crates/expense-core/src/store.rs, crates/expense-server/src/cli.rs:71-80, crates/expense-server/src/cli.rs:167-177, docs/deploy/server.md
 confidence: confirmed
 verified_at: 2026-11-24
-keywords: import-db, import_legacy, ImportReport, is_legacy, DEVICE_SETTINGS, reminder_last_fired, categories_matched, categories_added, SQLITE_OPEN_READ_ONLY, v0.1.0, data.db
+keywords: import-db, import_legacy, ImportReport, is_legacy, DEVICE_SETTINGS, reminder_last_fired, categories_matched, categories_added, SQLITE_OPEN_READ_ONLY, v0.1.0, data.db, income category name clash
 ---
 
 # Importing a v0.1.0 data.db
@@ -36,6 +36,9 @@ file, pointing here.
 4. Read all categories (`sort_order, id`), expenses (by id, including
    `created_at`) and settings; close the source.
 5. In one transaction on the server DB:
+   - a still-empty default **income** category with the name of one in the file
+     ("Lương") first becomes an expense category: a v0.1.0 file holds spending only,
+     and matching it as it was would turn that spending into income;
    - **categories by name**: a name the account already has (the seeded defaults
      have the same names) maps to that category (`categories_matched`); any other
      name is inserted at the end of the account's order (`categories_added`);

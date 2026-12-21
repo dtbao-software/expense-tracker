@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { TrendingDown, TrendingUp } from "lucide-react";
 import * as api from "@/lib/api";
-import type { CategoryTotal } from "@/lib/api";
+import type { CategoryTotal, Kind } from "@/lib/api";
 import { categoryHue, formatVnd } from "@/lib/format";
-import { categoryRows, change, comparisonRanges, type ComparisonRanges, type DayRange } from "@/lib/stats";
+import { categoryRows, change, changeTone, comparisonRanges, type ComparisonRanges, type DayRange } from "@/lib/stats";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 
@@ -18,16 +18,18 @@ function span(r: DayRange) {
 
 /**
  * A change in words and colour together, never colour alone: "Tăng 50.000 ₫
- * (+12%)" in red when spending rose, "Giảm …" in green when it fell.
+ * (+12%)" in red when spending rose, "Giảm …" in green when it fell. For income
+ * the colours swap: earning more is the good news.
  */
-function Change({ now, before }: { now: number; before: number }) {
+function Change({ side, now, before }: { side: Kind; now: number; before: number }) {
   const { delta, percent } = change(now, before);
-  if (before === 0 && now === 0) return <Badge>Chưa chi</Badge>;
-  if (before === 0) return <Badge variant="up">Mới</Badge>;
+  if (before === 0 && now === 0) return <Badge>{side === "income" ? "Chưa thu" : "Chưa chi"}</Badge>;
+  const tone = changeTone(side, delta) ?? "neutral";
+  if (before === 0) return <Badge variant={tone}>Mới</Badge>;
   if (delta === 0) return <Badge>Bằng nhau</Badge>;
   const up = delta > 0;
   return (
-    <Badge variant={up ? "up" : "down"} className="money">
+    <Badge variant={tone} className="money">
       {up ? <TrendingUp /> : <TrendingDown />}
       {up ? "Tăng" : "Giảm"} {formatVnd(Math.abs(delta))}
       {percent !== null && ` (${up ? "+" : "−"}${Math.abs(percent)}%)`}
@@ -35,7 +37,19 @@ function Change({ now, before }: { now: number; before: number }) {
   );
 }
 
-function Line({ label, now, before, beforeLabel }: { label: string; now: number; before: number; beforeLabel: string }) {
+function Line({
+  side,
+  label,
+  now,
+  before,
+  beforeLabel,
+}: {
+  side: Kind;
+  label: string;
+  now: number;
+  before: number;
+  beforeLabel: string;
+}) {
   return (
     <div className="flex flex-wrap items-end justify-between gap-x-4 gap-y-1.5">
       <div className="min-w-0">
@@ -45,14 +59,16 @@ function Line({ label, now, before, beforeLabel }: { label: string; now: number;
           {beforeLabel}: {formatVnd(before)}
         </p>
       </div>
-      <Change now={now} before={before} />
+      <Change side={side} now={now} before={before} />
     </div>
   );
 }
 
+type Question = { side: Kind; ranges: ComparisonRanges };
+
 type Totals = {
-  /** The ranges these figures answer; figures for other ranges are never shown. */
-  for: ComparisonRanges;
+  /** The question these figures answer; figures for any other are never shown. */
+  for: Question;
   current: CategoryTotal[];
   previous: CategoryTotal[];
   previousSame: CategoryTotal[] | null;
@@ -63,32 +79,47 @@ type Totals = {
  * while this month is still running, the same days of last month (1st to today),
  * which is the fair comparison. Per category below, on that same basis.
  */
-export default function MonthCompare({ year, month, today }: { year: number; month: number; today: string }) {
-  const ranges = useMemo(() => comparisonRanges(year, month, today), [year, month, today]);
+export default function MonthCompare({
+  year,
+  month,
+  today,
+  side,
+}: {
+  year: number;
+  month: number;
+  today: string;
+  side: Kind;
+}) {
+  const question = useMemo<Question>(
+    () => ({ side, ranges: comparisonRanges(year, month, today) }),
+    [side, year, month, today],
+  );
+  const { ranges } = question;
   const [loadedTotals, setTotals] = useState<Totals | null>(null);
-  // Figures of another month are hidden from the first render after a change.
-  const totals = loadedTotals?.for === ranges ? loadedTotals : null;
+  // Figures of another month or side are hidden from the first render after a change.
+  const totals = loadedTotals?.for === question ? loadedTotals : null;
   const [error, setError] = useState("");
 
-  /** The ranges on screen now; an answer for older ones arrived too late. */
-  const latest = useRef(ranges);
-  latest.current = ranges;
+  /** The question on screen now; an answer to an older one arrived too late. */
+  const latest = useRef(question);
+  latest.current = question;
 
   const load = useCallback(async () => {
     try {
+      const { side, ranges } = question;
       const { current, previous, previousSame } = ranges;
       const [cur, prev, same] = await Promise.all([
-        api.categoryTotals(current.from, current.to),
-        api.categoryTotals(previous.from, previous.to),
-        previousSame ? api.categoryTotals(previousSame.from, previousSame.to) : Promise.resolve(null),
+        api.categoryTotals(side, current.from, current.to),
+        api.categoryTotals(side, previous.from, previous.to),
+        previousSame ? api.categoryTotals(side, previousSame.from, previousSame.to) : Promise.resolve(null),
       ]);
-      if (latest.current !== ranges) return;
-      setTotals({ for: ranges, current: cur, previous: prev, previousSame: same });
+      if (latest.current !== question) return;
+      setTotals({ for: question, current: cur, previous: prev, previousSame: same });
       setError("");
     } catch (e) {
-      if (latest.current === ranges) setError(api.errorText(e));
+      if (latest.current === question) setError(api.errorText(e));
     }
-  }, [ranges]);
+  }, [question]);
 
   useEffect(() => {
     void load();
@@ -127,6 +158,7 @@ export default function MonthCompare({ year, month, today }: { year: number; mon
           <div className="grid gap-4 sm:grid-cols-2">
             {totals.previousSame && (
               <Line
+                side={side}
                 label={`Cùng kỳ (${span(ranges.current)})`}
                 now={sum(totals.current)}
                 before={sum(totals.previousSame)}
@@ -134,6 +166,7 @@ export default function MonthCompare({ year, month, today }: { year: number; mon
               />
             )}
             <Line
+              side={side}
               label={ranges.inProgress ? "Tháng này tới hôm nay" : `Cả tháng ${month}`}
               now={sum(totals.current)}
               before={sum(totals.previous)}
@@ -144,7 +177,7 @@ export default function MonthCompare({ year, month, today }: { year: number; mon
           {rows.length > 0 && (
             <div className="border-t border-line pt-3">
               <p className="mb-1 text-xs font-medium text-ink-muted">
-                Theo loại chi tiêu{ranges.inProgress ? " (cùng kỳ)" : ""}
+                Theo {side === "income" ? "loại thu" : "loại chi tiêu"}{ranges.inProgress ? " (cùng kỳ)" : ""}
               </p>
               <ul className="-mx-2">
                 {rows.map((r) => (
@@ -162,7 +195,7 @@ export default function MonthCompare({ year, month, today }: { year: number; mon
                         {formatVnd(r.current)} · trước {formatVnd(r.previous)}
                       </span>
                     </span>
-                    <Change now={r.current} before={r.previous} />
+                    <Change side={side} now={r.current} before={r.previous} />
                   </li>
                 ))}
               </ul>

@@ -344,6 +344,7 @@ mod tests {
             category_icon: String::new(),
             spent_on: date.to_string(),
             note: String::new(),
+            kind: crate::model::Kind::Expense,
         }
     }
 

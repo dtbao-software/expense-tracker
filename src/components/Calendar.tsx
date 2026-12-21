@@ -4,7 +4,10 @@ import { cn } from "@/lib/utils";
 type Props = {
   year: number;
   month: number;
+  /** Spent per day. */
   dayTotals: Record<string, number>;
+  /** Received per day. */
+  incomeDayTotals: Record<string, number>;
   selected: string;
   onSelect: (key: string) => void;
   /**
@@ -17,9 +20,10 @@ type Props = {
 /**
  * Month grid, Monday first. Each day shows what was spent that day; the cell tint
  * scales with the amount relative to the busiest day of the month, so a heavy day
- * is visible before reading a single number.
+ * is visible before reading a single number. Income never tints: it sits beside the
+ * day number as its own small `+` figure, on the few days that have any.
  */
-export default function Calendar({ year, month, dayTotals, selected, onSelect, direction }: Props) {
+export default function Calendar({ year, month, dayTotals, incomeDayTotals, selected, onSelect, direction }: Props) {
   const total = daysInMonth(year, month);
   const blanks = leadingBlanks(year, month);
   const today = todayKey();
@@ -54,6 +58,7 @@ export default function Calendar({ year, month, dayTotals, selected, onSelect, d
           const day = i + 1;
           const key = keyFor(year, month, day);
           const amount = dayTotals[key] ?? 0;
+          const income = incomeDayTotals[key] ?? 0;
           const isToday = key === today;
           const isSelected = key === selected;
           // Keep the faintest tint readable rather than invisible; the ceiling keeps
@@ -65,28 +70,37 @@ export default function Calendar({ year, month, dayTotals, selected, onSelect, d
               key={key}
               type="button"
               onClick={() => onSelect(key)}
-              aria-label={`Ngày ${day}: ${amount > 0 ? formatVnd(amount) : "chưa có khoản chi"}`}
+              aria-label={`Ngày ${day}: ${amount > 0 ? `chi ${formatVnd(amount)}` : "chưa có khoản chi"}${income > 0 ? `, thu ${formatVnd(income)}` : ""}`}
               aria-current={isToday ? "date" : undefined}
               aria-pressed={isSelected}
               className={cn(
-                "press group flex cursor-pointer flex-col items-start justify-between rounded-xl p-1.5 text-left",
+                "press group flex cursor-pointer flex-col items-start justify-between rounded-xl p-1 text-left sm:p-1.5",
                 isSelected ? "ring-2 ring-primary" : "hover:ring-2 hover:ring-fill-strong",
                 amount === 0 && "hover:bg-fill",
               )}
               style={intensity > 0 ? { background: `rgba(var(--heat), ${intensity})` } : undefined}
             >
-              <span
-                className={cn(
-                  "flex size-6 items-center justify-center rounded-full text-sm",
-                  isToday && "bg-primary font-semibold text-on-primary",
-                  !isToday && amount > 0 && "font-medium text-ink",
-                  !isToday && amount === 0 && "text-ink-muted group-hover:text-ink",
+              <span className="flex w-full flex-col justify-between sm:flex-row sm:items-center">
+                <span
+                  className={cn(
+                    "flex size-6 shrink-0 items-center justify-center rounded-full text-sm",
+                    isToday && "bg-primary font-semibold text-on-primary",
+                    !isToday && amount > 0 && "font-medium text-ink",
+                    !isToday && amount === 0 && "text-ink-muted group-hover:text-ink",
+                  )}
+                >
+                  {day}
+                </span>
+                {income > 0 && (
+                  // Its own surface, so the green stays legible on the busiest day's tint. The
+                  // negative margins let `+1,25tr` fit the narrowest desktop cell.
+                  <span className="money self-end rounded-md bg-surface px-0.5 text-[10px] leading-4 font-semibold tracking-tight whitespace-nowrap text-accent sm:-mr-1 sm:-ml-1.5 sm:self-auto min-[1100px]:m-0 min-[1100px]:px-1 min-[1100px]:text-xs">
+                    +{compactVnd(income)}
+                  </span>
                 )}
-              >
-                {day}
               </span>
               {amount > 0 && (
-                <span className="money w-full truncate px-0.5 text-right text-sm font-semibold text-ink">
+                <span className="money w-full truncate text-right text-[11px] font-semibold tracking-tight text-ink sm:px-0.5 sm:text-sm sm:tracking-normal">
                   {compactVnd(amount)}
                 </span>
               )}

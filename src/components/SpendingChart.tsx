@@ -1,6 +1,6 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { compactVnd, formatVnd } from "@/lib/format";
-import { axisLabels, niceMax, periodLabel, type Bar } from "@/lib/stats";
+import { axisLabels, niceMax, periodLabel, type Bar, type Side } from "@/lib/stats";
 import { cn } from "@/lib/utils";
 
 /** Plot height; the axis labels sit outside it. */
@@ -16,15 +16,17 @@ type Props = {
   by: "day" | "month";
   /** Read by a screen reader before the values, e.g. "Chi theo ngày trong tháng". */
   label: string;
+  /** The side drawn: spending in blue, income in the green it has everywhere else. */
+  side: Side;
   busy?: boolean;
 };
 
 /**
- * Spending as bars over time, drawn in SVG at the container's real width so text
+ * One side of the book as bars over time, drawn in SVG at the container's real width so text
  * never stretches. Pointing at (or tapping) a bar shows its day and amount; with
  * the keyboard, the arrow keys walk the bars and Home/End jump to the ends.
  */
-export default function SpendingChart({ bars, by, label, busy }: Props) {
+export default function SpendingChart({ bars, by, label, side, busy }: Props) {
   const wrap = useRef<HTMLDivElement>(null);
   const [width, setWidth] = useState(0);
   const [active, setActive] = useState<number | null>(null);
@@ -120,7 +122,8 @@ export default function SpendingChart({ bars, by, label, busy }: Props) {
                 height={Math.max(1, base - y(b.total))}
                 rx={step - gap >= 6 ? 3 : 0}
                 className={cn(
-                  "fill-primary transition-opacity duration-150",
+                  "transition-opacity duration-150",
+                  side === "income" ? "fill-accent" : "fill-primary",
                   active !== null && active !== i && "opacity-35",
                 )}
               />
@@ -165,7 +168,7 @@ export default function SpendingChart({ bars, by, label, busy }: Props) {
         >
           <p className="whitespace-nowrap text-ink-muted">{periodLabel(picked.period)}</p>
           <p className="money mt-0.5 whitespace-nowrap font-semibold">
-            {picked.total > 0 ? formatVnd(picked.total) : "Không chi"}
+            {picked.total > 0 ? formatVnd(picked.total) : side === "income" ? "Không thu" : "Không chi"}
           </p>
         </div>
       )}

@@ -7,9 +7,11 @@
 
 use crate::model::{
     normalize_username, valid_date, AccessToken, Category, CategoryTotal, Expense, FrequentAmount,
-    MonthData, PeriodTotal, User, MAX_AMOUNT, MAX_RANGE_DAYS, SEED_CATEGORIES, TOKEN_LABEL_MAX,
+    Kind, MonthData, PeriodTotal, User, MAX_AMOUNT, MAX_RANGE_DAYS, SEED_CATEGORIES,
+    SEED_INCOME_CATEGORIES, TOKEN_LABEL_MAX,
 };
-use rusqlite::{params, Connection, OptionalExtension};
+use rusqlite::types::{FromSql, FromSqlError, FromSqlResult, ToSql, ToSqlOutput, ValueRef};
+use rusqlite::{params, Connection, OptionalExtension, Transaction, TransactionBehavior};
 use std::collections::BTreeMap;
 use std::path::Path;
 
@@ -20,11 +22,30 @@ use std::path::Path;
 ///   is upgraded by `init_schema` creating the table.
 /// - 3: `access_tokens`, personal tokens for the `/mcp` endpoint. Purely additive,
 ///   the same way.
-pub const SCHEMA_VERSION: i64 = 3;
+/// - 4: `categories.kind`, the income side. Existing categories become `expense`, no
+///   existing row is rewritten, and every account gets the default income
+///   categories. [`open`] leaves a backup beside the file first.
+pub const SCHEMA_VERSION: i64 = 4;
 
 /// Longest settings key / value the API accepts; settings are small preferences.
 pub const SETTING_KEY_MAX: usize = 64;
 pub const SETTING_VALUE_MAX: usize = 1024;
+
+impl ToSql for Kind {
+    fn to_sql(&self) -> rusqlite::Result<ToSqlOutput<'_>> {
+        Ok(self.as_str().into())
+    }
+}
+
+impl FromSql for Kind {
+    fn column_result(value: ValueRef<'_>) -> FromSqlResult<Self> {
+        match value.as_str()? {
+            "expense" => Ok(Kind::Expense),
+            "income" => Ok(Kind::Income),
+            _ => Err(FromSqlError::InvalidType),
+        }
+    }
+}
 
 pub(crate) fn sql_err(e: rusqlite::Error) -> String {
     format!("Lỗi cơ sở dữ liệu: {e}")
@@ -35,6 +56,10 @@ pub(crate) fn sql_err(e: rusqlite::Error) -> String {
 /// Refuses a v0.1.0 desktop `data.db`: its tables have no owner column, and
 /// silently adding the new tables beside them would strand the old rows. Such a
 /// file is brought over with `import-db` instead.
+///
+/// A file from an older server is upgraded in place, after [`back_up`] wrote a copy
+/// beside it: an older server refuses the upgraded file, so that copy is the way
+/// back. If the copy cannot be written, the file is left alone and this fails.
 pub fn open(path: &Path) -> Result<Connection, String> {
     let conn = Connection::open(path).map_err(|e| {
         format!(
@@ -60,11 +85,39 @@ pub fn open(path: &Path) -> Result<Connection, String> {
             path.display()
         ));
     }
+    // 0 is a file created just now: nothing to keep.
+    if version > 0 && version < SCHEMA_VERSION {
+        back_up(&conn, path, version)?;
+    }
     // WAL lets readers proceed while a write is in flight; harmless for one process.
     conn.pragma_update(None, "journal_mode", "WAL")
         .map_err(sql_err)?;
     init_schema(&conn).map_err(|e| format!("Không khởi tạo được cơ sở dữ liệu: {e}"))?;
     Ok(conn)
+}
+
+/// Write a complete copy of the database at `path`, still at schema `version`, to
+/// `<name>-v<version>-<local time>.bak.db` in the same folder.
+fn back_up(conn: &Connection, path: &Path, version: i64) -> Result<(), String> {
+    let stamp: String = conn
+        .query_row(
+            "SELECT strftime('%Y%m%d-%H%M%S', 'now', 'localtime')",
+            [],
+            |r| r.get(0),
+        )
+        .map_err(sql_err)?;
+    let stem = path.file_stem().unwrap_or_default().to_string_lossy();
+    let copy = path.with_file_name(format!("{stem}-v{version}-{stamp}.bak.db"));
+    // Unlike a file copy, this includes what is still only in the -wal file.
+    conn.execute("VACUUM INTO ?1", params![copy.to_string_lossy()])
+        .map_err(|e| {
+            format!(
+                "Không sao lưu được dữ liệu vào \"{}\" trước khi nâng cấp, nên chưa thay đổi gì. \
+                 Kiểm tra dung lượng đĩa và quyền ghi của thư mục. Chi tiết: {e}",
+                copy.display()
+            )
+        })?;
+    Ok(())
 }
 
 /// True for a file that already holds the single-user v0.1.0 schema.
@@ -85,10 +138,17 @@ pub fn is_legacy(conn: &Connection) -> rusqlite::Result<bool> {
     Ok(!has_owner)
 }
 
+/// Create what is missing and bring an older schema up to [`SCHEMA_VERSION`], all or
+/// nothing: a failure leaves the file at the version it had. Must not be called
+/// inside a transaction.
 pub fn init_schema(conn: &Connection) -> rusqlite::Result<()> {
-    conn.execute_batch(
-        "PRAGMA foreign_keys = ON;
-         CREATE TABLE IF NOT EXISTS users (
+    // SQLite ignores this pragma inside a transaction, so it comes first.
+    conn.pragma_update(None, "foreign_keys", "ON")?;
+    // Immediate: two processes opening an old file at once upgrade it one after the
+    // other, and the second finds the work done.
+    let tx = Transaction::new_unchecked(conn, TransactionBehavior::Immediate)?;
+    tx.execute_batch(
+        "CREATE TABLE IF NOT EXISTS users (
              id            INTEGER PRIMARY KEY AUTOINCREMENT,
              username      TEXT    NOT NULL UNIQUE COLLATE NOCASE,
              password_hash TEXT    NOT NULL,
@@ -117,6 +177,7 @@ pub fn init_schema(conn: &Connection) -> rusqlite::Result<()> {
              name       TEXT    NOT NULL,
              icon       TEXT    NOT NULL DEFAULT '',
              sort_order INTEGER NOT NULL DEFAULT 0,
+             kind       TEXT    NOT NULL DEFAULT 'expense' CHECK (kind IN ('expense', 'income')),
              UNIQUE (user_id, name)
          );
          CREATE TABLE IF NOT EXISTS expenses (
@@ -157,7 +218,41 @@ pub fn init_schema(conn: &Connection) -> rusqlite::Result<()> {
              SELECT RAISE(ABORT, 'Nhật ký thay đổi chỉ được ghi thêm, không xóa được.');
          END;",
     )?;
-    conn.pragma_update(None, "user_version", SCHEMA_VERSION)
+    add_income_side(&tx)?;
+    tx.pragma_update(None, "user_version", SCHEMA_VERSION)?;
+    tx.commit()
+}
+
+/// Version 4: give a `categories` table from before income existed its `kind`
+/// column, and every account the default income categories. Does nothing once the
+/// column is there, so an income category the user deletes never comes back.
+fn add_income_side(conn: &Connection) -> rusqlite::Result<()> {
+    let has_kind: bool = conn.query_row(
+        "SELECT EXISTS (SELECT 1 FROM pragma_table_info('categories') WHERE name = 'kind')",
+        [],
+        |r| r.get(0),
+    )?;
+    if has_kind {
+        return Ok(());
+    }
+    conn.execute_batch(
+        "ALTER TABLE categories ADD COLUMN
+             kind TEXT NOT NULL DEFAULT 'expense' CHECK (kind IN ('expense', 'income'));",
+    )?;
+    for (name, icon) in SEED_INCOME_CATEGORIES {
+        // An account may already use the name for an expense category: that one stays
+        // as it is (Settings can move it to the income side).
+        conn.execute(
+            "INSERT INTO categories (user_id, name, icon, sort_order, kind)
+             SELECT u.id, ?1, ?2,
+                    (SELECT COALESCE(MAX(sort_order), -1) + 1 FROM categories WHERE user_id = u.id),
+                    ?3
+             FROM users u
+             WHERE NOT EXISTS (SELECT 1 FROM categories WHERE user_id = u.id AND name = ?1)",
+            params![name, icon, Kind::Income],
+        )?;
+    }
+    Ok(())
 }
 
 /// Run `f` as one all-or-nothing unit. Built on a SQLite savepoint, so units nest:
@@ -222,10 +317,13 @@ pub fn create_user(
         )
         .map_err(|e| unique_or_sql_err(e, format!("Tài khoản \"{username}\" đã tồn tại.")))?;
         let user_id = tx.last_insert_rowid();
-        for (order, (name, icon)) in SEED_CATEGORIES.iter().enumerate() {
+        let expense = SEED_CATEGORIES.iter().map(|c| (c, Kind::Expense));
+        let income = SEED_INCOME_CATEGORIES.iter().map(|c| (c, Kind::Income));
+        for (order, ((name, icon), kind)) in expense.chain(income).enumerate() {
             tx.execute(
-                "INSERT INTO categories (user_id, name, icon, sort_order) VALUES (?1, ?2, ?3, ?4)",
-                params![user_id, name, icon, order as i64],
+                "INSERT INTO categories (user_id, name, icon, sort_order, kind)
+                 VALUES (?1, ?2, ?3, ?4, ?5)",
+                params![user_id, name, icon, order as i64, kind],
             )
             .map_err(sql_err)?;
         }
@@ -503,7 +601,7 @@ fn check_expense(
         ));
     }
     if !category_belongs(conn, user_id, category_id)? {
-        return Err("Loại chi tiêu không tồn tại.".to_string());
+        return Err("Loại không tồn tại.".to_string());
     }
     Ok(())
 }
@@ -553,24 +651,29 @@ pub fn update_expense(
 /// An edit of an expense that does not exist, or is not the caller's.
 pub const MISSING_EDIT: &str = "Không tìm thấy khoản chi cần sửa.";
 
-/// One expense of `user_id` with its category; another user's id reads as absent.
+/// Reads the columns `e.id, e.amount_vnd, e.category_id, c.name, c.icon, e.spent_on,
+/// e.note, c.kind`, in that order.
+fn expense_from_row(r: &rusqlite::Row<'_>) -> rusqlite::Result<Expense> {
+    Ok(Expense {
+        id: r.get(0)?,
+        amount: r.get(1)?,
+        category_id: r.get(2)?,
+        category_name: r.get(3)?,
+        category_icon: r.get(4)?,
+        spent_on: r.get(5)?,
+        note: r.get(6)?,
+        kind: r.get(7)?,
+    })
+}
+
+/// One record of `user_id` with its category, of either side; another user's id reads as absent.
 pub fn expense_by_id(conn: &Connection, user_id: i64, id: i64) -> Result<Option<Expense>, String> {
     conn.query_row(
-        "SELECT e.id, e.amount_vnd, e.category_id, c.name, c.icon, e.spent_on, e.note
+        "SELECT e.id, e.amount_vnd, e.category_id, c.name, c.icon, e.spent_on, e.note, c.kind
          FROM expenses e JOIN categories c ON c.id = e.category_id
          WHERE e.id = ?1 AND e.user_id = ?2",
         params![id, user_id],
-        |r| {
-            Ok(Expense {
-                id: r.get(0)?,
-                amount: r.get(1)?,
-                category_id: r.get(2)?,
-                category_name: r.get(3)?,
-                category_icon: r.get(4)?,
-                spent_on: r.get(5)?,
-                note: r.get(6)?,
-            })
-        },
+        expense_from_row,
     )
     .optional()
     .map_err(sql_err)
@@ -589,7 +692,7 @@ pub fn remove_expense(conn: &Connection, user_id: i64, id: i64) -> Result<(), St
     Ok(())
 }
 
-/// Every expense of `year`-`month` plus the per-day and month totals.
+/// Every record of `year`-`month`, each side on its own, plus per-day and month totals.
 pub fn month_data(
     conn: &Connection,
     user_id: i64,
@@ -603,41 +706,43 @@ pub fn month_data(
 
     let mut stmt = conn
         .prepare(
-            "SELECT e.id, e.amount_vnd, e.category_id, c.name, c.icon, e.spent_on, e.note
+            "SELECT e.id, e.amount_vnd, e.category_id, c.name, c.icon, e.spent_on, e.note, c.kind
              FROM expenses e JOIN categories c ON c.id = e.category_id
              WHERE e.user_id = ?1 AND substr(e.spent_on, 1, 7) = ?2
              ORDER BY e.spent_on DESC, e.id DESC",
         )
         .map_err(sql_err)?;
     let rows = stmt
-        .query_map(params![user_id, prefix], |r| {
-            Ok(Expense {
-                id: r.get(0)?,
-                amount: r.get(1)?,
-                category_id: r.get(2)?,
-                category_name: r.get(3)?,
-                category_icon: r.get(4)?,
-                spent_on: r.get(5)?,
-                note: r.get(6)?,
-            })
-        })
+        .query_map(params![user_id, prefix], expense_from_row)
         .map_err(sql_err)?;
 
-    let mut expenses = Vec::new();
-    let mut day_totals: BTreeMap<String, i64> = BTreeMap::new();
-    let mut month_total = 0i64;
+    let mut data = MonthData {
+        expenses: Vec::new(),
+        day_totals: BTreeMap::new(),
+        month_total: 0,
+        incomes: Vec::new(),
+        income_day_totals: BTreeMap::new(),
+        income_total: 0,
+    };
     for row in rows {
         let e = row.map_err(sql_err)?;
-        month_total += e.amount;
+        let (records, day_totals, total) = match e.kind {
+            Kind::Expense => (
+                &mut data.expenses,
+                &mut data.day_totals,
+                &mut data.month_total,
+            ),
+            Kind::Income => (
+                &mut data.incomes,
+                &mut data.income_day_totals,
+                &mut data.income_total,
+            ),
+        };
+        *total += e.amount;
         *day_totals.entry(e.spent_on.clone()).or_insert(0) += e.amount;
-        expenses.push(e);
+        records.push(e);
     }
-
-    Ok(MonthData {
-        expenses,
-        day_totals,
-        month_total,
-    })
+    Ok(data)
 }
 
 // --- ranges -------------------------------------------------------------------
@@ -665,19 +770,21 @@ fn range_days(conn: &Connection, from: &str, to: &str) -> Result<i64, String> {
 fn period_totals(
     conn: &Connection,
     user_id: i64,
+    kind: Kind,
     from: &str,
     to: &str,
     period_len: usize,
 ) -> Result<Vec<PeriodTotal>, String> {
     let mut stmt = conn
         .prepare(
-            "SELECT substr(spent_on, 1, ?4) AS period, SUM(amount_vnd) FROM expenses
-             WHERE user_id = ?1 AND spent_on BETWEEN ?2 AND ?3
+            "SELECT substr(e.spent_on, 1, ?4) AS period, SUM(e.amount_vnd)
+             FROM expenses e JOIN categories c ON c.id = e.category_id
+             WHERE e.user_id = ?1 AND e.spent_on BETWEEN ?2 AND ?3 AND c.kind = ?5
              GROUP BY period ORDER BY period",
         )
         .map_err(sql_err)?;
     let rows = stmt
-        .query_map(params![user_id, from, to, period_len as i64], |r| {
+        .query_map(params![user_id, from, to, period_len as i64, kind], |r| {
             Ok(PeriodTotal {
                 period: r.get(0)?,
                 total: r.get(1)?,
@@ -687,18 +794,19 @@ fn period_totals(
     rows.collect::<rusqlite::Result<Vec<_>>>().map_err(sql_err)
 }
 
-/// The expenses from `from` to `to` (both included, at most [`MAX_RANGE_DAYS`]),
+/// The records of one side from `from` to `to` (both included, at most [`MAX_RANGE_DAYS`]),
 /// oldest first.
 pub fn expenses_between(
     conn: &Connection,
     user_id: i64,
+    kind: Kind,
     from: &str,
     to: &str,
 ) -> Result<Vec<Expense>, String> {
     if range_days(conn, from, to)? > MAX_RANGE_DAYS {
         return Err(format!("Khoảng ngày dài quá {MAX_RANGE_DAYS} ngày."));
     }
-    expenses_in_range(conn, user_id, from, to)
+    expenses_in_range(conn, user_id, kind, from, to)
 }
 
 /// [`expenses_between`] without the length cap, for callers that bound the range
@@ -706,65 +814,59 @@ pub fn expenses_between(
 pub fn expenses_in_range(
     conn: &Connection,
     user_id: i64,
+    kind: Kind,
     from: &str,
     to: &str,
 ) -> Result<Vec<Expense>, String> {
     range_days(conn, from, to)?;
     let mut stmt = conn
         .prepare(
-            "SELECT e.id, e.amount_vnd, e.category_id, c.name, c.icon, e.spent_on, e.note
+            "SELECT e.id, e.amount_vnd, e.category_id, c.name, c.icon, e.spent_on, e.note, c.kind
              FROM expenses e JOIN categories c ON c.id = e.category_id
-             WHERE e.user_id = ?1 AND e.spent_on BETWEEN ?2 AND ?3
+             WHERE e.user_id = ?1 AND e.spent_on BETWEEN ?2 AND ?3 AND c.kind = ?4
              ORDER BY e.spent_on, e.id",
         )
         .map_err(sql_err)?;
     let rows = stmt
-        .query_map(params![user_id, from, to], |r| {
-            Ok(Expense {
-                id: r.get(0)?,
-                amount: r.get(1)?,
-                category_id: r.get(2)?,
-                category_name: r.get(3)?,
-                category_icon: r.get(4)?,
-                spent_on: r.get(5)?,
-                note: r.get(6)?,
-            })
-        })
+        .query_map(params![user_id, from, to, kind], expense_from_row)
         .map_err(sql_err)?;
     rows.collect::<rusqlite::Result<Vec<_>>>().map_err(sql_err)
 }
 
-/// Total per day from `from` to `to` (both included, at most [`MAX_RANGE_DAYS`]),
-/// oldest first. Days with nothing spent are absent; the chart fills them with 0.
+/// Total of one side per day from `from` to `to` (both included, at most [`MAX_RANGE_DAYS`]),
+/// oldest first. Days with none are absent; the chart fills them with 0.
 pub fn day_totals_between(
     conn: &Connection,
     user_id: i64,
+    kind: Kind,
     from: &str,
     to: &str,
 ) -> Result<Vec<PeriodTotal>, String> {
     if range_days(conn, from, to)? > MAX_RANGE_DAYS {
         return Err(format!("Khoảng ngày dài quá {MAX_RANGE_DAYS} ngày."));
     }
-    period_totals(conn, user_id, from, to, 10)
+    period_totals(conn, user_id, kind, from, to, 10)
 }
 
-/// Total per month (`YYYY-MM`) of the expenses from `from` to `to` (both included),
-/// oldest first. Months with nothing spent are absent.
+/// Total of one side per month (`YYYY-MM`) from `from` to `to` (both included),
+/// oldest first. Months with none are absent.
 pub fn month_totals_between(
     conn: &Connection,
     user_id: i64,
+    kind: Kind,
     from: &str,
     to: &str,
 ) -> Result<Vec<PeriodTotal>, String> {
     range_days(conn, from, to)?;
-    period_totals(conn, user_id, from, to, 7)
+    period_totals(conn, user_id, kind, from, to, 7)
 }
 
-/// Total per category from `from` to `to` (both included), largest first.
-/// Categories with nothing spent are absent.
+/// Total per category of one side from `from` to `to` (both included), largest first.
+/// Categories with none are absent.
 pub fn category_totals_between(
     conn: &Connection,
     user_id: i64,
+    kind: Kind,
     from: &str,
     to: &str,
 ) -> Result<Vec<CategoryTotal>, String> {
@@ -773,12 +875,12 @@ pub fn category_totals_between(
         .prepare(
             "SELECT c.id, c.name, c.icon, SUM(e.amount_vnd) AS total
              FROM expenses e JOIN categories c ON c.id = e.category_id
-             WHERE e.user_id = ?1 AND e.spent_on BETWEEN ?2 AND ?3
+             WHERE e.user_id = ?1 AND e.spent_on BETWEEN ?2 AND ?3 AND c.kind = ?4
              GROUP BY c.id ORDER BY total DESC, c.sort_order, c.id",
         )
         .map_err(sql_err)?;
     let rows = stmt
-        .query_map(params![user_id, from, to], |r| {
+        .query_map(params![user_id, from, to, kind], |r| {
             Ok(CategoryTotal {
                 category_id: r.get(0)?,
                 category_name: r.get(1)?,
@@ -790,7 +892,8 @@ pub fn category_totals_between(
     rows.collect::<rusqlite::Result<Vec<_>>>().map_err(sql_err)
 }
 
-/// Total spent on one day — the reminder's "did I log anything today?".
+/// Total spent on one day — the reminder's "did I log anything today?". Income does
+/// not count: a salary is no sign that the day's spending was logged.
 pub fn day_total(conn: &Connection, user_id: i64, spent_on: &str) -> Result<i64, String> {
     if !valid_date(spent_on) {
         return Err(format!(
@@ -798,7 +901,9 @@ pub fn day_total(conn: &Connection, user_id: i64, spent_on: &str) -> Result<i64,
         ));
     }
     conn.query_row(
-        "SELECT COALESCE(SUM(amount_vnd), 0) FROM expenses WHERE user_id = ?1 AND spent_on = ?2",
+        "SELECT COALESCE(SUM(e.amount_vnd), 0)
+         FROM expenses e JOIN categories c ON c.id = e.category_id
+         WHERE e.user_id = ?1 AND e.spent_on = ?2 AND c.kind = 'expense'",
         params![user_id, spent_on],
         |r| r.get(0),
     )
@@ -812,7 +917,7 @@ pub const FREQUENT_WINDOW_DAYS: i64 = 60;
 /// Most suggestions the entry form shows.
 pub const FREQUENT_LIMIT: i64 = 10;
 
-/// The (amount, category) pairs `user_id` logged at least `FREQUENT_MIN_COUNT`
+/// The (amount, expense category) pairs `user_id` logged at least `FREQUENT_MIN_COUNT`
 /// times with a day in the `FREQUENT_WINDOW_DAYS` days up to `today`: most frequent
 /// first, ties broken by the most recently saved. At most `FREQUENT_LIMIT`.
 pub fn frequent_amounts(
@@ -828,12 +933,13 @@ pub fn frequent_amounts(
     let window_start = format!("-{} days", FREQUENT_WINDOW_DAYS - 1);
     let mut stmt = conn
         .prepare(
-            "SELECT amount_vnd, category_id, COUNT(*) AS n
-             FROM expenses
-             WHERE user_id = ?1 AND spent_on BETWEEN date(?2, ?3) AND ?2
-             GROUP BY amount_vnd, category_id
+            "SELECT e.amount_vnd, e.category_id, COUNT(*) AS n
+             FROM expenses e JOIN categories c ON c.id = e.category_id
+             WHERE e.user_id = ?1 AND e.spent_on BETWEEN date(?2, ?3) AND ?2
+                   AND c.kind = 'expense'
+             GROUP BY e.amount_vnd, e.category_id
              HAVING n >= ?4
-             ORDER BY n DESC, MAX(id) DESC
+             ORDER BY n DESC, MAX(e.id) DESC
              LIMIT ?5",
         )
         .map_err(sql_err)?;
@@ -869,6 +975,7 @@ pub fn frequent_amounts_now(
     frequent_amounts(conn, user_id, &today)
 }
 
+/// How many records `user_id` has, of either side.
 pub fn count_expenses(conn: &Connection, user_id: i64) -> Result<i64, String> {
     conn.query_row(
         "SELECT COUNT(*) FROM expenses WHERE user_id = ?1",
@@ -880,22 +987,26 @@ pub fn count_expenses(conn: &Connection, user_id: i64) -> Result<i64, String> {
 
 // --- categories -------------------------------------------------------------
 
-pub fn all_categories(conn: &Connection, user_id: i64) -> Result<Vec<Category>, String> {
+fn category_from_row(r: &rusqlite::Row<'_>) -> rusqlite::Result<Category> {
+    Ok(Category {
+        id: r.get(0)?,
+        name: r.get(1)?,
+        icon: r.get(2)?,
+        sort_order: r.get(3)?,
+        kind: r.get(4)?,
+    })
+}
+
+/// The categories of one side, in display order.
+pub fn categories(conn: &Connection, user_id: i64, kind: Kind) -> Result<Vec<Category>, String> {
     let mut stmt = conn
         .prepare(
-            "SELECT id, name, icon, sort_order FROM categories
-             WHERE user_id = ?1 ORDER BY sort_order, id",
+            "SELECT id, name, icon, sort_order, kind FROM categories
+             WHERE user_id = ?1 AND kind = ?2 ORDER BY sort_order, id",
         )
         .map_err(sql_err)?;
     let rows = stmt
-        .query_map(params![user_id], |r| {
-            Ok(Category {
-                id: r.get(0)?,
-                name: r.get(1)?,
-                icon: r.get(2)?,
-                sort_order: r.get(3)?,
-            })
-        })
+        .query_map(params![user_id, kind], category_from_row)
         .map_err(sql_err)?;
     rows.collect::<rusqlite::Result<Vec<_>>>().map_err(sql_err)
 }
@@ -907,16 +1018,9 @@ pub fn category_by_id(
     id: i64,
 ) -> Result<Option<Category>, String> {
     conn.query_row(
-        "SELECT id, name, icon, sort_order FROM categories WHERE id = ?1 AND user_id = ?2",
+        "SELECT id, name, icon, sort_order, kind FROM categories WHERE id = ?1 AND user_id = ?2",
         params![id, user_id],
-        |r| {
-            Ok(Category {
-                id: r.get(0)?,
-                name: r.get(1)?,
-                icon: r.get(2)?,
-                sort_order: r.get(3)?,
-            })
-        },
+        category_from_row,
     )
     .optional()
     .map_err(sql_err)
@@ -927,10 +1031,11 @@ pub fn insert_category(
     user_id: i64,
     name: &str,
     icon: &str,
+    kind: Kind,
 ) -> Result<i64, String> {
     let name = name.trim();
     if name.is_empty() {
-        return Err("Tên loại chi tiêu không được để trống.".to_string());
+        return Err(BLANK_CATEGORY.to_string());
     }
     let next: i64 = conn
         .query_row(
@@ -940,11 +1045,41 @@ pub fn insert_category(
         )
         .map_err(sql_err)?;
     conn.execute(
-        "INSERT INTO categories (user_id, name, icon, sort_order) VALUES (?1, ?2, ?3, ?4)",
-        params![user_id, name, icon.trim(), next],
+        "INSERT INTO categories (user_id, name, icon, sort_order, kind)
+         VALUES (?1, ?2, ?3, ?4, ?5)",
+        params![user_id, name, icon.trim(), next, kind],
     )
-    .map_err(|e| unique_or_sql_err(e, duplicate_category(name)))?;
+    .map_err(|e| category_name_err(conn, user_id, name, e))?;
     Ok(conn.last_insert_rowid())
+}
+
+/// Put a category, and with it every record in it, on side `kind`. The records
+/// themselves are not written. Returns how many there are.
+pub fn set_category_kind(
+    conn: &Connection,
+    user_id: i64,
+    id: i64,
+    kind: Kind,
+) -> Result<i64, String> {
+    let n = conn
+        .execute(
+            "UPDATE categories SET kind = ?1 WHERE id = ?2 AND user_id = ?3",
+            params![kind, id, user_id],
+        )
+        .map_err(sql_err)?;
+    if n == 0 {
+        return Err("Không tìm thấy loại cần sửa.".to_string());
+    }
+    records_in_category(conn, user_id, id)
+}
+
+fn records_in_category(conn: &Connection, user_id: i64, id: i64) -> Result<i64, String> {
+    conn.query_row(
+        "SELECT COUNT(*) FROM expenses WHERE category_id = ?1 AND user_id = ?2",
+        params![id, user_id],
+        |r| r.get(0),
+    )
+    .map_err(sql_err)
 }
 
 pub fn rename_category(
@@ -956,37 +1091,32 @@ pub fn rename_category(
 ) -> Result<(), String> {
     let name = name.trim();
     if name.is_empty() {
-        return Err("Tên loại chi tiêu không được để trống.".to_string());
+        return Err(BLANK_CATEGORY.to_string());
     }
     let n = conn
         .execute(
             "UPDATE categories SET name = ?1, icon = ?2 WHERE id = ?3 AND user_id = ?4",
             params![name, icon.trim(), id, user_id],
         )
-        .map_err(|e| unique_or_sql_err(e, duplicate_category(name)))?;
+        .map_err(|e| category_name_err(conn, user_id, name, e))?;
     if n == 0 {
-        return Err("Không tìm thấy loại chi tiêu cần sửa.".to_string());
+        return Err("Không tìm thấy loại cần sửa.".to_string());
     }
     Ok(())
 }
 
-/// Refuses while expenses still reference the category — deleting it would take
+/// Refuses while records still reference the category — deleting it would take
 /// the user's records with it.
 pub fn remove_category(conn: &Connection, user_id: i64, id: i64) -> Result<(), String> {
-    if !category_belongs(conn, user_id, id)? {
-        return Err("Không tìm thấy loại chi tiêu cần xóa.".to_string());
-    }
-    let used: i64 = conn
-        .query_row(
-            "SELECT COUNT(*) FROM expenses WHERE category_id = ?1 AND user_id = ?2",
-            params![id, user_id],
-            |r| r.get(0),
-        )
-        .map_err(sql_err)?;
+    let Some(category) = category_by_id(conn, user_id, id)? else {
+        return Err("Không tìm thấy loại cần xóa.".to_string());
+    };
+    let used = records_in_category(conn, user_id, id)?;
     if used > 0 {
         return Err(format!(
-            "Không thể xóa: còn {used} khoản chi thuộc loại này. \
-             Hãy xóa hoặc đổi loại cho các khoản đó trước."
+            "Không thể xóa: còn {used} {} thuộc loại này. \
+             Hãy xóa hoặc đổi loại cho các khoản đó trước.",
+            category.kind.record_noun()
         ));
     }
     conn.execute(
@@ -997,8 +1127,21 @@ pub fn remove_category(conn: &Connection, user_id: i64, id: i64) -> Result<(), S
     Ok(())
 }
 
-fn duplicate_category(name: &str) -> String {
-    format!("Loại chi tiêu \"{name}\" đã tồn tại.")
+const BLANK_CATEGORY: &str = "Tên loại không được để trống.";
+
+/// The refusal for a taken name says which side has it: names are unique across
+/// both, and the form the user is looking at lists only one.
+fn category_name_err(conn: &Connection, user_id: i64, name: &str, e: rusqlite::Error) -> String {
+    let taken: Option<Kind> = conn
+        .query_row(
+            "SELECT kind FROM categories WHERE user_id = ?1 AND name = ?2",
+            params![user_id, name],
+            |r| r.get(0),
+        )
+        .optional()
+        .unwrap_or_default();
+    let noun = taken.unwrap_or(Kind::Expense).category_noun();
+    unique_or_sql_err(e, format!("{noun} \"{name}\" đã tồn tại."))
 }
 
 /// A UNIQUE violation means the name is taken. Matched on SQLite's extended result
@@ -1074,7 +1217,7 @@ pub(crate) mod tests {
     }
 
     pub(crate) fn category_id(conn: &Connection, user_id: i64, name: &str) -> i64 {
-        all_categories(conn, user_id)
+        categories(conn, user_id, Kind::Expense)
             .unwrap()
             .into_iter()
             .find(|c| c.name == name)
@@ -1089,13 +1232,13 @@ pub(crate) mod tests {
         let conn = mem();
         let a = user(&conn, "a");
         assert_eq!(
-            all_categories(&conn, a).unwrap().len(),
+            categories(&conn, a, Kind::Expense).unwrap().len(),
             SEED_CATEGORIES.len()
         );
         // Re-running the schema init must not duplicate anything.
         init_schema(&conn).unwrap();
         assert_eq!(
-            all_categories(&conn, a).unwrap().len(),
+            categories(&conn, a, Kind::Expense).unwrap().len(),
             SEED_CATEGORIES.len()
         );
     }
@@ -1138,7 +1281,7 @@ pub(crate) mod tests {
         let b_food = category_id(&conn, b, "Ăn uống");
         insert_expense(&conn, b, 999, b_food, "2026-02-01", "").unwrap();
 
-        let days = day_totals_between(&conn, a, "2026-01-31", "2026-03-31").unwrap();
+        let days = day_totals_between(&conn, a, Kind::Expense, "2026-01-31", "2026-03-31").unwrap();
         let pairs: Vec<(&str, i64)> = days.iter().map(|p| (p.period.as_str(), p.total)).collect();
         assert_eq!(
             pairs,
@@ -1149,7 +1292,8 @@ pub(crate) mod tests {
             ]
         );
 
-        let months = month_totals_between(&conn, a, "2026-01-01", "2026-03-31").unwrap();
+        let months =
+            month_totals_between(&conn, a, Kind::Expense, "2026-01-01", "2026-03-31").unwrap();
         let pairs: Vec<(&str, i64)> = months
             .iter()
             .map(|p| (p.period.as_str(), p.total))
@@ -1163,7 +1307,8 @@ pub(crate) mod tests {
             ]
         );
 
-        let cats = category_totals_between(&conn, a, "2026-02-01", "2026-03-31").unwrap();
+        let cats =
+            category_totals_between(&conn, a, Kind::Expense, "2026-02-01", "2026-03-31").unwrap();
         let pairs: Vec<(&str, i64)> = cats
             .iter()
             .map(|c| (c.category_name.as_str(), c.total))
@@ -1172,29 +1317,34 @@ pub(crate) mod tests {
 
         // One day, both ends included.
         assert_eq!(
-            day_totals_between(&conn, a, "2026-02-01", "2026-02-01").unwrap()[0].total,
+            day_totals_between(&conn, a, Kind::Expense, "2026-02-01", "2026-02-01").unwrap()[0]
+                .total,
             25_000
         );
         // A leap year fits, one more day does not.
-        assert!(day_totals_between(&conn, a, "2028-01-01", "2028-12-31").is_ok());
-        assert!(day_totals_between(&conn, a, "2026-01-01", "2027-01-02")
-            .unwrap_err()
-            .contains("366"));
+        assert!(day_totals_between(&conn, a, Kind::Expense, "2028-01-01", "2028-12-31").is_ok());
+        assert!(
+            day_totals_between(&conn, a, Kind::Expense, "2026-01-01", "2027-01-02")
+                .unwrap_err()
+                .contains("366")
+        );
         // The rows themselves, oldest first, only the owner's.
-        let rows = expenses_between(&conn, a, "2026-02-01", "2026-02-01").unwrap();
+        let rows = expenses_between(&conn, a, Kind::Expense, "2026-02-01", "2026-02-01").unwrap();
         assert_eq!(
             rows.iter().map(|e| e.amount).collect::<Vec<_>>(),
             [20_000, 5_000]
         );
-        assert!(expenses_between(&conn, a, "2026-01-01", "2027-01-02").is_err());
+        assert!(expenses_between(&conn, a, Kind::Expense, "2026-01-01", "2027-01-02").is_err());
         // Months and categories take any length.
-        assert!(month_totals_between(&conn, a, "2020-01-01", "2026-12-31").is_ok());
+        assert!(month_totals_between(&conn, a, Kind::Expense, "2020-01-01", "2026-12-31").is_ok());
         // Bad or reversed ranges.
-        assert!(day_totals_between(&conn, a, "2026-02-30", "2026-03-01")
-            .unwrap_err()
-            .contains("không hợp lệ"));
         assert!(
-            category_totals_between(&conn, a, "2026-03-01", "2026-02-01")
+            day_totals_between(&conn, a, Kind::Expense, "2026-02-30", "2026-03-01")
+                .unwrap_err()
+                .contains("không hợp lệ")
+        );
+        assert!(
+            category_totals_between(&conn, a, Kind::Expense, "2026-03-01", "2026-02-01")
                 .unwrap_err()
                 .contains("ở sau")
         );
@@ -1240,7 +1390,7 @@ pub(crate) mod tests {
     fn renaming_onto_an_existing_name_reports_the_duplicate() {
         let conn = mem();
         let u = user(&conn, "a");
-        let id = insert_category(&conn, u, "Cà phê", "☕").unwrap();
+        let id = insert_category(&conn, u, "Cà phê", "☕", Kind::Expense).unwrap();
         let err = rename_category(&conn, u, id, "Ăn uống", "").unwrap_err();
         assert!(err.contains("đã tồn tại"), "unexpected message: {err}");
     }
@@ -1255,14 +1405,14 @@ pub(crate) mod tests {
         let err = remove_category(&conn, u, food).unwrap_err();
         assert!(err.contains("Không thể xóa"), "unexpected message: {err}");
         assert_eq!(
-            all_categories(&conn, u).unwrap().len(),
+            categories(&conn, u, Kind::Expense).unwrap().len(),
             SEED_CATEGORIES.len()
         );
 
         remove_expense(&conn, u, id).unwrap();
         remove_category(&conn, u, food).unwrap();
         assert_eq!(
-            all_categories(&conn, u).unwrap().len(),
+            categories(&conn, u, Kind::Expense).unwrap().len(),
             SEED_CATEGORIES.len() - 1
         );
     }
@@ -1271,14 +1421,14 @@ pub(crate) mod tests {
     fn category_names_are_unique_and_not_blank() {
         let conn = mem();
         let u = user(&conn, "a");
-        assert!(insert_category(&conn, u, "  ", "").is_err());
-        insert_category(&conn, u, "Cà phê", "☕").unwrap();
-        let err = insert_category(&conn, u, "Cà phê", "☕").unwrap_err();
+        assert!(insert_category(&conn, u, "  ", "", Kind::Expense).is_err());
+        insert_category(&conn, u, "Cà phê", "☕", Kind::Expense).unwrap();
+        let err = insert_category(&conn, u, "Cà phê", "☕", Kind::Expense).unwrap_err();
         assert!(err.contains("đã tồn tại"), "unexpected message: {err}");
 
         let id = category_id(&conn, u, "Cà phê");
         rename_category(&conn, u, id, "Cafe sáng", "☕").unwrap();
-        assert!(all_categories(&conn, u)
+        assert!(categories(&conn, u, Kind::Expense)
             .unwrap()
             .iter()
             .any(|c| c.name == "Cafe sáng"));
@@ -1315,7 +1465,7 @@ pub(crate) mod tests {
         assert!(month_data(&conn, b, 2026, 8).unwrap().expenses.is_empty());
         assert_eq!(day_total(&conn, b, "2026-08-14").unwrap(), 0);
         assert!(all_settings(&conn, b).unwrap().is_empty());
-        assert!(all_categories(&conn, b)
+        assert!(categories(&conn, b, Kind::Expense)
             .unwrap()
             .iter()
             .all(|c| c.id != a_food));
@@ -1337,7 +1487,7 @@ pub(crate) mod tests {
         // A's data is intact.
         assert_eq!(month_data(&conn, a, 2026, 8).unwrap().month_total, 50_000);
         assert_eq!(
-            all_categories(&conn, a).unwrap().len(),
+            categories(&conn, a, Kind::Expense).unwrap().len(),
             SEED_CATEGORIES.len()
         );
     }
@@ -1347,8 +1497,8 @@ pub(crate) mod tests {
         let conn = mem();
         let a = user(&conn, "a");
         let b = user(&conn, "b");
-        insert_category(&conn, a, "Cà phê", "☕").unwrap();
-        insert_category(&conn, b, "Cà phê", "☕").unwrap();
+        insert_category(&conn, a, "Cà phê", "☕", Kind::Expense).unwrap();
+        insert_category(&conn, b, "Cà phê", "☕", Kind::Expense).unwrap();
     }
 
     // --- users and sessions ---
@@ -1511,20 +1661,45 @@ pub(crate) mod tests {
         );
     }
 
-    fn temp_db(tag: &str) -> std::path::PathBuf {
-        let path = std::env::temp_dir().join(format!(
-            "expense-core-store-{tag}-{}.db",
-            std::process::id()
-        ));
-        let _ = std::fs::remove_file(&path);
-        path
+    /// A database path in a folder of its own, so what `open` writes beside the
+    /// database (WAL files, the backup before an upgrade) is removed with it.
+    struct TempDb {
+        dir: std::path::PathBuf,
+        path: std::path::PathBuf,
+    }
+
+    impl Drop for TempDb {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.dir);
+        }
+    }
+
+    impl TempDb {
+        fn backups(&self) -> Vec<std::path::PathBuf> {
+            std::fs::read_dir(&self.dir)
+                .unwrap()
+                .map(|e| e.unwrap().path())
+                .filter(|p| p.to_string_lossy().ends_with(".bak.db"))
+                .collect()
+        }
+    }
+
+    fn temp_db(tag: &str) -> TempDb {
+        let dir =
+            std::env::temp_dir().join(format!("expense-core-store-{tag}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        TempDb {
+            path: dir.join("server.db"),
+            dir,
+        }
     }
 
     #[test]
     fn a_version_1_file_gains_the_log_and_is_stamped_current() {
-        let path = temp_db("v1");
+        let db = temp_db("v1");
         {
-            let conn = open(&path).unwrap();
+            let conn = open(&db.path).unwrap();
             user(&conn, "an");
             // What a 0.2.0 server left behind: no log table, version 1.
             conn.execute_batch(
@@ -1533,7 +1708,7 @@ pub(crate) mod tests {
             )
             .unwrap();
         }
-        let conn = open(&path).unwrap();
+        let conn = open(&db.path).unwrap();
         let version: i64 = conn
             .query_row("PRAGMA user_version", [], |r| r.get(0))
             .unwrap();
@@ -1544,14 +1719,13 @@ pub(crate) mod tests {
         assert_eq!(rows, 0);
         assert_eq!(count_users(&conn).unwrap(), 1);
         drop(conn);
-        let _ = std::fs::remove_file(&path);
     }
 
     #[test]
     fn a_version_2_file_gains_access_tokens_and_keeps_its_rows() {
-        let path = temp_db("v2");
+        let db = temp_db("v2");
         {
-            let conn = open(&path).unwrap();
+            let conn = open(&db.path).unwrap();
             let u = user(&conn, "an");
             let food = category_id(&conn, u, "Ăn uống");
             insert_expense(&conn, u, 50_000, food, "2026-11-24", "").unwrap();
@@ -1559,33 +1733,329 @@ pub(crate) mod tests {
             conn.execute_batch("DROP TABLE access_tokens; PRAGMA user_version = 2;")
                 .unwrap();
         }
-        let conn = open(&path).unwrap();
+        let conn = open(&db.path).unwrap();
         let version: i64 = conn
             .query_row("PRAGMA user_version", [], |r| r.get(0))
             .unwrap();
-        assert_eq!(version, 3);
-        assert_eq!(SCHEMA_VERSION, 3);
+        assert_eq!(version, SCHEMA_VERSION);
         let u = user_by_name(&conn, "an").unwrap().unwrap().user.id;
         assert_eq!(count_expenses(&conn, u).unwrap(), 1);
         assert!(list_access_tokens(&conn, u).unwrap().is_empty());
         drop(conn);
-        let _ = std::fs::remove_file(&path);
     }
 
     #[test]
     fn open_refuses_a_file_from_a_newer_server() {
-        let path = temp_db("v3");
+        let db = temp_db("newer");
         {
-            let conn = open(&path).unwrap();
+            let conn = open(&db.path).unwrap();
             conn.pragma_update(None, "user_version", SCHEMA_VERSION + 1)
                 .unwrap();
         }
-        let err = open(&path).unwrap_err();
+        let err = open(&db.path).unwrap_err();
         assert!(
             err.contains("phiên bản mới hơn"),
             "unexpected message: {err}"
         );
-        let _ = std::fs::remove_file(&path);
+    }
+
+    /// The schema exactly as the 0.6.0 server released it (version 3), frozen here so
+    /// a later change to `init_schema` cannot quietly change what is being upgraded.
+    const V3_SCHEMA: &str = "
+        CREATE TABLE users (
+             id            INTEGER PRIMARY KEY AUTOINCREMENT,
+             username      TEXT    NOT NULL UNIQUE COLLATE NOCASE,
+             password_hash TEXT    NOT NULL,
+             is_admin      INTEGER NOT NULL DEFAULT 0,
+             created_at    TEXT    NOT NULL DEFAULT (datetime('now','localtime'))
+         );
+         CREATE TABLE sessions (
+             token_hash TEXT    PRIMARY KEY,
+             user_id    INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+             expires_at INTEGER NOT NULL,
+             created_at TEXT    NOT NULL DEFAULT (datetime('now','localtime'))
+         );
+         CREATE INDEX idx_sessions_user ON sessions(user_id);
+         CREATE TABLE access_tokens (
+             id           INTEGER PRIMARY KEY AUTOINCREMENT,
+             user_id      INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+             token_hash   TEXT    NOT NULL UNIQUE,
+             label        TEXT    NOT NULL,
+             created_at   TEXT    NOT NULL DEFAULT (datetime('now','localtime')),
+             last_used_at TEXT
+         );
+         CREATE INDEX idx_access_tokens_user ON access_tokens(user_id);
+         CREATE TABLE categories (
+             id         INTEGER PRIMARY KEY AUTOINCREMENT,
+             user_id    INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+             name       TEXT    NOT NULL,
+             icon       TEXT    NOT NULL DEFAULT '',
+             sort_order INTEGER NOT NULL DEFAULT 0,
+             UNIQUE (user_id, name)
+         );
+         CREATE TABLE expenses (
+             id          INTEGER PRIMARY KEY AUTOINCREMENT,
+             user_id     INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+             amount_vnd  INTEGER NOT NULL CHECK (amount_vnd > 0),
+             category_id INTEGER NOT NULL REFERENCES categories(id),
+             spent_on    TEXT    NOT NULL,
+             note        TEXT    NOT NULL DEFAULT '',
+             created_at  TEXT    NOT NULL DEFAULT (datetime('now','localtime'))
+         );
+         CREATE INDEX idx_expenses_user_day ON expenses(user_id, spent_on);
+         CREATE TABLE settings (
+             user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+             key     TEXT    NOT NULL,
+             value   TEXT    NOT NULL,
+             PRIMARY KEY (user_id, key)
+         );
+         CREATE TABLE audit_log (
+             id         INTEGER PRIMARY KEY AUTOINCREMENT,
+             at         TEXT    NOT NULL DEFAULT (datetime('now','localtime')),
+             actor_id   INTEGER,
+             actor_name TEXT    NOT NULL,
+             owner_id   INTEGER,
+             owner_name TEXT,
+             action     TEXT    NOT NULL,
+             summary    TEXT    NOT NULL,
+             via        TEXT    NOT NULL
+         );
+         CREATE TRIGGER audit_log_no_update BEFORE UPDATE ON audit_log
+         BEGIN
+             SELECT RAISE(ABORT, 'Nhật ký thay đổi chỉ được ghi thêm, không sửa được.');
+         END;
+         CREATE TRIGGER audit_log_no_delete BEFORE DELETE ON audit_log
+         BEGIN
+             SELECT RAISE(ABORT, 'Nhật ký thay đổi chỉ được ghi thêm, không xóa được.');
+         END;
+         PRAGMA user_version = 3;";
+
+    /// Two accounts with records. `binh` already logs pay under a category named
+    /// like one of the income seeds.
+    const V3_ROWS: &str = "
+        INSERT INTO users (id, username, password_hash, is_admin, created_at) VALUES
+            (1, 'an', 'hash-a', 1, '2026-11-01 08:00:00'),
+            (2, 'binh', 'hash-b', 0, '2026-11-02 08:00:00');
+        INSERT INTO categories (id, user_id, name, icon, sort_order) VALUES
+            (1, 1, 'Ăn uống', '🍜', 0), (2, 1, 'Đi lại', '🛵', 1),
+            (3, 2, 'Ăn uống', '🍜', 0), (4, 2, 'Lương', '🤑', 1);
+        INSERT INTO expenses (id, user_id, amount_vnd, category_id, spent_on, note, created_at) VALUES
+            (1, 1, 50000, 1, '2026-11-24', 'trưa', '2026-11-24 12:00:00'),
+            (2, 1, 50000, 1, '2026-11-25', '', '2026-11-25 12:00:00'),
+            (3, 1, 50000, 1, '2026-12-01', '', '2026-12-01 12:00:00'),
+            (4, 1, 30000, 2, '2026-12-01', 'xe', '2026-12-01 18:00:00'),
+            (5, 2, 15000000, 4, '2026-12-05', 'lương tháng 11', '2026-12-05 09:00:00'),
+            (6, 2, 45000, 3, '2026-12-05', '', '2026-12-05 12:00:00');
+        INSERT INTO settings (user_id, key, value) VALUES
+            (1, 'reminder_time', '20:30'), (2, 'last_category_id', '4');
+        INSERT INTO audit_log (at, actor_id, actor_name, owner_id, owner_name, action, summary, via)
+            VALUES ('2026-11-24 12:00:00', 1, 'an', 1, 'an', 'expense.add', 'Thêm khoản chi', 'api');";
+
+    fn v3_file(tag: &str) -> TempDb {
+        let db = temp_db(tag);
+        let conn = Connection::open(&db.path).unwrap();
+        conn.execute_batch(V3_SCHEMA).unwrap();
+        conn.execute_batch(V3_ROWS).unwrap();
+        db
+    }
+
+    /// Every row of the version-3 columns of every data table, as text.
+    fn v3_rows(conn: &Connection) -> Vec<String> {
+        let mut out = Vec::new();
+        for (table, columns) in [
+            ("users", "id, username, password_hash, is_admin, created_at"),
+            ("categories", "id, user_id, name, icon, sort_order"),
+            (
+                "expenses",
+                "id, user_id, amount_vnd, category_id, spent_on, note, created_at",
+            ),
+            ("settings", "user_id, key, value"),
+            (
+                "audit_log",
+                "id, at, actor_name, owner_name, action, summary, via",
+            ),
+        ] {
+            let sql =
+                format!("SELECT '{table}|' || concat_ws('|', {columns}) FROM {table} ORDER BY 1");
+            let mut stmt = conn.prepare(&sql).unwrap();
+            let rows = stmt.query_map([], |r| r.get::<_, String>(0)).unwrap();
+            out.extend(rows.map(|r| r.unwrap()));
+        }
+        out
+    }
+
+    fn version(conn: &Connection) -> i64 {
+        conn.query_row("PRAGMA user_version", [], |r| r.get(0))
+            .unwrap()
+    }
+
+    fn names(list: &[Category]) -> Vec<&str> {
+        list.iter().map(|c| c.name.as_str()).collect()
+    }
+
+    #[test]
+    fn a_version_3_file_keeps_every_row_and_every_total() {
+        let db = v3_file("v3-keep");
+        let before = v3_rows(&Connection::open(&db.path).unwrap());
+
+        let conn = open(&db.path).unwrap();
+        assert_eq!(version(&conn), 4);
+
+        let after = v3_rows(&conn);
+        for row in &before {
+            assert!(after.contains(row), "lost or changed: {row}");
+        }
+        // Only income categories were added, nothing else.
+        let added: Vec<&String> = after.iter().filter(|r| !before.contains(r)).collect();
+        assert!(
+            added.iter().all(|r| r.starts_with("categories|")),
+            "unexpected rows: {added:?}"
+        );
+        // Four for `an`; `binh` already has a "Lương", which stays an expense one.
+        assert_eq!(added.len(), 4 + 3);
+
+        assert_eq!(
+            names(&categories(&conn, 1, Kind::Expense).unwrap()),
+            ["Ăn uống", "Đi lại"]
+        );
+        assert_eq!(
+            names(&categories(&conn, 1, Kind::Income).unwrap()),
+            ["Lương", "Thưởng", "Làm thêm", "Thu khác"]
+        );
+        assert_eq!(
+            names(&categories(&conn, 2, Kind::Expense).unwrap()),
+            ["Ăn uống", "Lương"]
+        );
+        assert_eq!(
+            names(&categories(&conn, 2, Kind::Income).unwrap()),
+            ["Thưởng", "Làm thêm", "Thu khác"]
+        );
+
+        // Figures worked out by hand from the literal rows above.
+        let dec = month_data(&conn, 1, 2026, 12).unwrap();
+        assert_eq!((dec.month_total, dec.expenses.len()), (80_000, 2));
+        assert_eq!(month_data(&conn, 1, 2026, 11).unwrap().month_total, 100_000);
+        assert_eq!(
+            month_data(&conn, 2, 2026, 12).unwrap().month_total,
+            15_045_000
+        );
+        assert_eq!(day_total(&conn, 2, "2026-12-05").unwrap(), 15_045_000);
+        assert_eq!(
+            frequent_amounts(&conn, 1, "2026-12-10").unwrap(),
+            [FrequentAmount {
+                amount: 50_000,
+                category_id: 1,
+                count: 3
+            }]
+        );
+        let months =
+            month_totals_between(&conn, 1, Kind::Expense, "2026-11-01", "2026-12-31").unwrap();
+        let months: Vec<(&str, i64)> = months.iter().map(|m| (&m.period[..], m.total)).collect();
+        assert_eq!(months, [("2026-11", 100_000), ("2026-12", 80_000)]);
+    }
+
+    #[test]
+    fn the_upgrade_leaves_a_version_3_backup_beside_the_file() {
+        let db = v3_file("v3-backup");
+        let before = v3_rows(&Connection::open(&db.path).unwrap());
+        drop(open(&db.path).unwrap());
+
+        let backups = db.backups();
+        assert_eq!(backups.len(), 1, "{backups:?}");
+        let name = backups[0].file_name().unwrap().to_string_lossy();
+        assert!(name.starts_with("server-v3-"), "{name}");
+        let copy = Connection::open(&backups[0]).unwrap();
+        assert_eq!(version(&copy), 3);
+        assert_eq!(v3_rows(&copy), before);
+
+        // An up-to-date file, and a brand-new one, are not backed up.
+        drop(open(&db.path).unwrap());
+        assert_eq!(db.backups().len(), 1);
+        let fresh = temp_db("fresh");
+        drop(open(&fresh.path).unwrap());
+        assert!(fresh.backups().is_empty());
+    }
+
+    #[test]
+    fn income_categories_are_seeded_once_so_a_deleted_one_stays_deleted() {
+        let db = v3_file("v3-once");
+        {
+            let conn = open(&db.path).unwrap();
+            let bonus = categories(&conn, 1, Kind::Income).unwrap()[1].id;
+            remove_category(&conn, 1, bonus).unwrap();
+        }
+        let conn = open(&db.path).unwrap();
+        assert_eq!(
+            names(&categories(&conn, 1, Kind::Income).unwrap()),
+            ["Lương", "Làm thêm", "Thu khác"]
+        );
+    }
+
+    #[test]
+    fn a_failed_upgrade_leaves_the_version_3_file_as_it_was() {
+        let db = v3_file("v3-fail");
+        let before = {
+            let conn = Connection::open(&db.path).unwrap();
+            // Fails in the middle: after the column is added, while seeding.
+            conn.execute_batch(
+                "CREATE TRIGGER boom BEFORE INSERT ON categories
+                 WHEN NEW.name = 'Thưởng' BEGIN SELECT RAISE(ABORT, 'boom'); END;",
+            )
+            .unwrap();
+            v3_rows(&conn)
+        };
+        let err = open(&db.path).unwrap_err();
+        assert!(err.contains("boom"), "unexpected message: {err}");
+
+        let conn = Connection::open(&db.path).unwrap();
+        assert_eq!(version(&conn), 3);
+        assert_eq!(v3_rows(&conn), before);
+        let has_kind: bool = conn
+            .query_row(
+                "SELECT EXISTS (SELECT 1 FROM pragma_table_info('categories') WHERE name = 'kind')",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert!(!has_kind);
+    }
+
+    #[test]
+    fn income_never_enters_an_expense_figure() {
+        let conn = mem();
+        let u = user(&conn, "a");
+        let food = category_id(&conn, u, "Ăn uống");
+        let pay = categories(&conn, u, Kind::Income).unwrap()[0].id;
+        insert_expense(&conn, u, 50_000, food, "2026-12-01", "").unwrap();
+        for day in ["2026-12-01", "2026-12-02", "2026-12-03"] {
+            insert_expense(&conn, u, 15_000_000, pay, day, "").unwrap();
+        }
+
+        let m = month_data(&conn, u, 2026, 12).unwrap();
+        assert_eq!((m.month_total, m.expenses.len()), (50_000, 1));
+        assert_eq!(m.day_totals.len(), 1);
+        assert_eq!(day_total(&conn, u, "2026-12-01").unwrap(), 50_000);
+        assert_eq!(day_total(&conn, u, "2026-12-02").unwrap(), 0);
+        assert!(frequent_amounts(&conn, u, "2026-12-10").unwrap().is_empty());
+
+        let (from, to) = ("2026-12-01", "2026-12-31");
+        for (kind, total) in [(Kind::Expense, 50_000), (Kind::Income, 45_000_000)] {
+            let sum = |t: Vec<PeriodTotal>| t.iter().map(|p| p.total).sum::<i64>();
+            assert_eq!(
+                sum(day_totals_between(&conn, u, kind, from, to).unwrap()),
+                total
+            );
+            assert_eq!(
+                sum(month_totals_between(&conn, u, kind, from, to).unwrap()),
+                total
+            );
+            let by_category = category_totals_between(&conn, u, kind, from, to).unwrap();
+            assert_eq!(by_category.len(), 1);
+            assert_eq!(by_category[0].total, total);
+            let records = expenses_between(&conn, u, kind, from, to).unwrap();
+            assert!(records.iter().all(|e| e.kind == kind));
+            assert_eq!(records.iter().map(|e| e.amount).sum::<i64>(), total);
+        }
     }
 
     #[test]

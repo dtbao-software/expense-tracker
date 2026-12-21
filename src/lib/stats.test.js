@@ -159,3 +159,19 @@ test("per-category rows join both months, biggest change first", async () => {
     ],
   );
 });
+
+test("a rise is good news for income and bad news for spending", async () => {
+  const { changeTone } = await import("./stats.ts");
+  assert.equal(changeTone("expense", 50), "bad");
+  assert.equal(changeTone("expense", -50), "good");
+  assert.equal(changeTone("income", 50), "good");
+  assert.equal(changeTone("income", -50), "bad");
+  assert.equal(changeTone("income", 0), null);
+  assert.equal(changeTone("expense", 0), null);
+});
+
+test("the range caption names its side", async () => {
+  const { rangeDescription } = await import("./stats.ts");
+  assert.equal(rangeDescription("expense", "1m"), "Chi theo ngày trong tháng");
+  assert.equal(rangeDescription("income", "year"), "Thu theo tháng trong 12 tháng");
+});

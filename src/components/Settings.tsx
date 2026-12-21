@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { CircleAlert, CircleCheck, Clock, X } from "lucide-react";
 import * as api from "@/lib/api";
-import type { Category, User } from "@/lib/api";
+import type { Categories, Category, Kind, User } from "@/lib/api";
 import { categoryHue } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { openPicker, openPickerOnKey } from "@/lib/picker";
@@ -17,6 +17,7 @@ import { KEY_DAY, KEY_ENABLED, reminderDay } from "@/lib/statement-reminder";
 import Downloads from "./Downloads";
 import Footer from "./Footer";
 import { Section, SwitchRow } from "./Section";
+import SideSwitch from "./SideSwitch";
 import UndoLine from "./UndoLine";
 
 /** How long a completion message stays in the banner. */
@@ -31,19 +32,29 @@ const RESTORED_MS = 1600;
 /** A category deleted a moment ago, while it can still be brought back. */
 type RemovedCategory = { category: Category; index: number; viaKeyboard: boolean };
 
+/** What the category card says on each side. */
+const SIDE: Record<Kind, { category: string; record: string; name: string; other: Kind }> = {
+  expense: { category: "loại chi tiêu", record: "khoản chi", name: "Chi", other: "income" },
+  income: { category: "loại thu", record: "khoản thu", name: "Thu", other: "expense" },
+};
+
 /** "Windows" on Windows; the desktop app also ships for Linux. */
 const SYSTEM_NAME = /Windows/i.test(navigator.userAgent) ? "Windows" : "máy tính";
 
 type Props = {
-  categories: Category[];
-  /** Ask the app shell to reload categories after a change. */
+  categories: Categories;
+  /** Ask the app shell to reload categories, and the month they label, after a change. */
   onCategoriesChanged: () => Promise<void>;
   /** The signed-in account. */
   user: User;
   onLoggedOut: () => void;
 };
 
-export default function Settings({ categories, onCategoriesChanged, user, onLoggedOut }: Props) {
+export default function Settings({ categories: allCategories, onCategoriesChanged, user, onLoggedOut }: Props) {
+  /** The side whose categories are listed; a new one is added to it. */
+  const [kind, setKind] = useState<Kind>("expense");
+  const categories = allCategories[kind];
+  const side = SIDE[kind];
   const [newName, setNewName] = useState("");
   const [newIcon, setNewIcon] = useState("");
   const [editing, setEditing] = useState<number | null>(null);
@@ -198,11 +209,11 @@ export default function Settings({ categories, onCategoriesChanged, user, onLogg
     // "Thêm" is disabled while the name is blank; this only guards a stray Enter.
     if (!newName.trim()) return;
     try {
-      await api.addCategory(newName, categoryIcon(newIcon));
+      await api.addCategory(newName, categoryIcon(newIcon), kind);
       setNewName("");
       setNewIcon("");
       await onCategoriesChanged();
-      announce("Đã thêm loại chi tiêu.");
+      announce(`Đã thêm ${side.category}.`);
     } catch (err) {
       report(err);
     }
@@ -218,7 +229,29 @@ export default function Settings({ categories, onCategoriesChanged, user, onLogg
       await api.updateCategory(id, editName, categoryIcon(editIcon));
       closeEdit(id);
       await onCategoriesChanged();
-      announce("Đã cập nhật loại chi tiêu.");
+      announce(`Đã cập nhật ${side.category}.`);
+    } catch (e) {
+      report(e);
+    }
+  }
+
+  /**
+   * Moves the category with everything logged in it to the other side, for pay that
+   * was logged as an expense category. No dialog: nothing is lost, and the list
+   * follows the category there, where the same button brings it back.
+   */
+  async function moveSide(c: Category) {
+    const to = side.other;
+    const name = editName.trim() || c.name;
+    const icon = categoryIcon(editIcon);
+    try {
+      await api.updateCategory(c.id, name, icon, to);
+      // Reloaded before the list switches: the row must be there to take the focus.
+      await onCategoriesChanged();
+      setKind(to);
+      closeEdit(c.id);
+      setRestoredId(c.id);
+      announce(`Đã chuyển ${icon} ${name} và mọi khoản trong đó sang ${SIDE[to].name}.`);
     } catch (e) {
       report(e);
     }
@@ -243,17 +276,17 @@ export default function Settings({ categories, onCategoriesChanged, user, onLogg
   }
 
   /**
-   * Only a category with no expenses can be deleted, so adding it again with the
+   * Only a category with no records can be deleted, so adding it again with the
    * same name and icon loses nothing; it comes back at the end of the list, where
    * its row flashes. No banner: one would push the whole list down under the
    * pointer that just pressed "Hoàn tác".
    */
   async function undoRemove() {
     if (removed === null) return;
-    const { name, icon } = removed.category;
+    const { name, icon, kind: removedKind } = removed.category;
     setRestoring(true);
     try {
-      const id = await api.addCategory(name, icon);
+      const id = await api.addCategory(name, icon, removedKind);
       setRemoved(null);
       await onCategoriesChanged();
       setRestoredId(id);
@@ -275,7 +308,7 @@ export default function Settings({ categories, onCategoriesChanged, user, onLogg
       {editing === c.id ? (
         // A real form: Enter saves, Esc cancels, like any native editor.
         <form
-          className="flex min-w-0 flex-1 items-center gap-2.5"
+          className="flex min-w-0 flex-1 flex-wrap items-center gap-2.5"
           onSubmit={(e) => {
             e.preventDefault();
             void saveEdit(c.id);
@@ -296,8 +329,8 @@ export default function Settings({ categories, onCategoriesChanged, user, onLogg
           <Input
             value={editName}
             onChange={(e) => setEditName(e.target.value)}
-            aria-label="Tên loại chi tiêu"
-            className="h-8 flex-1"
+            aria-label={`Tên ${side.category}`}
+            className="h-8 min-w-24 flex-1"
             autoFocus
           />
           <Button type="submit" size="xs" disabled={!editName.trim()}>
@@ -306,6 +339,12 @@ export default function Settings({ categories, onCategoriesChanged, user, onLogg
           <Button variant="secondary" size="xs" onClick={() => closeEdit(c.id)}>
             Hủy
           </Button>
+          <div className="flex basis-full flex-wrap items-center gap-x-2.5 gap-y-1 text-xs text-ink-muted">
+            <Button variant="secondary" size="xs" onClick={() => void moveSide(c)}>
+              Chuyển sang {SIDE[side.other].name}
+            </Button>
+            cùng mọi {side.record} đã ghi trong loại này
+          </div>
         </form>
       ) : (
         <>
@@ -346,7 +385,7 @@ export default function Settings({ categories, onCategoriesChanged, user, onLogg
       )}
     </li>
   ));
-  if (removed) {
+  if (removed && removed.category.kind === kind) {
     const c = removed.category;
     rows.splice(
       Math.min(removed.index, rows.length),
@@ -393,9 +432,18 @@ export default function Settings({ categories, onCategoriesChanged, user, onLogg
           browser gets one column. */}
       <div className="grid grid-cols-1 items-start gap-4 min-[900px]:grid-cols-[minmax(0,1fr)_minmax(320px,380px)]">
         <Section
-          title="Loại chi tiêu"
-          hint="Tự thêm, đổi tên hoặc xóa loại. Không xóa được loại đang có khoản chi."
+          title={kind === "income" ? "Loại thu" : "Loại chi tiêu"}
+          hint={`Tự thêm, đổi tên hoặc xóa loại. Không xóa được loại đang có ${side.record}.`}
         >
+          <SideSwitch
+            value={kind}
+            onChange={(next) => {
+              setEditing(null);
+              setKind(next);
+            }}
+            label="Danh sách loại"
+            className="mb-2"
+          />
           <ul className="-mx-2">{rows}</ul>
 
           <form onSubmit={addCategory} className="mt-3 flex gap-2">
@@ -412,7 +460,7 @@ export default function Settings({ categories, onCategoriesChanged, user, onLogg
             <Input
               value={newName}
               onChange={(e) => setNewName(e.target.value)}
-              placeholder="Tên loại chi tiêu mới"
+              placeholder={`Tên ${side.category} mới`}
               aria-label="Tên loại mới"
               className="flex-1"
             />

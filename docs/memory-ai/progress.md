@@ -1,6 +1,6 @@
 ---
 title: Progress
-updated: 2026-12-10
+updated: 2026-12-17
 ---
 
 # Progress
@@ -8,6 +8,13 @@ updated: 2026-12-10
 > Current delivery state — what works, what's left, known issues. Update at every checkpoint (feature shipped, milestone, direction change).
 
 ## What works
+
+**On `developing` after v0.6.0 (`d7fd28a`..`b248944`, 2026-12-17, unreleased):** income
+beside spending — entry form, calendar, day list, stats, Settings, REST and MCP; schema 4
+with an automatic backup before the upgrade. Verified: fmt, clippy, all cargo tests,
+`pnpm test` 67/67, `pnpm build`; a 0.6.0-made database read identically after the
+upgrade and after a rollback; browser and isolated desktop walks. See
+[data/income-side.md](data/income-side.md).
 
 **On `developing` after v0.5.0 (`0765d43`..`e55555b`, 2026-12-10, unreleased):**
 Stats tab (daily chart over 1/3/6/12 months, monthly over 12; total, average,
@@ -103,9 +110,7 @@ desktop 10); `pnpm test` 25/25.
 - Decide whether to remove the now-unused opener plugin (crate, npm package,
   `opener:default`).
 - Tests: `compactVnd`, React components, the desktop network path, an end-to-end run.
-- Schema upgrades: `user_version` is written but not yet read.
-- No editing of an existing expense; no reporting beyond the month view; no account
-  deletion/rename; no self-service password reset.
+- No account deletion/rename; no self-service password reset.
 - No code signing (Windows SmartScreen warns).
 
 ## Known issues

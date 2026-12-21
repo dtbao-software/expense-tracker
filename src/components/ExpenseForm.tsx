@@ -1,19 +1,22 @@
 import { useEffect, useRef, useState } from "react";
 import { Check, CircleAlert } from "lucide-react";
 import * as api from "@/lib/api";
-import type { Category, Expense, FrequentAmount } from "@/lib/api";
+import type { Categories, Expense, FrequentAmount, Kind } from "@/lib/api";
 import { compactVnd, dayLabel, formatVnd, groupDigits, parseDigits, todayKey } from "@/lib/format";
 import {
   LAST_CATEGORY_KEY,
+  LAST_INCOME_CATEGORY_KEY,
   categoryAtShortcut,
   defaultCategoryId,
   formError,
   scaleAmount,
+  sideForKey,
   usableSuggestions,
 } from "@/lib/quick-entry";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import DatePicker from "@/components/DatePicker";
+import SideSwitch from "@/components/SideSwitch";
 import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Kbd } from "@/components/ui/kbd";
@@ -22,12 +25,13 @@ import { Label } from "@/components/ui/label";
 type Fields = { amount: number; categoryId: number; spentOn: string; note: string };
 
 type Props = {
-  categories: Category[];
+  /** The categories of both sides; the form offers those of the side it is on. */
+  categories: Categories;
   /** The day the calendar has selected; the form follows it. */
   spentOn: string;
   onSpentOnChange: (key: string) => void;
   onSubmit: (args: Fields) => Promise<void>;
-  /** A saved expense to change instead of adding a new one; null to add. */
+  /** A saved record to change instead of adding a new one; null to add. */
   editing: Expense | null;
   onUpdate: (id: number, args: Fields) => Promise<void>;
   /** Leaves edit mode without saving (Hủy, Esc). */
@@ -36,7 +40,22 @@ type Props = {
   focusTick: number;
 };
 
-const QUICK_AMOUNTS = [20_000, 50_000, 100_000, 200_000];
+const QUICK_AMOUNTS: Record<Kind, number[]> = {
+  expense: [20_000, 50_000, 100_000, 200_000],
+  income: [500_000, 1_000_000, 5_000_000, 10_000_000],
+};
+
+/** The settings key that remembers the last category of each side. */
+const REMEMBER_KEY: Record<Kind, string> = {
+  expense: LAST_CATEGORY_KEY,
+  income: LAST_INCOME_CATEGORY_KEY,
+};
+
+/** What the form calls things on each side. */
+const WORDS: Record<Kind, { record: string; category: string }> = {
+  expense: { record: "khoản chi", category: "loại chi tiêu" },
+  income: { record: "khoản thu", category: "loại thu" },
+};
 
 /** How long the "saved" line replaces the shortcut hint. */
 const SAVED_MS = 3000;
@@ -49,7 +68,7 @@ function amountSize(text: string): string {
 }
 
 export default function ExpenseForm({
-  categories,
+  categories: allCategories,
   spentOn,
   onSpentOnChange,
   onSubmit,
@@ -59,7 +78,14 @@ export default function ExpenseForm({
   focusTick,
 }: Props) {
   const [amountText, setAmountText] = useState("");
-  const [categoryId, setCategoryId] = useState<number | null>(null);
+  /**
+   * The side being logged. Always back to expense after a save, a clear or a new
+   * entry: the next thing typed is nearly always an expense, and must never be
+   * saved as income because the last one was.
+   */
+  const [kind, setKind] = useState<Kind>("expense");
+  /** The selected category of each side, so switching there and back loses nothing. */
+  const [picked, setPicked] = useState<Record<Kind, number | null>>({ expense: null, income: null });
   const [note, setNote] = useState("");
   /** An error the server sent back; the missing-amount one is derived below. */
   const [error, setError] = useState("");
@@ -67,8 +93,8 @@ export default function ExpenseForm({
   const [amountTried, setAmountTried] = useState(false);
   const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState<string | null>(null);
-  /** Last-used category from the settings table; `undefined` until it has loaded. */
-  const [remembered, setRemembered] = useState<number | null | undefined>(undefined);
+  /** Last-used category of each side from the settings table; `undefined` until it has loaded. */
+  const [remembered, setRemembered] = useState<Record<Kind, number | null> | undefined>(undefined);
   /** Shortcut badges show only while Alt is held, so the form stays clean. */
   const [altHeld, setAltHeld] = useState(false);
   /** Amounts this account keeps logging; they replace the fixed quick-add chips. */
@@ -76,6 +102,10 @@ export default function ExpenseForm({
   const formRef = useRef<HTMLFormElement>(null);
   const amountRef = useRef<HTMLInputElement>(null);
   const chipRefs = useRef<(HTMLButtonElement | null)[]>([]);
+
+  const categories = allCategories[kind];
+  const categoryId = picked[kind];
+  const setCategoryId = (id: number) => setPicked((p) => ({ ...p, [kind]: id }));
 
   /** Suggestions are a convenience: a failed read keeps the fixed chips. */
   function loadFrequent() {
@@ -88,19 +118,23 @@ export default function ExpenseForm({
     api
       .getSettings()
       .then((s) => {
-        const id = Number(s[LAST_CATEGORY_KEY]);
-        setRemembered(Number.isInteger(id) && id > 0 ? id : null);
+        const last = (k: Kind) => {
+          const id = Number(s[REMEMBER_KEY[k]]);
+          return Number.isInteger(id) && id > 0 ? id : null;
+        };
+        setRemembered({ expense: last("expense"), income: last("income") });
       })
-      .catch(() => setRemembered(null));
+      .catch(() => setRemembered({ expense: null, income: null }));
   }, []);
 
   // Start on the category used last time, and recover when the selected one is
   // deleted in Settings, so saving never needs a category click.
   useEffect(() => {
     if (remembered === undefined) return;
-    const next = defaultCategoryId(categories, categoryId, remembered);
-    if (next !== categoryId) setCategoryId(next);
-  }, [categories, categoryId, remembered]);
+    const next = (k: Kind) => defaultCategoryId(allCategories[k], picked[k], remembered[k]);
+    const [expense, income] = [next("expense"), next("income")];
+    if (expense !== picked.expense || income !== picked.income) setPicked({ expense, income });
+  }, [allCategories, picked, remembered]);
 
   // The caret lives in the amount field: on open, and whenever the day changes
   // (a calendar click or the date picker), so the next keystroke is the amount.
@@ -110,6 +144,7 @@ export default function ExpenseForm({
 
   useEffect(() => {
     if (focusTick === 0) return;
+    setKind("expense");
     const el = amountRef.current;
     if (!el) return;
     el.focus();
@@ -138,13 +173,15 @@ export default function ExpenseForm({
   useEffect(() => {
     if (editing) {
       setAmountText(groupDigits(String(editing.amount)));
-      setCategoryId(editing.categoryId);
+      setKind(editing.kind);
+      setPicked((p) => ({ ...p, [editing.kind]: editing.categoryId }));
       setNote(editing.note);
       setError("");
       setAmountTried(false);
       setSaved(null);
       setSelectTick((t) => t + 1);
     } else if (wasEditing.current) {
+      setKind("expense");
       setAmountText("");
       setNote("");
       setError("");
@@ -163,7 +200,8 @@ export default function ExpenseForm({
   // clears the form, and on an empty form puts the desktop window away to the tray,
   // like its X button (a browser tab has no tray, so there it stops at clearing).
   useEffect(() => {
-    const dirty = amountText !== "" || note !== "" || error !== "" || amountTried;
+    const dirty =
+      amountText !== "" || note !== "" || error !== "" || amountTried || kind !== "expense";
     const onKeyDown = (e: KeyboardEvent) => {
       // Badges are for Alt alone: Ctrl+Alt+N (the global shortcut) must not flash them.
       if (e.key === "Alt") {
@@ -175,7 +213,7 @@ export default function ExpenseForm({
         const id = categoryAtShortcut(categories, e.key);
         if (id !== null) {
           e.preventDefault();
-          setCategoryId(id);
+          setPicked((p) => ({ ...p, [kind]: id }));
         }
         return;
       }
@@ -185,6 +223,7 @@ export default function ExpenseForm({
           onCancelEdit();
           amountRef.current?.focus();
         } else if (dirty) {
+          setKind("expense");
           setAmountText("");
           setNote("");
           setError("");
@@ -207,11 +246,23 @@ export default function ExpenseForm({
       window.removeEventListener("keyup", onKeyUp);
       window.removeEventListener("blur", onBlur);
     };
-  }, [categories, amountText, note, error, amountTried, editing, onCancelEdit]);
+  }, [categories, kind, amountText, note, error, amountTried, editing, onCancelEdit]);
 
-  /** `k` = nghìn, `t`/`m` = triệu: `50k` -> 50.000, `2tr` -> 2.000.000. */
+  function switchSide(next: Kind) {
+    setKind(next);
+    setSaved(null);
+    setError("");
+  }
+
+  /** `+` / `-` pick the side; `k` = nghìn, `t`/`m` = triệu: `50k` -> 50.000, `2tr` -> 2.000.000. */
   function onAmountKeyDown(e: React.KeyboardEvent<HTMLInputElement>) {
     if (e.ctrlKey || e.altKey || e.metaKey || e.key.length !== 1) return;
+    const side = sideForKey(e.key);
+    if (side !== null) {
+      e.preventDefault();
+      switchSide(side);
+      return;
+    }
     const scaled = scaleAmount(parseDigits(amountText), e.key);
     if (scaled !== null) {
       e.preventDefault();
@@ -262,7 +313,7 @@ export default function ExpenseForm({
     }
     const category = categories.find((c) => c.id === categoryId);
     if (!category) {
-      setError("Chọn một loại chi tiêu.");
+      setError(`Chọn một ${WORDS[kind].category}.`);
       return;
     }
     setSaving(true);
@@ -270,6 +321,7 @@ export default function ExpenseForm({
       const fields = { amount, categoryId: category.id, spentOn, note };
       if (editing) await onUpdate(editing.id, fields);
       else await onSubmit(fields);
+      setKind("expense");
       setAmountText("");
       setNote("");
       setError("");
@@ -277,10 +329,11 @@ export default function ExpenseForm({
       const today = todayKey();
       const day = spentOn === today ? "" : ` · ${dayLabel(spentOn, today)}`;
       const verb = editing ? "Đã sửa" : "Đã lưu";
-      setSaved(`${verb} ${formatVnd(amount)} · ${category.icon} ${category.name}${day}`);
+      const side = kind === "income" ? " khoản thu" : "";
+      setSaved(`${verb}${side} ${formatVnd(amount)} · ${category.icon} ${category.name}${day}`);
       // Remembering the category is a convenience; a failure must not block the save.
       // An edit is a correction, not a new choice, so it leaves the remembered one.
-      if (!editing) api.setSetting(LAST_CATEGORY_KEY, String(category.id)).catch(() => {});
+      if (!editing) api.setSetting(REMEMBER_KEY[kind], String(category.id)).catch(() => {});
       // This save may have just made an amount frequent.
       loadFrequent();
       amountRef.current?.focus();
@@ -293,7 +346,8 @@ export default function ExpenseForm({
 
   const selectedIndex = categories.findIndex((c) => c.id === categoryId);
   const shownError = formError({ amountTried, amount: parseDigits(amountText), other: error });
-  const suggestions = usableSuggestions(frequent, categories);
+  // The server suggests expenses only.
+  const suggestions = kind === "expense" ? usableSuggestions(frequent, categories) : [];
 
   /** A suggestion fills the exact amount and its category; Enter then saves. */
   function applySuggestion(amount: number, id: number) {
@@ -309,16 +363,18 @@ export default function ExpenseForm({
       <form
         ref={formRef}
         onSubmit={submit}
-        aria-label={editing ? "Sửa khoản chi" : "Thêm khoản chi"}
+        aria-label={`${editing ? "Sửa" : "Thêm"} ${WORDS[kind].record}`}
         className="flex flex-col"
       >
-        <div className="flex items-baseline justify-between gap-2">
-          {/* The mode sits in the label row, so entering it moves nothing. */}
-          <Label htmlFor="amount">
+        {/* The side sits in the label row, so it costs the form no row of its own. Edit
+            mode takes the hint's place, so entering it moves nothing. */}
+        <div className="flex items-center justify-between gap-2">
+          <Label htmlFor="amount" className="sr-only">
             Số tiền
-            {editing && <span className="ml-1 font-semibold text-primary">· Đang sửa khoản đã lưu</span>}
           </Label>
-          <span id="amount-hint" className="flex items-center gap-1 text-xs text-ink-muted">
+          <SideSwitch value={kind} onChange={switchSide} label="Loại khoản" showKeys className="pointer-fine:h-7" />
+          {editing && <span className="text-xs font-semibold text-primary">Đang sửa khoản đã lưu</span>}
+          <span id="amount-hint" className={cn("flex items-center gap-1 text-xs text-ink-muted", editing && "hidden")}>
             <Kbd>k</Kbd> nghìn · <Kbd>tr</Kbd> triệu
           </span>
         </div>
@@ -339,6 +395,7 @@ export default function ExpenseForm({
             aria-invalid={(amountTried && parseDigits(amountText) <= 0) || undefined}
             className={cn(
               "money h-16 w-full rounded-2xl short:h-12 bg-surface-2 pr-11 pl-4 text-right font-display leading-none font-semibold tracking-[-0.02em] text-ink placeholder:text-ink-muted",
+              kind === "income" && "text-accent",
               amountSize(amountText),
             )}
           />
@@ -371,7 +428,7 @@ export default function ExpenseForm({
                   <span aria-hidden>{s.category.icon}</span>
                 </Button>
               ))
-            : QUICK_AMOUNTS.map((q) => (
+            : QUICK_AMOUNTS[kind].map((q) => (
                 <Button
                   key={q}
                   variant="secondary"
@@ -380,14 +437,14 @@ export default function ExpenseForm({
                   onClick={() => setAmountText(groupDigits(String(parseDigits(amountText) + q)))}
                   className="money text-ink-muted hover:text-ink"
                 >
-                  +{q / 1000}k
+                  +{compactVnd(q)}
                 </Button>
               ))}
         </div>
 
         <div className="mt-4 flex items-baseline justify-between gap-2 short:mt-3">
           <p id="category-label" className="text-xs font-medium text-ink-muted">
-            Loại chi tiêu
+            {kind === "income" ? "Loại thu" : "Loại chi tiêu"}
           </p>
           {/* A touch screen has no Alt, Enter or Esc to press: keyboard hints hide there. */}
           <span className="flex items-center gap-1 text-xs text-ink-muted pointer-coarse:hidden">
@@ -452,7 +509,7 @@ export default function ExpenseForm({
               value={note}
               onChange={(e) => setNote(e.target.value)}
               maxLength={120}
-              placeholder="cơm trưa…"
+              placeholder={kind === "income" ? "lương tháng này…" : "cơm trưa…"}
             />
           </div>
         </div>
@@ -460,7 +517,7 @@ export default function ExpenseForm({
         {/* Edit mode splits the same row in two, so the form keeps its height. */}
         <div className="mt-4 flex gap-2 short:mt-3">
           <Button type="submit" size="lg" disabled={saving} aria-busy={saving} className="flex-1">
-            {saving ? "Đang lưu…" : editing ? "Lưu thay đổi" : "Lưu khoản chi"}
+            {saving ? "Đang lưu…" : editing ? "Lưu thay đổi" : `Lưu ${WORDS[kind].record}`}
           </Button>
           {editing && (
             <Button type="button" variant="secondary" size="lg" onClick={onCancelEdit}>

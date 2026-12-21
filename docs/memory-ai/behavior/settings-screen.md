@@ -4,11 +4,11 @@ category: behavior
 order: 8
 purpose: The Settings view - categories, account, users, downloads, reminder and autostart - and which sections appear on the web versus the desktop.
 status: active
-updated: 2026-11-24
+updated: 2026-12-17
 source: src/components/Settings.tsx, src/components/Account.tsx, src/components/AuditLog.tsx, src/components/Downloads.tsx, src/components/Section.tsx, src/components/Footer.tsx, src-tauri/src/reminder.rs:218-237, src-tauri/src/client.rs, src/lib/api.ts:204-218
 confidence: inferred
 verified_at: 2026-11-24
-keywords: Settings, Section, SwitchRow, AccountSection, UsersSection, Downloads, reminder_time, reminder_enabled, resetReminderToday, isAutostart, setAutostart, SYSTEM_NAME, inDesktopApp, announce, report
+keywords: Settings, Section, SwitchRow, AccountSection, UsersSection, Downloads, reminder_time, reminder_enabled, resetReminderToday, isAutostart, setAutostart, SYSTEM_NAME, inDesktopApp, announce, report, SideSwitch, moveSide, Chuyển sang Thu
 ---
 
 # Settings Screen
@@ -32,12 +32,20 @@ those sections (`api.inDesktopApp`) and does not call `isAutostart`.
 
 ## Categories
 
+A `SideSwitch` (Chi / Thu) shows one side's list at a time; adding goes to the side
+shown, and the undo line after a delete stays on its own side. The editor's second line
+has "Chuyển sang Thu" / "Chuyển sang Chi": it saves the name and icon with the other
+`kind` at once, then the list follows the category there, with the focus on its "Sửa"
+button. No dialog, because the same button moves it back. See
+[income-side](../data/income-side.md).
+
 Add (name required: "Thêm" stays disabled while the name is blank; icon optional,
 `maxLength=4`), inline edit of name + icon, delete. The editor is a real form:
 the name field takes the focus, Enter saves (Lưu disabled while blank), Esc
 cancels, and on close the focus returns to that row's "Sửa" button. The hint says a category with
 expenses cannot be deleted; the server enforces it and its sentence arrives through
-`api.errorText`. Changes call `onCategoriesChanged` so the shell reloads the list.
+`api.errorText`. Changes call `onCategoriesChanged` so the shell reloads both
+lists and the month (its records carry the category's name and side).
 See [expense-and-category-rules](expense-and-category-rules.md).
 
 ## Reminder (desktop)

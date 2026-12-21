@@ -4,21 +4,33 @@ category: behavior
 order: 7
 purpose: How an expense is entered and validated in the UI, and how the selected day is listed.
 status: active
-updated: 2026-11-24
-source: src/components/ExpenseForm.tsx, src/components/DayDetail.tsx, src/App.tsx, src/lib/quick-entry.ts, src/lib/format.ts, src/lib/api.ts:213-214, src/lib/api.ts:233-238, src-tauri/src/reminder.rs:208-216, src/index.css
+updated: 2026-12-17
+source: src/components/ExpenseForm.tsx, src/components/DayDetail.tsx, src/App.tsx, src/lib/quick-entry.ts, src/lib/format.ts, src/lib/api.ts:213-214, src/lib/api.ts:233-238, src-tauri/src/reminder.rs:208-216, src/index.css, src/components/SideSwitch.tsx
 confidence: confirmed
 verified_at: 2026-11-24
-keywords: ExpenseForm, DayDetail, dayLabel, amountSize, justAddedId, enter-row, scroll-fade, QUICK_AMOUNTS, groupDigits, scaleAmount, MAX_AMOUNT, defaultCategoryId, categoryAtShortcut, LAST_CATEGORY_KEY, last_category_id, SAVED_MS, hideWindow, requestSubmit, aria-keyshortcuts, focusTick, radiogroup, onDelete
+keywords: ExpenseForm, DayDetail, dayLabel, amountSize, justAddedId, enter-row, scroll-fade, QUICK_AMOUNTS, groupDigits, scaleAmount, MAX_AMOUNT, defaultCategoryId, categoryAtShortcut, LAST_CATEGORY_KEY, last_category_id, SAVED_MS, hideWindow, requestSubmit, aria-keyshortcuts, focusTick, radiogroup, onDelete, SideSwitch, sideForKey, Categories, Thu, income
 ---
 
 # Expense Entry Form and Day Detail
 
 > A keyboard-first form: the caret starts in the amount field, `k`/`tr` scale the amount, Enter saves with the remembered category, Esc clears or hides the window; the day list re-sums its own total rather than trusting the month aggregate.
 
+## Chi and Thu
+
+A `SideSwitch` leads the form. In the amount field `+` switches to Thu and `-` to Chi
+(`sideForKey`); neither is part of an amount. Each side keeps its own picked category,
+quick amounts and remembered category (`last_income_category_id`), and `Alt+1…9` acts on
+the side shown. The form returns to Chi after every save, Esc, Ctrl+N and the global
+shortcut, so an expense takes the same keys as before and is never saved as income by
+a switch left over from last time. `categories` is `Categories` (both sides). The day
+list shows both, income with `+` in green, with the day's Thu and Chi when it has
+income. Phone keyboards may not send `+` as a key: the switch is the way there
+(inferred). See [income-side](../data/income-side.md).
+
 ## ExpenseForm
 
 ```
-ExpenseForm({ categories: Category[], spentOn: string,
+ExpenseForm({ categories: Categories, spentOn: string,
               onSpentOnChange: (key: string) => void,
               onSubmit: (args: { amount: number; categoryId: number;
                                  spentOn: string; note: string }) => Promise<void>,

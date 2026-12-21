@@ -4,11 +4,11 @@ category: interface
 order: 3
 purpose: The public functions and types of the shared core crate - input rules in model.rs and the user-scoped SQLite store in store.rs - and the split that keeps them testable.
 status: active
-updated: 2026-11-24
+updated: 2026-12-17
 source: crates/expense-core/src/lib.rs, crates/expense-core/src/model.rs:7-139, crates/expense-core/src/store.rs:16-754, crates/expense-core/Cargo.toml, crates/expense-server/src/state.rs
 confidence: confirmed
 verified_at: 2026-11-24
-keywords: expense_core, MAX_AMOUNT, model, store, legacy, sqlite feature, valid_date, normalize_username, check_password_strength, USERNAME_MAX, PASSWORD_MIN, SEED_CATEGORIES, open, is_legacy, init_schema, create_user, user_by_name, user_by_id, list_users, count_users, set_password_hash, insert_session, session_user, delete_session, delete_expired_sessions, insert_expense, remove_expense, month_data, day_total, count_expenses, all_categories, insert_category, rename_category, remove_category, unique_or_sql_err, all_settings, setting, put_setting, UserRecord, sql_err
+keywords: expense_core, MAX_AMOUNT, model, store, legacy, sqlite feature, valid_date, normalize_username, check_password_strength, USERNAME_MAX, PASSWORD_MIN, SEED_CATEGORIES, open, is_legacy, init_schema, create_user, user_by_name, user_by_id, list_users, count_users, set_password_hash, insert_session, session_user, delete_session, delete_expired_sessions, insert_expense, remove_expense, month_data, day_total, count_expenses, insert_category, rename_category, remove_category, unique_or_sql_err, all_settings, setting, put_setting, UserRecord, sql_err, categories, Kind, set_category_kind, expenses_between, SEED_INCOME_CATEGORIES
 ---
 
 # expense-core API (Model and Store)
@@ -42,8 +42,8 @@ Errors are Vietnamese; `sql_err` wraps driver errors as *"Lỗi cơ sở dữ li
 
 | Signature (as text) | Notes |
 |---|---|
-| `SCHEMA_VERSION = 2`, `SETTING_KEY_MAX = 64`, `SETTING_VALUE_MAX = 1024` | |
-| `open(path) -> Result<Connection, String>` | refuses a v0.1.0 file and a newer-version file, WAL, `init_schema` |
+| `SCHEMA_VERSION = 4`, `SETTING_KEY_MAX = 64`, `SETTING_VALUE_MAX = 1024` | |
+| `open(path) -> Result<Connection, String>` | refuses a v0.1.0 file and a newer-version file, WAL, backup copy of an older file, `init_schema` |
 | `atomic(conn, f) -> Result<T, String>` | `SAVEPOINT`-based all-or-nothing unit that nests; drop guard rolls back on error/panic — see [audit-log](../data/audit-log.md) |
 | `is_legacy(conn) -> rusqlite::Result<bool>` | `categories` without `user_id` |
 | `init_schema(conn)` | idempotent DDL + `user_version` — see [sqlite-schema](../data/sqlite-schema.md) |
@@ -58,15 +58,17 @@ Errors are Vietnamese; `sql_err` wraps driver errors as *"Lỗi cơ sở dữ li
 | `remove_expense(conn, user_id, id)` | 0 rows → "Không tìm thấy khoản chi cần xóa." |
 | `expense_by_id(conn, user_id, id)`, `category_by_id(conn, user_id, id)` | `Option`; another user's id reads as absent (pre-images for log summaries) |
 | `frequent_amounts(conn, user_id, today)`, `frequent_amounts_now(conn, user_id)` | `Vec<FrequentAmount>` — see [frequent-amount-suggestions](../behavior/frequent-amount-suggestions.md) |
-| `month_data(conn, user_id, year, month) -> MonthData` | month 1..=12; joins categories; `spent_on DESC, id DESC`; totals in one pass |
+| `month_data(conn, user_id, year, month) -> MonthData` | month 1..=12; joins categories; `spent_on DESC, id DESC`; both sides split and summed in one pass |
 | `day_total(conn, user_id, spent_on) -> i64` | validates the date; `COALESCE(SUM, 0)` — the reminder's question |
 | `count_expenses(conn, user_id)` | used by the importer's "account must be empty" guard |
-| `all_categories(conn, user_id)` | `ORDER BY sort_order, id` |
+| `categories(conn, user_id, kind)` | one side, `ORDER BY sort_order, id` |
+| `expenses_between`, `expenses_in_range`, `day_totals_between`, `month_totals_between`, `category_totals_between` | take a `Kind`: one side per call; `day_total` and `frequent_amounts` are spending only — [income-side](../data/income-side.md) |
+| `set_category_kind(conn, user_id, id, kind) -> i64` | moves the category; returns how many records went with it |
 | `insert_category`, `rename_category`, `remove_category` | see [expense-and-category-rules](../behavior/expense-and-category-rules.md) |
 | `all_settings(conn, user_id) -> BTreeMap`, `setting(conn, user_id, key)`, `put_setting(conn, user_id, key, value)` | size-checked upsert — see [settings-store](../data/settings-store.md) |
 
 **Writers go through `audit.rs`.** The server and CLI call `audit::add_expense`,
-`remove_expense`, `add_category`, `rename_category`, `remove_category`,
+`remove_expense`, `add_category`, `update_category`, `remove_category`,
 `put_setting`, `change_password`, `reset_password`, `create_user`,
 `import_legacy` (each `atomic(store change + audit::record)`), not the raw writers
 above — see [audit-log](../data/audit-log.md).

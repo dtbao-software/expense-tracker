@@ -11,8 +11,53 @@ here.
 
 ## [Unreleased]
 
+## [0.7.0] - 2026-12-21
+
+### Added
+
+- **Income in the REST API.** A record in an income category is an income; it is
+  added, edited and deleted through `/api/expenses` like an expense.
+  `/api/months/…` gains `incomes`, `incomeDayTotals` and `incomeTotal`;
+  `/api/categories/income` lists the income categories; `/api/stats/income/…`
+  mirrors the three stats routes. Categories take an optional `kind` (`expense` or
+  `income`): changing it moves the category with all its records to the other side,
+  and back. Everything that existed keeps meaning spending only, so older apps show
+  the same figures. The change log says "khoản thu" for income.
+- **Income in the entry form.** A `Chi | Thu` switch beside the amount; typing `+` in
+  the amount field switches to Thu and `-` back, so `+`, `15tr`, Enter logs a salary
+  from the keyboard. Thu has its own categories, quick amounts and remembered
+  category. The form returns to Chi after every save, Esc or Ctrl+N, so logging an
+  expense takes exactly the keys it did. The day list shows both, income with a `+`
+  and in green, and names the day's Thu and Chi when it has income.
+- **Income in the month view.** Once a month has income, "Tổng thu" and "Còn lại" (income
+  minus spending, with a minus sign when negative) stand beside "Tổng chi tháng", and
+  a day with income shows a small green `+15tr` by its number. The cell tint still
+  means spending only. On a phone the calendar's amounts are no longer cut short.
+- **Income categories in Settings.** A `Chi | Thu` switch over the category list shows
+  one side at a time; adding, renaming, deleting and undo work on both. While editing
+  a category, "Chuyển sang Thu" (or "Chuyển sang Chi") moves it with everything logged
+  in it to the other side, for income that was logged as an expense category until
+  now; the same button there brings it back.
+- **Income in Stats.** A `Chi | Thu` switch turns the chart, its figures and the month
+  comparison to either side. Income is drawn in green, and its colours read the
+  other way round: earning more than last month is green, less is red.
+- **Income over MCP.** `list_categories` returns both sides, each category with its
+  `kind`, and the new `list_incomes` reads income. `add_expense`, `update_expense` and
+  `delete_expense` work on both: the category decides the side. `list_expenses`, the
+  totals and `reconcile_statement` stay on spending, so a salary is never matched
+  with a bank debit of the same amount.
+
 ### Changed
 
+- **Database schema 4: an income side.** A category is now an expense or an income
+  one, and a record is on the side of its category. Upgrading changes no existing
+  record: every existing category becomes an expense category, and every account
+  gets four income categories (Lương, Thưởng, Làm thêm, Thu khác; a name the
+  account already uses is skipped). Month, day, category and suggestion figures
+  count expenses only, as before. Before upgrading, the server writes a complete
+  copy beside the database, `server-v3-<date>-<time>.bak.db`, and refuses to start
+  if it cannot. A 0.6.0 server refuses an upgraded database; to go back, see
+  `docs/deploy/server.md`.
 - CI artifacts expire after 7 days and release build artifacts after 1 day, so old
   copies no longer fill the repository's artifact storage quota and block a release.
 
